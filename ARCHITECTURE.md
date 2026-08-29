@@ -1,4 +1,4 @@
-# Arquitetura — HexaMap Studio V9
+# Arquitetura — HexaMap Studio V10
 
 ## Princípio
 
@@ -21,7 +21,7 @@ INTERACTION
   drag · grouping · split · merge · connect · drawers
 
 PERSISTENCE
-  localStorage · import JSON · export JSON
+  Markdown/YAML · folder workspace · layout manifest · portable bundle · localStorage · JSON
 
 AGENT INTERFACE
   JSON Schema · CLI · Skills
@@ -51,6 +51,14 @@ Solver de relações. Não conhece o domínio do mapa; recebe geometria, obstác
 ### `markdown.js`
 
 Renderer de subset Markdown seguro. Escapa HTML bruto antes de produzir o HTML permitido.
+
+### `frontmatter.js`
+
+Parser e serializer do subconjunto YAML usado por workspaces locais e notas Obsidian. Mantém propriedades desconhecidas como campos customizados.
+
+### `workspace.js`
+
+Projeta uma pasta de Markdown no modelo visual, separa conteúdo de layout, diagnostica IDs/fontes, grava com File System Access API e produz bundles portáteis sem banco.
 
 ### `app.js`
 

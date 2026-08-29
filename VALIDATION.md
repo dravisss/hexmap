@@ -1,4 +1,4 @@
-# Validação — HexaMap Studio V9
+# Validação — HexaMap Studio V10
 
 ## Sequência executada
 
@@ -72,7 +72,7 @@ Resultado atual:
 
 ```json
 {
-  "version": "9.0.0",
+  "version": "10.0.0",
   "initial_nodes": 48,
   "initial_clusters": 6,
   "initial_relations": 6,

@@ -1,6 +1,6 @@
 {
-  "name": "hexmap-studio-v9",
-  "version": "9.0.0",
+  "name": "hexmap-studio",
+  "version": "10.0.0",
   "private": true,
   "type": "module",
   "scripts": {

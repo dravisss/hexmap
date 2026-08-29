@@ -25,7 +25,7 @@ def require(paths: list[str]) -> None:
 
 require([
     'index.html', 'preview-inline.html', 'styles.css', 'app.js', 'data.js', 'hex.js',
-    'router.js', 'markdown.js', 'README.md', 'ARCHITECTURE.md', 'ROUTING.md',
+    'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js', 'README.md', 'WORKSPACE.md', 'ARCHITECTURE.md', 'ROUTING.md',
     'LLM_INTEGRATION.md', 'AUDIT_LOOP.md', 'VALIDATION.md', 'package.json',
     'server.py', 'start.sh', 'start.command', 'build_inline.py', 'browser_smoke.py',
     'hexmap_cli.py', 'schemas/hexmap.schema.json',
@@ -33,7 +33,7 @@ require([
 ])
 print('PASS package structure')
 
-for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js']:
+for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js']:
     run('node', '--check', str(ROOT / script))
 print('PASS JavaScript syntax')
 
@@ -46,6 +46,8 @@ print('PASS unit tests')
 
 for example in sorted((ROOT / 'examples').glob('*.json')):
     payload = json.loads(example.read_text(encoding='utf-8'))
+    if payload.get('format') == 'hexmap-workspace':
+        continue
     assert payload.get('$schema') == '../schemas/hexmap.schema.json', f'{example.name}: missing relative $schema'
     run(sys.executable, str(ROOT / 'hexmap_cli.py'), 'validate', str(example))
     run(sys.executable, str(ROOT / 'hexmap_cli.py'), 'audit', str(example))
@@ -100,7 +102,7 @@ if browser_report_path.stat().st_mtime < core_mtime:
     raise SystemExit('FAIL browser report is stale; run python3 browser_smoke.py')
 report = json.loads(browser_report_path.read_text(encoding='utf-8'))
 expected = {
-    'version': '9.0.0',
+    'version': '10.0.0',
     'initial_nodes': 48,
     'initial_clusters': 6,
     'initial_relations': 6,
@@ -137,6 +139,14 @@ expected = {
     'export_has_visuals': True,
     'export_has_viewport': True,
     'import_roundtrip': True,
+    'workspace_panel': True,
+    'search_result_count': 1,
+    'search_dims_nonmatches': True,
+    'workspace_bundle_nodes': 2,
+    'workspace_bundle_title': 'Exemplo Local-first',
+    'workspace_bundle_connected': True,
+    'workspace_export_format': 'hexmap-workspace',
+    'workspace_export_markdown': True,
     'errors': [],
 }
 for key, value in expected.items():
@@ -163,7 +173,7 @@ router = (ROOT / 'router.js').read_text(encoding='utf-8')
 schema = json.loads((ROOT / 'schemas/hexmap.schema.json').read_text(encoding='utf-8'))
 for expected_text in ['data-tool="move"', 'data-tool="connect"', 'data-tool="add"', 'data-tool="text"', 'id="layoutSelect"']:
     assert expected_text in html
-for expected_text in ['renderMarkdown', 'focusReadingHtml', 'groupByField', 'addTextAt', 'exportMap', 'importMap', 'window.HexMapStudio']:
+for expected_text in ['renderMarkdown', 'focusReadingHtml', 'groupByField', 'addTextAt', 'exportMap', 'importMap', 'renderWorkspaceDrawer', 'toggleSearch', 'window.HexMapStudio']:
     assert expected_text in app
 for expected_text in ['routeRelation', 'outwardPenalty', 'mapInteriorPenalty', 'hardCollisions', 'crossings']:
     assert expected_text in router
@@ -171,4 +181,12 @@ for expected_text in ['.hex-border', '.cluster-contour', '.cluster-label', '.dra
     assert expected_text in styles
 assert schema['$schema'] == 'https://json-schema.org/draft/2020-12/schema'
 print('PASS feature gates')
+
+workspace_example = ROOT / 'examples' / 'workspace'
+assert (workspace_example / 'hexmap.yaml').exists()
+assert len(list((workspace_example / 'notas').glob('*.md'))) >= 2
+assert (workspace_example / '.hexmap' / 'map.json').exists()
+bundle = json.loads((ROOT / 'examples' / 'workspace-bundle.json').read_text(encoding='utf-8'))
+assert bundle.get('format') == 'hexmap-workspace' and bundle.get('files')
+print('PASS local-first workspace fixtures')
 print('PASS')

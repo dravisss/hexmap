@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f4efe5" />
-  <meta name="description" content="HexaMap Studio V9 — canvas funcional para mapas hexagonais, conhecimento em Markdown, campos customizados, imagens, eixos, relações e automação por skills." />
-  <title>HexaMap Studio V9</title>
+  <meta name="description" content="HexaMap Studio V10 — mapas hexagonais local-first baseados em Markdown, frontmatter YAML e arquivos portáteis." />
+  <title>HexaMap Studio V10</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -26,7 +26,7 @@
       <div class="identity">
         <span class="brand-mark">⬢</span>
         <div>
-          <span class="eyebrow">HEXAMAP STUDIO · V9</span>
+          <span class="eyebrow">HEXAMAP STUDIO · V10</span>
           <strong id="mapTitle">Sistema organizacional</strong>
         </div>
       </div>
@@ -48,6 +48,8 @@
       </div>
 
       <div class="map-actions">
+        <button id="projectBtn" title="Abrir ou salvar projeto em pasta" aria-label="Projeto">▣</button>
+        <button id="searchBtn" title="Buscar e filtrar hexágonos" aria-label="Buscar">⌕</button>
         <button id="undoBtn" title="Desfazer (Ctrl/Cmd + Z)">↶</button>
         <button id="redoBtn" title="Refazer (Ctrl/Cmd + Shift + Z)">↷</button>
         <button id="fitBtn" title="Ajustar mapa (0)">⌗</button>
@@ -81,6 +83,16 @@
       <button id="cancelConnect">Cancelar</button>
     </div>
 
+    <section class="search-panel" id="searchPanel" hidden aria-label="Busca no mapa">
+      <div class="search-head">
+        <label for="mapSearch">Buscar no projeto</label>
+        <button id="closeSearch" aria-label="Fechar busca">×</button>
+      </div>
+      <input id="mapSearch" type="search" placeholder="Título, conteúdo, tag ou campo…" autocomplete="off" />
+      <div class="search-summary" id="searchSummary">Digite para localizar hexágonos.</div>
+      <div class="search-results" id="searchResults"></div>
+    </section>
+
     <aside class="drawer" id="drawer" aria-live="polite">
       <div class="drawer-top-actions">
         <button id="drawerExpand" title="Expandir leitura">⤢</button>
@@ -106,6 +118,7 @@
     <div class="tooltip" id="tooltip" hidden></div>
     <div class="toast" id="toast" hidden></div>
     <input type="file" id="importInput" accept="application/json" hidden />
+    <input type="file" id="workspaceBundleInput" accept="application/json,.hexmap-workspace.json" hidden />
     <input type="file" id="imageInput" accept="image/*" hidden />
   </div>
   <script type="module" src="./app.js"></script>

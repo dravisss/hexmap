@@ -29,6 +29,8 @@ def data_uri(path: Path) -> str:
 hexjs = clean_module((root / 'hex.js').read_text(encoding='utf-8'))
 router = clean_module((root / 'router.js').read_text(encoding='utf-8'))
 markdown = clean_module((root / 'markdown.js').read_text(encoding='utf-8'))
+frontmatter = clean_module((root / 'frontmatter.js').read_text(encoding='utf-8'))
+workspace = clean_module((root / 'workspace.js').read_text(encoding='utf-8'))
 data = clean_module((root / 'data.js').read_text(encoding='utf-8'))
 for asset in (root / 'assets').rglob('*'):
     if asset.is_file():
@@ -36,6 +38,6 @@ for asset in (root / 'assets').rglob('*'):
         data = data.replace(relative, data_uri(asset))
 app = clean_module((root / 'app.js').read_text(encoding='utf-8'))
 html = html.replace('<link rel="stylesheet" href="./styles.css" />', f'<style>{css}</style>')
-html = html.replace('<script type="module" src="./app.js"></script>', f'<script>\n{hexjs}\n{router}\n{markdown}\n{data}\n{app}\n</script>')
+html = html.replace('<script type="module" src="./app.js"></script>', f'<script>\n{hexjs}\n{router}\n{markdown}\n{frontmatter}\n{workspace}\n{data}\n{app}\n</script>')
 (root / 'preview-inline.html').write_text(html, encoding='utf-8')
 print('built preview-inline.html')

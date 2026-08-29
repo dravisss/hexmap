@@ -12,10 +12,16 @@ previews.mkdir(exist_ok=True)
 audit.mkdir(exist_ok=True)
 
 report = {}
+browser_candidates = [
+    Path('/usr/bin/chromium'),
+    Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+    Path('/Applications/Chromium.app/Contents/MacOS/Chromium'),
+]
+browser_executable = next((str(path) for path in browser_candidates if path.exists()), None)
 with sync_playwright() as p:
     browser = p.chromium.launch(
         headless=True,
-        executable_path='/usr/bin/chromium',
+        executable_path=browser_executable,
         args=['--no-sandbox', '--disable-dev-shm-usage'],
     )
     page = browser.new_page(viewport={'width': 1536, 'height': 1008}, accept_downloads=True)
@@ -209,6 +215,28 @@ with sync_playwright() as p:
     report['import_roundtrip'] = page.evaluate('HexMapStudio.getMap().title') == 'Mapa reimportado'
     import_fixture.unlink(missing_ok=True)
 
+    print('STAGE local-first workspace', flush=True)
+    close_drawer()
+    page.locator('#projectBtn').click(); page.wait_for_timeout(120)
+    report['workspace_panel'] = page.locator('#importWorkspaceBundle').count() == 1
+    close_drawer()
+    page.locator('#searchBtn').click()
+    page.locator('#mapSearch').fill('autonomia'); page.wait_for_timeout(100)
+    report['search_result_count'] = page.locator('[data-search-entity]').count()
+    report['search_dims_nonmatches'] = page.locator('.hex-node.search-hidden').count() > 0
+    page.locator('#closeSearch').click()
+
+    bundle_fixture = root / 'examples' / 'workspace-bundle.json'
+    page.locator('#workspaceBundleInput').set_input_files(str(bundle_fixture)); page.wait_for_timeout(300)
+    report['workspace_bundle_nodes'] = page.locator('.hex-node').count()
+    report['workspace_bundle_title'] = page.locator('#mapTitle').inner_text()
+    report['workspace_bundle_connected'] = page.evaluate('HexMapStudio.workspace().connected')
+    with page.expect_download() as workspace_download_info:
+        page.locator('#exportWorkspaceBundle').click()
+    workspace_export = json.loads(Path(workspace_download_info.value.path()).read_text(encoding='utf-8'))
+    report['workspace_export_format'] = workspace_export.get('format')
+    report['workspace_export_markdown'] = any(path.endswith('.md') for path in workspace_export.get('files', {}))
+
     # localStorage is exercised by the application when served from a normal origin;
     # navigation to local origins is blocked in this execution environment.
 
@@ -218,7 +246,7 @@ with sync_playwright() as p:
 (previews / 'browser-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
 print(json.dumps(report, ensure_ascii=False, indent=2))
 
-assert report['version'] == '9.0.0'
+assert report['version'] == '10.0.0'
 assert report['initial_nodes'] == 48
 assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6
@@ -256,4 +284,12 @@ assert report['export_has_fields'] is True
 assert report['export_has_visuals'] is True
 assert report['export_has_viewport'] is True
 assert report['import_roundtrip'] is True
+assert report['workspace_panel'] is True
+assert report['search_result_count'] == 1
+assert report['search_dims_nonmatches'] is True
+assert report['workspace_bundle_nodes'] == 2
+assert report['workspace_bundle_title'] == 'Exemplo Local-first'
+assert report['workspace_bundle_connected'] is True
+assert report['workspace_export_format'] == 'hexmap-workspace'
+assert report['workspace_export_markdown'] is True
 assert report['errors'] == []

@@ -2,6 +2,12 @@ import { createInitialMap, PALETTE } from './data.js';
 import { renderMarkdown, markdownExcerpt } from './markdown.js';
 import { routeRelation, offsetFromControl } from './router.js';
 import {
+  createPortableBundle,
+  openDirectoryWorkspace,
+  openPortableBundle,
+  saveDirectoryWorkspace,
+} from './workspace.js';
+import {
   HEX_SIZE,
   axialToPixel,
   pixelToAxial,
@@ -20,6 +26,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };
+// Kept stable so V9 browser sessions migrate into V10 without data loss.
 const STORAGE_KEY = 'hexmap-studio-v9';
 const COMPACT_SLOTS = [
   {q:0,r:0},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1},
@@ -52,6 +59,11 @@ const helpPopover = $('#helpPopover');
 const importInput = $('#importInput');
 const imageInput = $('#imageInput');
 const layoutSelect = $('#layoutSelect');
+const searchPanel = $('#searchPanel');
+const mapSearch = $('#mapSearch');
+const searchResults = $('#searchResults');
+const searchSummary = $('#searchSummary');
+const workspaceBundleInput = $('#workspaceBundleInput');
 
 const state = {
   map: loadMap(),
@@ -79,6 +91,11 @@ const state = {
   relationGeometry: new Map(),
   toastTimer: null,
   pendingImageEntityId: null,
+  workspace: null,
+  workspaceOpen: false,
+  workspaceBusy: false,
+  searchOpen: false,
+  searchQuery: '',
 };
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
@@ -168,6 +185,12 @@ function mapSnapshot() {
   return JSON.stringify(state.map);
 }
 
+function workspaceSnapshot() {
+  const map = clone(state.map);
+  delete map.updatedAt;
+  return JSON.stringify(map);
+}
+
 function restoreSnapshot(snapshot) {
   state.map = JSON.parse(snapshot);
   clearSelection();
@@ -212,7 +235,12 @@ function saveMap() {
   state.map.layout.viewport = { x: state.tx, y: state.ty, zoom: state.scale };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.map));
-    saveStatus.innerHTML = '<i></i> salvo localmente';
+    if (state.workspace) {
+      const dirty = state.workspace.lastSavedMap !== workspaceSnapshot();
+      const cleanLabel = state.workspace.directoryHandle ? 'pasta sincronizada' : 'bundle carregado';
+      const dirtyLabel = state.workspace.directoryHandle ? 'alterações não gravadas' : 'exporte o bundle para salvar';
+      saveStatus.innerHTML = dirty ? `<i class="dirty"></i> ${dirtyLabel}` : `<i></i> ${cleanLabel}`;
+    } else saveStatus.innerHTML = '<i></i> salvo localmente';
   } catch {
     saveStatus.innerHTML = '<i></i> sessão temporária';
   }
@@ -527,6 +555,7 @@ function render() {
   renderDrawer();
   renderSelectionToolbar();
   renderStats();
+  applySearchFilter();
   applyTransform();
   saveMap();
 }
@@ -539,6 +568,8 @@ function renderControls() {
   workspace.classList.toggle('axes-layout', state.map.layout.type === 'axes');
   $('#undoBtn').disabled = state.history.length === 0;
   $('#redoBtn').disabled = state.future.length === 0;
+  $('#projectBtn').classList.toggle('active-context', Boolean(state.workspace));
+  $('#searchBtn').classList.toggle('active-context', state.searchOpen);
 
   connectBanner.hidden = state.tool !== 'connect';
   if (state.tool === 'connect') {
@@ -711,7 +742,7 @@ function renderClusters() {
     });
     clusterLabelLayer.querySelectorAll('[data-cluster-label]').forEach((label) => {
       const clusterId = label.dataset.clusterLabel;
-      label.addEventListener('mousedown', (event) => handleClusterPointerDown(event, clusterId));
+      label.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
       label.addEventListener('click', (event) => handleClusterClick(event, clusterId));
     });
     return;
@@ -765,12 +796,12 @@ function renderClusters() {
 
   clusterLayer.querySelectorAll('[data-cluster-hit]').forEach((path) => {
     const clusterId = path.dataset.clusterHit;
-    path.addEventListener('mousedown', (event) => handleClusterPointerDown(event, clusterId));
+    path.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
     path.addEventListener('click', (event) => handleClusterClick(event, clusterId));
   });
   clusterLabelLayer.querySelectorAll('[data-cluster-label]').forEach((label) => {
     const clusterId = label.dataset.clusterLabel;
-    label.addEventListener('mousedown', (event) => handleClusterPointerDown(event, clusterId));
+    label.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
     label.addEventListener('click', (event) => handleClusterClick(event, clusterId));
   });
 }
@@ -888,7 +919,7 @@ function renderRelations() {
     });
   });
   relationLayer.querySelectorAll('[data-relation-handle]').forEach((handle) => {
-    handle.addEventListener('mousedown', (event) => {
+    handle.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       event.stopPropagation();
       const relationId = handle.dataset.relationHandle;
@@ -917,7 +948,7 @@ function renderAnnotations() {
   }
   annotationLayer.querySelectorAll('[data-annotation]').forEach((el) => {
     const id = el.dataset.annotation;
-    el.addEventListener('mousedown', (event) => handleAnnotationPointerDown(event, id));
+    el.addEventListener('pointerdown', (event) => handleAnnotationPointerDown(event, id));
     el.addEventListener('click', (event) => {
       event.stopPropagation();
       hideTooltip();
@@ -995,7 +1026,7 @@ function renderNodes() {
 
   nodeLayer.querySelectorAll('[data-entity]').forEach((node) => {
     const entityId = node.dataset.entity;
-    node.addEventListener('mousedown', (event) => handleEntityPointerDown(event, entityId));
+    node.addEventListener('pointerdown', (event) => handleEntityPointerDown(event, entityId));
     node.addEventListener('click', (event) => handleEntityClick(event, entityId));
     node.addEventListener('mouseenter', (event) => showTooltip(event, entityId));
     node.addEventListener('mousemove', moveTooltip);
@@ -1348,12 +1379,13 @@ function renderMapSettings() {
 }
 
 function renderDrawer() {
-  const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen);
+  const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen);
   drawer.classList.toggle('open', open);
   drawer.classList.toggle('wide', state.drawerMode === 'wide');
   drawer.classList.toggle('focus', state.drawerMode === 'focus');
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';
   if (!open) return;
+  if (state.workspaceOpen) { renderWorkspaceDrawer(); return; }
   if (state.settingsOpen) { renderMapSettings(); return; }
   if (state.selectedEntityId) { const entity = entityById(state.selectedEntityId); if (entity) renderEntityDrawer(entity); return; }
   if (state.selectedClusterId) { const cluster = clusterById(state.selectedClusterId); if (cluster) renderClusterDrawer(cluster); return; }
@@ -1385,16 +1417,145 @@ function escapeAttr(value) {
   return escapeHtml(value).replaceAll('\n', '&#10;');
 }
 
-function clearSelection({ keepSettings = false } = {}) {
+function clearSelection({ keepSettings = false, keepWorkspace = false } = {}) {
   hideTooltip();
   state.selectedEntityId = null;
   state.selectedClusterId = null;
   state.selectedRelationId = null;
   state.selectedAnnotationId = null;
   if (!keepSettings) state.settingsOpen = false;
+  if (!keepWorkspace) state.workspaceOpen = false;
   state.multiSelection.clear();
   state.drawerTab = 'content';
   state.drawerMode = 'peek';
+}
+
+function downloadJson(payload, filename) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = filename; link.hidden = true; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function workspaceIssueHtml(issue) {
+  return `<li class="workspace-issue ${escapeAttr(issue.severity)}"><strong>${escapeHtml(issue.code)}</strong><span>${escapeHtml(issue.message)}</span></li>`;
+}
+
+function renderWorkspaceDrawer() {
+  const workspaceState = state.workspace;
+  const directorySupported = typeof window.showDirectoryPicker === 'function';
+  const issues = workspaceState?.diagnostics || [];
+  const sourceCount = state.map.hexagons.filter((entity) => entity.sourcePath).length;
+  drawerContent.innerHTML = `<div class="drawer-kicker">PROJETO LOCAL-FIRST</div>
+    <h2>${escapeHtml(workspaceState?.name || 'Arquivos Markdown')}</h2>
+    <p class="drawer-lede">A pasta é a fonte canônica. Markdown e YAML guardam conteúdo; <code>.hexmap/map.json</code> guarda layout e relações.</p>
+    <div class="workspace-state ${workspaceState ? 'connected' : ''}">
+      <span>${workspaceState?.directoryHandle ? 'Pasta conectada' : workspaceState ? 'Bundle portátil' : 'Sessão localStorage'}</span>
+      <strong>${sourceCount} de ${state.map.hexagons.length} hexágonos com arquivo</strong>
+    </div>
+    <div class="workspace-actions">
+      <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir pasta</button>
+      <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Usar pasta para este mapa</button>
+      <button id="saveWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Salvar Markdown</button>
+      <button id="refreshWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Reler pasta</button>
+      <button id="importWorkspaceBundle">Importar bundle</button>
+      <button id="exportWorkspaceBundle">Exportar bundle</button>
+    </div>
+    ${!directorySupported ? '<p class="drawer-note">Este navegador não oferece acesso direto a pastas. Use o bundle portátil; nenhum servidor ou banco é necessário.</p>' : ''}
+    <div class="drawer-section"><h3>Contrato de arquivos</h3><div class="file-contract"><code>notas/*.md</code><span>conteúdo + frontmatter</span><code>.hexmap/map.json</code><span>layout + relações</span><code>assets/</code><span>imagens relativas</span></div></div>
+    <div class="drawer-section"><h3>Diagnóstico</h3>${issues.length ? `<ul class="workspace-issues">${issues.map(workspaceIssueHtml).join('')}</ul>` : '<p class="empty-note">Nenhum conflito estrutural detectado.</p>'}</div>
+    ${workspaceState ? '<div class="drawer-actions"><button id="detachWorkspace">Desconectar projeto sem apagar arquivos</button></div>' : ''}`;
+  $('#openWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(false));
+  $('#attachWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(true));
+  $('#saveWorkspace')?.addEventListener('click', saveCurrentWorkspace);
+  $('#refreshWorkspace')?.addEventListener('click', refreshCurrentWorkspace);
+  $('#importWorkspaceBundle')?.addEventListener('click', () => workspaceBundleInput.click());
+  $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
+  $('#detachWorkspace')?.addEventListener('click', () => { state.workspace = null; state.workspaceOpen = false; render(); showToast('Pasta desconectada; arquivos preservados'); });
+}
+
+async function chooseWorkspaceFolder(attachCurrent) {
+  if (state.workspaceBusy || typeof window.showDirectoryPicker !== 'function') return;
+  state.workspaceBusy = true;
+  try {
+    const directoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    const loaded = await openDirectoryWorkspace(directoryHandle);
+    if (attachCurrent && loaded.notes.length === 0) {
+      state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], lastSavedMap: '' };
+      await saveCurrentWorkspace();
+    } else {
+      const before = mapSnapshot();
+      state.workspace = loaded;
+      state.map = normalizeMap(loaded.map);
+      state.workspace.lastSavedMap = workspaceSnapshot();
+      remember(before); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true);
+      showToast(`${loaded.notes.length} notas Markdown carregadas`);
+    }
+  } catch (error) {
+    if (error?.name !== 'AbortError') showToast(`Não foi possível abrir a pasta: ${error.message}`);
+  } finally { state.workspaceBusy = false; }
+}
+
+async function saveCurrentWorkspace() {
+  if (!state.workspace?.directoryHandle || state.workspaceBusy) return;
+  state.workspaceBusy = true;
+  try {
+    const result = await saveDirectoryWorkspace(state.workspace, state.map);
+    state.workspace.lastSavedMap = workspaceSnapshot();
+    saveMap(); renderWorkspaceDrawer();
+    showToast(`${result.files} arquivos gravados com segurança`);
+  } catch (error) { showToast(`Falha ao salvar workspace: ${error.message}`); }
+  finally { state.workspaceBusy = false; }
+}
+
+async function refreshCurrentWorkspace() {
+  if (!state.workspace?.directoryHandle || state.workspaceBusy) return;
+  if (state.workspace.lastSavedMap !== workspaceSnapshot()) { showToast('Salve as alterações antes de reler a pasta'); return; }
+  state.workspaceBusy = true;
+  try {
+    const loaded = await openDirectoryWorkspace(state.workspace.directoryHandle);
+    state.workspace = loaded; state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot();
+    clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true); showToast('Pasta relida');
+  } catch (error) { showToast(`Falha ao reler: ${error.message}`); }
+  finally { state.workspaceBusy = false; }
+}
+
+function entitySearchText(entity) {
+  return [entity.title, entity.summary, entity.bodyMarkdown, ...(entity.tags || []), ...Object.values(entity.fields || {})].flat().join(' ').toLocaleLowerCase('pt-BR');
+}
+
+function matchingEntities(query = state.searchQuery) {
+  const terms = query.toLocaleLowerCase('pt-BR').trim().split(/\s+/).filter(Boolean);
+  return terms.length ? state.map.hexagons.filter((entity) => terms.every((term) => entitySearchText(entity).includes(term))) : state.map.hexagons;
+}
+
+function applySearchFilter() {
+  const active = Boolean(state.searchQuery.trim());
+  const matches = new Set(matchingEntities().map((entity) => entity.id));
+  nodeLayer.querySelectorAll('[data-entity]').forEach((node) => node.classList.toggle('search-hidden', active && !matches.has(node.dataset.entity)));
+  clusterLayer.classList.toggle('searching', active);
+  relationLayer.classList.toggle('searching', active);
+}
+
+function renderSearchResults() {
+  const matches = matchingEntities();
+  searchSummary.textContent = state.searchQuery.trim() ? `${matches.length} resultado${matches.length === 1 ? '' : 's'}` : `${state.map.hexagons.length} hexágonos no projeto`;
+  searchResults.innerHTML = matches.slice(0, 80).map((entity) => `<button data-search-entity="${escapeAttr(entity.id)}"><strong>${escapeHtml(entity.title)}</strong><span>${escapeHtml(clusterById(entity.clusterId)?.title || 'Sem cluster')} · ${escapeHtml((entity.tags || []).slice(0, 3).join(' · '))}</span></button>`).join('');
+  searchResults.querySelectorAll('[data-search-entity]').forEach((button) => button.addEventListener('click', () => {
+    const entity = entityById(button.dataset.searchEntity); if (!entity) return;
+    state.selectedEntityId = entity.id; state.searchOpen = false; searchPanel.hidden = true; state.searchQuery = ''; mapSearch.value = ''; render();
+    const point = positionOf(entity); state.scale = Math.max(state.scale, .9); state.tx = innerWidth / 2 - point.x * state.scale; state.ty = innerHeight / 2 - point.y * state.scale; applyTransform();
+  }));
+  applySearchFilter();
+}
+
+function toggleSearch(force) {
+  state.searchOpen = typeof force === 'boolean' ? force : !state.searchOpen;
+  searchPanel.hidden = !state.searchOpen;
+  $('#searchBtn').classList.toggle('active-context', state.searchOpen);
+  if (state.searchOpen) { renderSearchResults(); requestAnimationFrame(() => mapSearch.focus()); }
+  else { state.searchQuery = ''; mapSearch.value = ''; applySearchFilter(); }
 }
 
 function setTool(tool) {
@@ -1894,6 +2055,18 @@ function mapBounds() {
 }
 
 function fitMap(animate = true) {
+  if (window.innerWidth < 600 && state.map.hexagons.length) {
+    const focus = entityById(state.selectedEntityId) || state.map.hexagons[0];
+    const point = positionOf(focus);
+    state.scale = .72;
+    state.tx = window.innerWidth / 2 - point.x * state.scale;
+    state.ty = (window.innerHeight + 70) / 2 - point.y * state.scale;
+    if (animate) world.classList.add('animate');
+    applyTransform();
+    if (animate) setTimeout(() => world.classList.remove('animate'), 380);
+    toolHint.textContent = 'Explore um território por vez. Use Buscar para saltar entre conceitos e clusters.';
+    return;
+  }
   const bounds = mapBounds();
   const available = { left: 24, top: 92, right: window.innerWidth - 24, bottom: window.innerHeight - 46 };
   const width = bounds.maxX - bounds.minX;
@@ -1952,7 +2125,7 @@ function resetMap() {
   showToast('Demonstração restaurada');
 }
 
-workspace.addEventListener('mousedown', (event) => {
+workspace.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   if (event.target.closest('.hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add' || state.tool === 'text') return;
@@ -1982,11 +2155,12 @@ workspace.addEventListener('wheel', (event) => {
   applyTransform(); toolHint.classList.add('quiet');
 }, { passive: false });
 
-window.addEventListener('mousemove', onPointerMove);
-window.addEventListener('mouseup', onPointerUp);
+window.addEventListener('pointermove', onPointerMove);
+window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('resize', () => fitMap(false));
 window.addEventListener('keydown', (event) => {
   const meta = event.ctrlKey || event.metaKey;
+  if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
   if (event.key === 'Escape') { state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; render(); }
   if (event.key === '0') fitMap(true);
@@ -2004,6 +2178,10 @@ window.addEventListener('keydown', (event) => {
 $$('.tool').forEach((button) => button.addEventListener('click', () => setTool(button.dataset.tool)));
 $('#undoBtn').addEventListener('click', undo);
 $('#redoBtn').addEventListener('click', redo);
+$('#projectBtn').addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
+$('#searchBtn').addEventListener('click', () => toggleSearch());
+$('#closeSearch').addEventListener('click', () => toggleSearch(false));
+mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
 $('#fitBtn').addEventListener('click', () => fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
 $('#importBtn').addEventListener('click', () => importInput.click());
@@ -2022,6 +2200,22 @@ $('#drawerExpand').addEventListener('click', () => {
 $('#mapSettingsBtn').addEventListener('click', () => { clearSelection(); state.settingsOpen = true; state.drawerTab = 'map'; state.drawerMode = 'wide'; render(); });
 layoutSelect.addEventListener('change', () => changeLayout(layoutSelect.value));
 importInput.addEventListener('change', () => { if (importInput.files?.[0]) importMap(importInput.files[0]); importInput.value = ''; });
+workspaceBundleInput.addEventListener('change', () => {
+  const file = workspaceBundleInput.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const before = mapSnapshot();
+      const loaded = openPortableBundle(JSON.parse(reader.result));
+      state.workspace = { ...loaded, lastSavedMap: '' };
+      state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot();
+      remember(before); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true);
+      showToast(`${loaded.notes.length} notas importadas do bundle`);
+    } catch (error) { showToast(`Bundle inválido: ${error.message}`); }
+  };
+  reader.readAsText(file); workspaceBundleInput.value = '';
+});
 imageInput.addEventListener('change', () => {
   const file = imageInput.files?.[0];
   const entity = state.pendingImageEntityId ? entityById(state.pendingImageEntityId) : null;
@@ -2042,7 +2236,7 @@ imageInput.addEventListener('change', () => {
 
 
 window.HexMapStudio = Object.freeze({
-  version: '9.0.0',
+  version: '10.0.0',
   getMap: () => clone(state.map),
   getJson: () => JSON.stringify(state.map, null, 2),
   setMap: (input, { fit = true } = {}) => {
@@ -2072,6 +2266,8 @@ window.HexMapStudio = Object.freeze({
     crossings: geometry.crossings || 0,
     offset: geometry.offset,
   })),
+  workspace: () => ({ connected: Boolean(state.workspace), name: state.workspace?.name || null, diagnostics: clone(state.workspace?.diagnostics || []) }),
+  search: (query) => matchingEntities(String(query || '')).map((entity) => entity.id),
 });
 
 render();

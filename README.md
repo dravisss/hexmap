@@ -1,8 +1,8 @@
-# HexaMap Studio V9
+# HexaMap Studio V10
 
 Editor autocontido de mapas hexagonais para **organizar, decompor, recombinar, relacionar e aprofundar informação** numa única superfície de trabalho.
 
-A V9 mantém o modelo simples consolidado na V8 — um canvas, hexágonos, clusters e setas — e adiciona uma camada séria de conhecimento, composição e interoperabilidade:
+A V10 mantém a superfície simples — um canvas, hexágonos, clusters e setas — e transforma o editor num workspace local-first baseado em Markdown, YAML e arquivos portáteis:
 
 - routing automático consciente de obstáculos;
 - ajuste manual e assistido de curvas;
@@ -13,6 +13,8 @@ A V9 mantém o modelo simples consolidado na V8 — um canvas, hexágonos, clust
 - layout livre e eixos X/Y;
 - texto livre no canvas;
 - importação e exportação JSON completa;
+- projetos locais em pastas com Markdown e frontmatter YAML;
+- busca por título, conteúdo, tags e campos;
 - CLI, JSON Schema e três Agent Skills para operação por LLMs.
 
 ## Abrir
@@ -30,7 +32,7 @@ Não depende de CDN nem de servidor.
 ### Servidor local
 
 ```bash
-cd hexmap-studio-v9
+cd HexMap
 python3 server.py
 ```
 
@@ -226,6 +228,24 @@ O agrupamento por campo reorganiza a composição, mas o JSON continua contendo 
 
 ## Persistência e JSON
 
+### Workspace local-first
+
+O HexaMap pode abrir uma pasta comum como projeto. Cada hexágono é projetado a partir de um arquivo Markdown com frontmatter YAML; layout e relações ficam separados em `.hexmap/map.json`.
+
+```text
+Meu Projeto/
+├── hexmap.yaml
+├── notas/*.md
+├── assets/
+└── .hexmap/map.json
+```
+
+Use **Projeto → Abrir pasta** para ler e gravar diretamente em browsers compatíveis. **Importar bundle** e **Exportar bundle** oferecem o mesmo contrato sem exigir permissão de diretório. Veja `WORKSPACE.md` e `examples/workspace/`.
+
+Não há banco de dados, login ou servidor remoto. O JSON completo anterior continua disponível para automação e compatibilidade.
+
+### Sessão e JSON legado
+
 A aplicação salva localmente no navegador quando `localStorage` está disponível.
 
 O botão de exportação produz um JSON com:
@@ -319,7 +339,7 @@ Leia `LLM_INTEGRATION.md` para o fluxo completo.
 ## Estrutura do pacote
 
 ```text
-hexmap-studio-v9/
+HexMap/
 ├── index.html
 ├── preview-inline.html
 ├── styles.css

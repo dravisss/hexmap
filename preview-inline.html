@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f4efe5" />
-  <meta name="description" content="HexaMap Studio V9 — canvas funcional para mapas hexagonais, conhecimento em Markdown, campos customizados, imagens, eixos, relações e automação por skills." />
-  <title>HexaMap Studio V9</title>
+  <meta name="description" content="HexaMap Studio V10 — mapas hexagonais local-first baseados em Markdown, frontmatter YAML e arquivos portáteis." />
+  <title>HexaMap Studio V10</title>
   <style>:root {
   --paper: #f4efe5;
   --paper-2: #fbf8f1;
@@ -24,7 +24,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 button, input, textarea, select { font: inherit; color: inherit; }
 button { color: inherit; }
 .app { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
-.workspace { position: absolute; inset: 0; overflow: hidden; cursor: grab; }
+.workspace { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
 .workspace.panning { cursor: grabbing; }
 .workspace.connecting { cursor: crosshair; }
 .workspace.adding { cursor: cell; }
@@ -133,11 +133,11 @@ button { color: inherit; }
 .hex-node.merge-target .hex-border { background: color-mix(in srgb, var(--cluster-color) 58%, #2d7358 42%); }
 
 /* Relations and routing */
-.relation-path { fill: none; stroke: rgba(79,68,58,.43); stroke-width: 2; stroke-linecap: round; }
+.relation-path { fill: none; stroke: rgba(67,57,49,.64); stroke-width: 2.35; stroke-linecap: round; }
 .relation-group:hover .relation-path, .relation-group.selected .relation-path { stroke: rgba(47,41,36,.9); stroke-width: 3; }
 .relation-hit { fill: none; stroke: transparent; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
 .relation-label rect { fill: rgba(255,253,248,.96); stroke: rgba(72,58,47,.12); }
-.relation-label text { fill: #5c534b; font-size: 9.4px; font-weight: 760; letter-spacing: .02em; }
+.relation-label text { fill: #514840; font-size: 10.8px; font-weight: 780; letter-spacing: .02em; }
 .routing-control line { stroke: rgba(70,60,52,.28); stroke-width: 1.2; stroke-dasharray: 4 5; }
 .routing-control circle { fill: #fffdf8; stroke: #322d29; stroke-width: 2.4; cursor: grab; pointer-events: all; filter: drop-shadow(0 4px 7px rgba(40,33,27,.16)); }
 .routing-control circle:active { cursor: grabbing; }
@@ -166,6 +166,40 @@ button { color: inherit; }
 .statusbar { bottom: 15px; display: flex; align-items: center; gap: 10px; padding: 9px 13px; border-radius: 999px; color: #766c63; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
 .statusbar .separator { width: 1px; height: 13px; background: rgba(76,62,51,.13); }
 #saveStatus i { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #718f6a; }
+#saveStatus i.dirty { background: #bf7448; }
+.map-actions button.active-context { background: #322d29; color: #fff; }
+
+/* Project workspace and search */
+.search-panel { position: fixed; z-index: 44; top: 88px; left: 20px; width: min(390px, calc(100vw - 40px)); max-height: calc(100vh - 125px); padding: 15px; border: 1px solid rgba(73,59,48,.12); border-radius: 18px; background: rgba(251,248,241,.98); box-shadow: var(--shadow); backdrop-filter: blur(18px); overflow: hidden; }
+.search-panel[hidden] { display: none; }
+.search-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.search-head label { font-family: Georgia, serif; font-size: 19px; font-weight: 700; }
+.search-head button { width: 30px; height: 30px; border: 0; border-radius: 9px; background: rgba(73,59,48,.06); cursor: pointer; }
+#mapSearch { width: 100%; height: 44px; padding: 0 13px; border: 1px solid rgba(73,59,48,.14); border-radius: 12px; background: #fffdf8; outline: 0; }
+#mapSearch:focus { border-color: rgba(48,42,37,.5); box-shadow: 0 0 0 3px rgba(48,42,37,.07); }
+.search-summary { padding: 10px 2px 8px; color: #887c71; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.search-results { display: grid; gap: 5px; max-height: calc(100vh - 260px); overflow: auto; }
+.search-results button { display: grid; gap: 3px; width: 100%; padding: 10px 11px; border: 1px solid rgba(73,59,48,.07); border-radius: 11px; background: rgba(255,255,255,.52); cursor: pointer; text-align: left; }
+.search-results button:hover { background: #fffdf8; }
+.search-results strong { font-size: 12px; }
+.search-results span { overflow: hidden; color: #84786d; font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
+.hex-node.search-hidden { opacity: .08; filter: grayscale(1); }
+.cluster-layer.searching, .relation-layer.searching { opacity: .24; }
+.workspace-state { display: grid; gap: 4px; margin: 18px 0; padding: 13px; border: 1px solid rgba(73,59,48,.09); border-radius: 13px; background: rgba(255,255,255,.5); }
+.workspace-state span { color: #8b8075; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+.workspace-state strong { font-size: 12px; }
+.workspace-state.connected { border-color: rgba(78,122,83,.22); background: rgba(100,145,105,.06); }
+.workspace-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.workspace-actions button { min-height: 42px; padding: 8px 10px; border: 0; border-radius: 11px; background: rgba(73,59,48,.07); cursor: pointer; font-size: 10.5px; font-weight: 760; }
+.workspace-actions button.primary { background: #312c28; color: #fff; }
+.workspace-actions button:disabled { opacity: .36; cursor: not-allowed; }
+.file-contract { display: grid; grid-template-columns: auto 1fr; gap: 8px 11px; align-items: center; padding: 12px; border-radius: 12px; background: rgba(255,255,255,.5); font-size: 10px; }
+.file-contract code { color: #4f463f; font-weight: 700; }
+.file-contract span { color: #83776d; }
+.workspace-issues { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.workspace-issue { display: grid; gap: 3px; padding: 10px; border-left: 3px solid #ae8b45; background: rgba(255,255,255,.48); font-size: 10px; }
+.workspace-issue.error { border-color: #a84e53; }
+.workspace-issue span { color: #766c63; }
 
 /* Drawer */
 .drawer { position: fixed; z-index: 45; top: 12px; right: 12px; bottom: 12px; width: 410px; padding: 23px 22px 30px; border: 1px solid rgba(73,59,48,.12); border-radius: 23px; background: rgba(251,248,241,.98); backdrop-filter: blur(20px); box-shadow: 0 24px 70px rgba(51,39,28,.16); transform: translateX(calc(100% + 28px)); transition: transform .28s cubic-bezier(.2,.8,.2,1), width .28s, inset .28s, border-radius .28s; overflow: auto; }
@@ -265,14 +299,41 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
   .topbar { grid-template-columns: auto auto auto; }
   .identity strong, .identity .eyebrow { display: none; }
   .layout-control label { display: none; }
-  .map-actions button:nth-child(4), .map-actions button:nth-child(5) { display: none; }
+  .map-actions button:nth-child(6), .map-actions button:nth-child(7) { display: none; }
   .tool { padding: 0 9px; }
+}
+@media (max-width: 1100px) {
+  .layout-control { display: none; }
+  .topbar { grid-template-columns: auto minmax(0,1fr) auto; }
+  .map-actions button:nth-child(8), .map-actions button:nth-child(9) { display: none; }
 }
 @media (max-width: 900px) {
   .layout-control { display: none; }
   .tool span { display: none; }
   .drawer { width: calc(100vw - 24px); }
   .markdown-workspace.mode-split { grid-template-columns: 1fr; }
+  .search-panel { top: 84px; left: 12px; width: calc(100vw - 24px); }
+  .workspace-actions { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .topbar { min-height: 112px; grid-template-columns: 1fr auto; align-content: center; }
+  .identity { display: flex; }
+  .map-actions { grid-column: 2; grid-row: 1; }
+  .map-actions button { display: none !important; }
+  .map-actions button:nth-child(1), .map-actions button:nth-child(2) { display: grid !important; }
+  .tool-switch { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .tool { flex: 1; justify-content: center; padding: 0 7px; }
+  .tool-hint { top: 132px; max-width: calc(100vw - 28px); }
+  .search-panel { top: 132px; }
+  .statusbar { max-width: calc(100vw - 24px); }
+  #mapStats, .statusbar .separator { display: none; }
+  .drawer { top: 8px; right: 8px; bottom: 8px; width: calc(100vw - 16px); }
+}
+
+button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:focus-visible { outline: 3px solid #326ca8; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .world.animate { transition: none; }
 }
 
 /* Interaction fixes after audit */
@@ -351,7 +412,7 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
       <div class="identity">
         <span class="brand-mark">⬢</span>
         <div>
-          <span class="eyebrow">HEXAMAP STUDIO · V9</span>
+          <span class="eyebrow">HEXAMAP STUDIO · V10</span>
           <strong id="mapTitle">Sistema organizacional</strong>
         </div>
       </div>
@@ -373,6 +434,8 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
       </div>
 
       <div class="map-actions">
+        <button id="projectBtn" title="Abrir ou salvar projeto em pasta" aria-label="Projeto">▣</button>
+        <button id="searchBtn" title="Buscar e filtrar hexágonos" aria-label="Buscar">⌕</button>
         <button id="undoBtn" title="Desfazer (Ctrl/Cmd + Z)">↶</button>
         <button id="redoBtn" title="Refazer (Ctrl/Cmd + Shift + Z)">↷</button>
         <button id="fitBtn" title="Ajustar mapa (0)">⌗</button>
@@ -406,6 +469,16 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
       <button id="cancelConnect">Cancelar</button>
     </div>
 
+    <section class="search-panel" id="searchPanel" hidden aria-label="Busca no mapa">
+      <div class="search-head">
+        <label for="mapSearch">Buscar no projeto</label>
+        <button id="closeSearch" aria-label="Fechar busca">×</button>
+      </div>
+      <input id="mapSearch" type="search" placeholder="Título, conteúdo, tag ou campo…" autocomplete="off" />
+      <div class="search-summary" id="searchSummary">Digite para localizar hexágonos.</div>
+      <div class="search-results" id="searchResults"></div>
+    </section>
+
     <aside class="drawer" id="drawer" aria-live="polite">
       <div class="drawer-top-actions">
         <button id="drawerExpand" title="Expandir leitura">⤢</button>
@@ -431,6 +504,7 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
     <div class="tooltip" id="tooltip" hidden></div>
     <div class="toast" id="toast" hidden></div>
     <input type="file" id="importInput" accept="application/json" hidden />
+    <input type="file" id="workspaceBundleInput" accept="application/json,.hexmap-workspace.json" hidden />
     <input type="file" id="imageInput" accept="image/*" hidden />
   </div>
   <script>
@@ -948,6 +1022,325 @@ function markdownExcerpt(markdown = '', max = 180) {
     .trim();
   return plain.length > max ? `${plain.slice(0, max - 1).trim()}…` : plain;
 }
+const FRONTMATTER = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/;
+
+function stripComment(value) {
+  let quote = null;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if ((char === '"' || char === "'") && value[index - 1] !== '\\') quote = quote === char ? null : (quote || char);
+    if (char === '#' && !quote && (index === 0 || /\s/.test(value[index - 1]))) return value.slice(0, index).trimEnd();
+  }
+  return value.trimEnd();
+}
+
+function splitInline(value) {
+  const items = [];
+  let current = '';
+  let quote = null;
+  let depth = 0;
+  for (const char of value) {
+    if ((char === '"' || char === "'") && current.at(-1) !== '\\') quote = quote === char ? null : (quote || char);
+    if (!quote && ['[', '{'].includes(char)) depth += 1;
+    if (!quote && [']', '}'].includes(char)) depth -= 1;
+    if (char === ',' && !quote && depth === 0) { items.push(current.trim()); current = ''; }
+    else current += char;
+  }
+  if (current.trim()) items.push(current.trim());
+  return items;
+}
+
+function parseYamlScalar(raw) {
+  const value = stripComment(String(raw ?? '')).trim();
+  if (!value.length) return '';
+  if (value === 'null' || value === '~') return null;
+  if (/^(true|false)$/i.test(value)) return value.toLowerCase() === 'true';
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return Number(value);
+  if (value.startsWith('[') && value.endsWith(']')) return splitInline(value.slice(1, -1)).map(parseYamlScalar);
+  if (value.startsWith('{') && value.endsWith('}')) {
+    return Object.fromEntries(splitInline(value.slice(1, -1)).map((item) => {
+      const separator = item.indexOf(':');
+      return separator < 0 ? [item, ''] : [item.slice(0, separator).trim(), parseYamlScalar(item.slice(separator + 1))];
+    }));
+  }
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    if (value.startsWith('"')) {
+      try { return JSON.parse(value); } catch { return value.slice(1, -1); }
+    }
+    return value.slice(1, -1).replace(/''/g, "'");
+  }
+  return value;
+}
+
+function parseYaml(source = '') {
+  const root = {};
+  const stack = [{ indent: -1, value: root }];
+  const lines = String(source).replace(/\r\n/g, '\n').split('\n');
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index];
+    if (!raw.trim() || raw.trimStart().startsWith('#')) continue;
+    const indent = raw.match(/^\s*/)[0].length;
+    const text = raw.trim();
+    while (stack.length > 1 && indent <= stack.at(-1).indent) stack.pop();
+    const parent = stack.at(-1).value;
+    if (text.startsWith('- ')) {
+      if (Array.isArray(parent)) parent.push(parseYamlScalar(text.slice(2)));
+      continue;
+    }
+    const separator = text.indexOf(':');
+    if (separator < 1 || Array.isArray(parent)) continue;
+    const key = text.slice(0, separator).trim();
+    const tail = text.slice(separator + 1).trim();
+    if (tail === '|' || tail === '>') {
+      const parts = [];
+      const blockIndent = indent + 2;
+      while (index + 1 < lines.length && (lines[index + 1].match(/^\s*/)[0].length >= blockIndent || !lines[index + 1].trim())) {
+        index += 1;
+        parts.push(lines[index].slice(Math.min(blockIndent, lines[index].length)));
+      }
+      parent[key] = tail === '>' ? parts.join(' ').replace(/\s+/g, ' ').trim() : parts.join('\n');
+      continue;
+    }
+    if (tail) { parent[key] = parseYamlScalar(tail); continue; }
+    const next = lines.slice(index + 1).find((line) => line.trim());
+    const child = next && next.match(/^\s*/)[0].length > indent && next.trim().startsWith('- ') ? [] : {};
+    parent[key] = child;
+    stack.push({ indent, value: child });
+  }
+  return root;
+}
+
+function needsQuotes(value) {
+  return !value.length || /^[-?:,\[\]{}#&*!|>'"%@`]/.test(value) || /:\s|\s#/.test(value) || /^(null|true|false|~|-?\d+(?:\.\d+)?)$/i.test(value);
+}
+
+function scalarToYaml(value) {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+  const text = String(value);
+  return needsQuotes(text) ? JSON.stringify(text) : text;
+}
+
+function stringifyYaml(value, indent = 0) {
+  const padding = ' '.repeat(indent);
+  if (Array.isArray(value)) return value.map((item) => `${padding}- ${typeof item === 'object' && item !== null ? `\n${stringifyYaml(item, indent + 2)}` : scalarToYaml(item)}`).join('\n');
+  return Object.entries(value || {}).filter(([, item]) => item !== undefined).map(([key, item]) => {
+    if (Array.isArray(item)) {
+      if (!item.length) return `${padding}${key}: []`;
+      return `${padding}${key}:\n${stringifyYaml(item, indent + 2)}`;
+    }
+    if (item && typeof item === 'object') {
+      if (!Object.keys(item).length) return `${padding}${key}: {}`;
+      return `${padding}${key}:\n${stringifyYaml(item, indent + 2)}`;
+    }
+    return `${padding}${key}: ${scalarToYaml(item)}`;
+  }).join('\n');
+}
+
+function parseMarkdownDocument(text = '') {
+  const normalized = String(text).replace(/\r\n/g, '\n');
+  const match = normalized.match(FRONTMATTER);
+  if (!match) return { frontmatter: {}, body: normalized, hasFrontmatter: false, rawFrontmatter: '' };
+  return {
+    frontmatter: parseYaml(match[1]),
+    body: normalized.slice(match[0].length),
+    hasFrontmatter: true,
+    rawFrontmatter: match[1],
+  };
+}
+
+function stringifyMarkdownDocument(frontmatter, body = '') {
+  const yaml = stringifyYaml(frontmatter).trimEnd();
+  return `---\n${yaml}\n---\n\n${String(body).replace(/^\s*\n/, '').trimEnd()}\n`;
+}
+
+
+const WORKSPACE_VERSION = '1.0.0';
+const MANIFEST_PATH = '.hexmap/map.json';
+const PROJECT_PATH = 'hexmap.yaml';
+const RESERVED = new Set(['id', 'title', 'summary', 'cluster', 'tags', 'visual', 'hexmap']);
+
+function slugifyFile(value) {
+  return String(value || 'nota').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'nota';
+}
+
+function parseNote(text, path = '') {
+  const document = parseMarkdownDocument(text);
+  const metadata = document.frontmatter;
+  const fileName = path.split('/').pop()?.replace(/\.md$/i, '') || 'Nota';
+  const heading = document.body.match(/^#\s+(.+)$/m)?.[1]?.trim();
+  const id = String(metadata.id || slugifyFile(path || fileName));
+  const fields = Object.fromEntries(Object.entries(metadata).filter(([key]) => !RESERVED.has(key)));
+  return {
+    id,
+    title: String(metadata.title || heading || fileName),
+    summary: String(metadata.summary || ''),
+    cluster: metadata.cluster ? String(metadata.cluster) : null,
+    tags: Array.isArray(metadata.tags) ? metadata.tags.map(String) : metadata.tags ? [String(metadata.tags)] : [],
+    visual: metadata.visual && typeof metadata.visual === 'object' ? metadata.visual : null,
+    fields,
+    bodyMarkdown: document.body.trim(),
+    sourcePath: path,
+    originalFrontmatter: metadata,
+  };
+}
+
+function serializeNote(entity, originalFrontmatter = {}) {
+  const metadata = { ...originalFrontmatter, ...entity.fields };
+  metadata.id = entity.id;
+  metadata.title = entity.title;
+  if (entity.summary) metadata.summary = entity.summary; else delete metadata.summary;
+  if (entity.clusterId) metadata.cluster = entity.clusterId; else delete metadata.cluster;
+  if (entity.tags?.length) metadata.tags = entity.tags; else delete metadata.tags;
+  if (entity.visual && (entity.visual.mode !== 'text' || entity.visual.image?.src)) metadata.visual = entity.visual; else delete metadata.visual;
+  return stringifyMarkdownDocument(metadata, entity.bodyMarkdown || '');
+}
+
+function defaultVisual() {
+  return { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } };
+}
+
+function createWorkspaceMap(notes, manifest = {}, project = {}) {
+  const saved = new Map((manifest.hexagons || []).map((item) => [item.id, item]));
+  const clusterIds = [...new Set(notes.map((note) => note.cluster).filter(Boolean))];
+  const savedClusters = new Map((manifest.clusters || []).map((cluster) => [cluster.id, cluster]));
+  const clusters = clusterIds.map((id, index) => ({
+    id,
+    title: savedClusters.get(id)?.title || id.replace(/[-_]/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase()),
+    description: savedClusters.get(id)?.description || '',
+    bodyMarkdown: savedClusters.get(id)?.bodyMarkdown || '',
+    tags: savedClusters.get(id)?.tags || [],
+    fields: savedClusters.get(id)?.fields || {},
+    color: savedClusters.get(id)?.color || ['#b56f45','#687b9b','#5c8a79','#99842e','#806d93','#5d8e9b'][index % 6],
+    label: savedClusters.get(id)?.label || { mode: 'auto', offsetX: 0, offsetY: 0 },
+  }));
+  const occupied = new Set();
+  const hexagons = notes.map((note, index) => {
+    const previous = saved.get(note.id) || {};
+    let q = Number.isInteger(previous.q) ? previous.q : (index % 8) - 4;
+    let r = Number.isInteger(previous.r) ? previous.r : Math.floor(index / 8) - 2;
+    while (occupied.has(`${q},${r}`)) q += 1;
+    occupied.add(`${q},${r}`);
+    return {
+      id: note.id, title: note.title, summary: note.summary, description: note.summary,
+      bodyMarkdown: note.bodyMarkdown, tags: note.tags, fields: note.fields,
+      visual: { ...defaultVisual(), ...(previous.visual || {}), ...(note.visual || {}) },
+      q, r, clusterId: note.cluster || previous.clusterId || null,
+      axisPosition: previous.axisPosition || null, sourcePath: note.sourcePath,
+    };
+  });
+  return {
+    $schema: './schemas/hexmap.schema.json', schemaVersion: manifest.schemaVersion || '1.0.0',
+    workspaceVersion: WORKSPACE_VERSION, id: project.id || manifest.id || 'hexmap-workspace',
+    title: project.title || manifest.title || 'Projeto HexMap', description: project.description || manifest.description || '',
+    createdAt: manifest.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
+    layout: manifest.layout || { type: 'free', viewport: { x: 0, y: 0, zoom: 1 }, axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } } },
+    fieldDefinitions: manifest.fieldDefinitions?.length ? manifest.fieldDefinitions : inferFieldDefinitions(notes), styleRules: manifest.styleRules || { colorByField: null, colorMap: {} },
+    hexagons, clusters, relations: (manifest.relations || []).filter((relation) => clusters.some((cluster) => cluster.id === relation.source) && clusters.some((cluster) => cluster.id === relation.target)),
+    annotations: manifest.annotations || [], nextEntity: hexagons.length + 1, nextCluster: clusters.length + 1,
+    nextRelation: (manifest.relations || []).length + 1, nextAnnotation: (manifest.annotations || []).length + 1, paletteCursor: clusters.length,
+  };
+}
+
+function inferFieldDefinitions(notes) {
+  const values = new Map();
+  for (const note of notes) for (const [key, value] of Object.entries(note.fields || {})) {
+    if (!values.has(key)) values.set(key, []);
+    values.get(key).push(value);
+  }
+  return [...values].map(([key, items]) => {
+    const sample = items.find((item) => item !== null && item !== undefined);
+    const type = typeof sample === 'boolean' ? 'boolean' : typeof sample === 'number' ? 'number' : Array.isArray(sample) ? 'multi-select' : 'text';
+    return { key, label: key.replace(/[-_]/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase()), type };
+  });
+}
+
+function createLayoutManifest(map) {
+  return {
+    workspaceVersion: WORKSPACE_VERSION, schemaVersion: map.schemaVersion, id: map.id, title: map.title,
+    description: map.description || '', createdAt: map.createdAt, updatedAt: new Date().toISOString(),
+    layout: map.layout, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
+    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath, q, r, clusterId, axisPosition, visual })),
+    clusters: map.clusters, relations: map.relations, annotations: map.annotations,
+  };
+}
+
+function workspaceDiagnostics(notes, manifest = {}) {
+  const issues = [];
+  const ids = new Map();
+  for (const note of notes) {
+    if (ids.has(note.id)) issues.push({ severity: 'error', code: 'duplicate-id', message: `ID duplicado: ${note.id}`, paths: [ids.get(note.id), note.sourcePath] });
+    ids.set(note.id, note.sourcePath);
+    if (!note.title) issues.push({ severity: 'warning', code: 'missing-title', message: `Nota sem título: ${note.sourcePath}`, paths: [note.sourcePath] });
+  }
+  for (const item of manifest.hexagons || []) if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  return issues;
+}
+
+async function readTextFile(root, path) {
+  const parts = path.split('/').filter(Boolean);
+  let directory = root;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
+  const handle = await directory.getFileHandle(parts.at(-1));
+  return (await handle.getFile()).text();
+}
+
+async function writeTextFile(root, path, text) {
+  const parts = path.split('/').filter(Boolean);
+  let directory = root;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part, { create: true });
+  const handle = await directory.getFileHandle(parts.at(-1), { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(text);
+  await writable.close();
+}
+
+async function collectMarkdown(directory, prefix = '') {
+  const files = [];
+  for await (const [name, handle] of directory.entries()) {
+    if (name === '.hexmap' || name.startsWith('.git')) continue;
+    const path = prefix ? `${prefix}/${name}` : name;
+    if (handle.kind === 'directory') files.push(...await collectMarkdown(handle, path));
+    else if (/\.md$/i.test(name)) files.push({ path, text: await (await handle.getFile()).text() });
+  }
+  return files;
+}
+
+async function openDirectoryWorkspace(directoryHandle) {
+  const rawFiles = await collectMarkdown(directoryHandle);
+  let manifest = {};
+  try { manifest = JSON.parse(await readTextFile(directoryHandle, MANIFEST_PATH)); } catch {}
+  let project = {};
+  try { project = parseMarkdownDocument(`---\n${await readTextFile(directoryHandle, PROJECT_PATH)}\n---\n`).frontmatter; } catch {}
+  const notes = rawFiles.map((file) => parseNote(file.text, file.path));
+  return { name: directoryHandle.name, directoryHandle, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project) };
+}
+
+async function saveDirectoryWorkspace(workspace, map) {
+  for (const entity of map.hexagons) {
+    const path = entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`;
+    entity.sourcePath = path;
+    await writeTextFile(workspace.directoryHandle, path, serializeNote(entity, workspace.originals.get(entity.id) || {}));
+  }
+  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`);
+  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`);
+  return { savedAt: new Date().toISOString(), files: map.hexagons.length + 1 };
+}
+
+function createPortableBundle(map, originals = new Map()) {
+  const files = Object.fromEntries(map.hexagons.map((entity) => [entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`, serializeNote(entity, originals.get(entity.id) || {})]));
+  files[MANIFEST_PATH] = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
+  files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
+  return { format: 'hexmap-workspace', version: WORKSPACE_VERSION, files };
+}
+
+function openPortableBundle(bundle) {
+  if (bundle?.format !== 'hexmap-workspace' || !bundle.files) throw new Error('Bundle de workspace inválido');
+  const notes = Object.entries(bundle.files).filter(([path]) => /\.md$/i.test(path)).map(([path, text]) => parseNote(text, path));
+  const manifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
+  return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project: {}, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, {}) };
+}
 const PALETTE = [
   '#bf7448', '#6f85ac', '#5f9887', '#a18e37', '#8f78a8', '#5f9bad',
   '#af6678', '#7a8b5f', '#aa7654', '#5d8d9a', '#8e6b9b', '#9d8150',
@@ -1147,6 +1540,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };
+// Kept stable so V9 browser sessions migrate into V10 without data loss.
 const STORAGE_KEY = 'hexmap-studio-v9';
 const COMPACT_SLOTS = [
   {q:0,r:0},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1},
@@ -1179,6 +1573,11 @@ const helpPopover = $('#helpPopover');
 const importInput = $('#importInput');
 const imageInput = $('#imageInput');
 const layoutSelect = $('#layoutSelect');
+const searchPanel = $('#searchPanel');
+const mapSearch = $('#mapSearch');
+const searchResults = $('#searchResults');
+const searchSummary = $('#searchSummary');
+const workspaceBundleInput = $('#workspaceBundleInput');
 
 const state = {
   map: loadMap(),
@@ -1206,6 +1605,11 @@ const state = {
   relationGeometry: new Map(),
   toastTimer: null,
   pendingImageEntityId: null,
+  workspace: null,
+  workspaceOpen: false,
+  workspaceBusy: false,
+  searchOpen: false,
+  searchQuery: '',
 };
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
@@ -1295,6 +1699,12 @@ function mapSnapshot() {
   return JSON.stringify(state.map);
 }
 
+function workspaceSnapshot() {
+  const map = clone(state.map);
+  delete map.updatedAt;
+  return JSON.stringify(map);
+}
+
 function restoreSnapshot(snapshot) {
   state.map = JSON.parse(snapshot);
   clearSelection();
@@ -1339,7 +1749,12 @@ function saveMap() {
   state.map.layout.viewport = { x: state.tx, y: state.ty, zoom: state.scale };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.map));
-    saveStatus.innerHTML = '<i></i> salvo localmente';
+    if (state.workspace) {
+      const dirty = state.workspace.lastSavedMap !== workspaceSnapshot();
+      const cleanLabel = state.workspace.directoryHandle ? 'pasta sincronizada' : 'bundle carregado';
+      const dirtyLabel = state.workspace.directoryHandle ? 'alterações não gravadas' : 'exporte o bundle para salvar';
+      saveStatus.innerHTML = dirty ? `<i class="dirty"></i> ${dirtyLabel}` : `<i></i> ${cleanLabel}`;
+    } else saveStatus.innerHTML = '<i></i> salvo localmente';
   } catch {
     saveStatus.innerHTML = '<i></i> sessão temporária';
   }
@@ -1654,6 +2069,7 @@ function render() {
   renderDrawer();
   renderSelectionToolbar();
   renderStats();
+  applySearchFilter();
   applyTransform();
   saveMap();
 }
@@ -1666,6 +2082,8 @@ function renderControls() {
   workspace.classList.toggle('axes-layout', state.map.layout.type === 'axes');
   $('#undoBtn').disabled = state.history.length === 0;
   $('#redoBtn').disabled = state.future.length === 0;
+  $('#projectBtn').classList.toggle('active-context', Boolean(state.workspace));
+  $('#searchBtn').classList.toggle('active-context', state.searchOpen);
 
   connectBanner.hidden = state.tool !== 'connect';
   if (state.tool === 'connect') {
@@ -1838,7 +2256,7 @@ function renderClusters() {
     });
     clusterLabelLayer.querySelectorAll('[data-cluster-label]').forEach((label) => {
       const clusterId = label.dataset.clusterLabel;
-      label.addEventListener('mousedown', (event) => handleClusterPointerDown(event, clusterId));
+      label.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
       label.addEventListener('click', (event) => handleClusterClick(event, clusterId));
     });
     return;
@@ -1892,12 +2310,12 @@ function renderClusters() {
 
   clusterLayer.querySelectorAll('[data-cluster-hit]').forEach((path) => {
     const clusterId = path.dataset.clusterHit;
-    path.addEventListener('mousedown', (event) => handleClusterPointerDown(event, clusterId));
+    path.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
     path.addEventListener('click', (event) => handleClusterClick(event, clusterId));
   });
   clusterLabelLayer.querySelectorAll('[data-cluster-label]').forEach((label) => {
     const clusterId = label.dataset.clusterLabel;
-    label.addEventListener('mousedown', (event) => handleClusterPointerDown(event, clusterId));
+    label.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
     label.addEventListener('click', (event) => handleClusterClick(event, clusterId));
   });
 }
@@ -2015,7 +2433,7 @@ function renderRelations() {
     });
   });
   relationLayer.querySelectorAll('[data-relation-handle]').forEach((handle) => {
-    handle.addEventListener('mousedown', (event) => {
+    handle.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       event.stopPropagation();
       const relationId = handle.dataset.relationHandle;
@@ -2044,7 +2462,7 @@ function renderAnnotations() {
   }
   annotationLayer.querySelectorAll('[data-annotation]').forEach((el) => {
     const id = el.dataset.annotation;
-    el.addEventListener('mousedown', (event) => handleAnnotationPointerDown(event, id));
+    el.addEventListener('pointerdown', (event) => handleAnnotationPointerDown(event, id));
     el.addEventListener('click', (event) => {
       event.stopPropagation();
       hideTooltip();
@@ -2122,7 +2540,7 @@ function renderNodes() {
 
   nodeLayer.querySelectorAll('[data-entity]').forEach((node) => {
     const entityId = node.dataset.entity;
-    node.addEventListener('mousedown', (event) => handleEntityPointerDown(event, entityId));
+    node.addEventListener('pointerdown', (event) => handleEntityPointerDown(event, entityId));
     node.addEventListener('click', (event) => handleEntityClick(event, entityId));
     node.addEventListener('mouseenter', (event) => showTooltip(event, entityId));
     node.addEventListener('mousemove', moveTooltip);
@@ -2475,12 +2893,13 @@ function renderMapSettings() {
 }
 
 function renderDrawer() {
-  const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen);
+  const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen);
   drawer.classList.toggle('open', open);
   drawer.classList.toggle('wide', state.drawerMode === 'wide');
   drawer.classList.toggle('focus', state.drawerMode === 'focus');
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';
   if (!open) return;
+  if (state.workspaceOpen) { renderWorkspaceDrawer(); return; }
   if (state.settingsOpen) { renderMapSettings(); return; }
   if (state.selectedEntityId) { const entity = entityById(state.selectedEntityId); if (entity) renderEntityDrawer(entity); return; }
   if (state.selectedClusterId) { const cluster = clusterById(state.selectedClusterId); if (cluster) renderClusterDrawer(cluster); return; }
@@ -2512,16 +2931,145 @@ function escapeAttr(value) {
   return escapeHtml(value).replaceAll('\n', '&#10;');
 }
 
-function clearSelection({ keepSettings = false } = {}) {
+function clearSelection({ keepSettings = false, keepWorkspace = false } = {}) {
   hideTooltip();
   state.selectedEntityId = null;
   state.selectedClusterId = null;
   state.selectedRelationId = null;
   state.selectedAnnotationId = null;
   if (!keepSettings) state.settingsOpen = false;
+  if (!keepWorkspace) state.workspaceOpen = false;
   state.multiSelection.clear();
   state.drawerTab = 'content';
   state.drawerMode = 'peek';
+}
+
+function downloadJson(payload, filename) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = filename; link.hidden = true; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function workspaceIssueHtml(issue) {
+  return `<li class="workspace-issue ${escapeAttr(issue.severity)}"><strong>${escapeHtml(issue.code)}</strong><span>${escapeHtml(issue.message)}</span></li>`;
+}
+
+function renderWorkspaceDrawer() {
+  const workspaceState = state.workspace;
+  const directorySupported = typeof window.showDirectoryPicker === 'function';
+  const issues = workspaceState?.diagnostics || [];
+  const sourceCount = state.map.hexagons.filter((entity) => entity.sourcePath).length;
+  drawerContent.innerHTML = `<div class="drawer-kicker">PROJETO LOCAL-FIRST</div>
+    <h2>${escapeHtml(workspaceState?.name || 'Arquivos Markdown')}</h2>
+    <p class="drawer-lede">A pasta é a fonte canônica. Markdown e YAML guardam conteúdo; <code>.hexmap/map.json</code> guarda layout e relações.</p>
+    <div class="workspace-state ${workspaceState ? 'connected' : ''}">
+      <span>${workspaceState?.directoryHandle ? 'Pasta conectada' : workspaceState ? 'Bundle portátil' : 'Sessão localStorage'}</span>
+      <strong>${sourceCount} de ${state.map.hexagons.length} hexágonos com arquivo</strong>
+    </div>
+    <div class="workspace-actions">
+      <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir pasta</button>
+      <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Usar pasta para este mapa</button>
+      <button id="saveWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Salvar Markdown</button>
+      <button id="refreshWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Reler pasta</button>
+      <button id="importWorkspaceBundle">Importar bundle</button>
+      <button id="exportWorkspaceBundle">Exportar bundle</button>
+    </div>
+    ${!directorySupported ? '<p class="drawer-note">Este navegador não oferece acesso direto a pastas. Use o bundle portátil; nenhum servidor ou banco é necessário.</p>' : ''}
+    <div class="drawer-section"><h3>Contrato de arquivos</h3><div class="file-contract"><code>notas/*.md</code><span>conteúdo + frontmatter</span><code>.hexmap/map.json</code><span>layout + relações</span><code>assets/</code><span>imagens relativas</span></div></div>
+    <div class="drawer-section"><h3>Diagnóstico</h3>${issues.length ? `<ul class="workspace-issues">${issues.map(workspaceIssueHtml).join('')}</ul>` : '<p class="empty-note">Nenhum conflito estrutural detectado.</p>'}</div>
+    ${workspaceState ? '<div class="drawer-actions"><button id="detachWorkspace">Desconectar projeto sem apagar arquivos</button></div>' : ''}`;
+  $('#openWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(false));
+  $('#attachWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(true));
+  $('#saveWorkspace')?.addEventListener('click', saveCurrentWorkspace);
+  $('#refreshWorkspace')?.addEventListener('click', refreshCurrentWorkspace);
+  $('#importWorkspaceBundle')?.addEventListener('click', () => workspaceBundleInput.click());
+  $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
+  $('#detachWorkspace')?.addEventListener('click', () => { state.workspace = null; state.workspaceOpen = false; render(); showToast('Pasta desconectada; arquivos preservados'); });
+}
+
+async function chooseWorkspaceFolder(attachCurrent) {
+  if (state.workspaceBusy || typeof window.showDirectoryPicker !== 'function') return;
+  state.workspaceBusy = true;
+  try {
+    const directoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    const loaded = await openDirectoryWorkspace(directoryHandle);
+    if (attachCurrent && loaded.notes.length === 0) {
+      state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], lastSavedMap: '' };
+      await saveCurrentWorkspace();
+    } else {
+      const before = mapSnapshot();
+      state.workspace = loaded;
+      state.map = normalizeMap(loaded.map);
+      state.workspace.lastSavedMap = workspaceSnapshot();
+      remember(before); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true);
+      showToast(`${loaded.notes.length} notas Markdown carregadas`);
+    }
+  } catch (error) {
+    if (error?.name !== 'AbortError') showToast(`Não foi possível abrir a pasta: ${error.message}`);
+  } finally { state.workspaceBusy = false; }
+}
+
+async function saveCurrentWorkspace() {
+  if (!state.workspace?.directoryHandle || state.workspaceBusy) return;
+  state.workspaceBusy = true;
+  try {
+    const result = await saveDirectoryWorkspace(state.workspace, state.map);
+    state.workspace.lastSavedMap = workspaceSnapshot();
+    saveMap(); renderWorkspaceDrawer();
+    showToast(`${result.files} arquivos gravados com segurança`);
+  } catch (error) { showToast(`Falha ao salvar workspace: ${error.message}`); }
+  finally { state.workspaceBusy = false; }
+}
+
+async function refreshCurrentWorkspace() {
+  if (!state.workspace?.directoryHandle || state.workspaceBusy) return;
+  if (state.workspace.lastSavedMap !== workspaceSnapshot()) { showToast('Salve as alterações antes de reler a pasta'); return; }
+  state.workspaceBusy = true;
+  try {
+    const loaded = await openDirectoryWorkspace(state.workspace.directoryHandle);
+    state.workspace = loaded; state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot();
+    clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true); showToast('Pasta relida');
+  } catch (error) { showToast(`Falha ao reler: ${error.message}`); }
+  finally { state.workspaceBusy = false; }
+}
+
+function entitySearchText(entity) {
+  return [entity.title, entity.summary, entity.bodyMarkdown, ...(entity.tags || []), ...Object.values(entity.fields || {})].flat().join(' ').toLocaleLowerCase('pt-BR');
+}
+
+function matchingEntities(query = state.searchQuery) {
+  const terms = query.toLocaleLowerCase('pt-BR').trim().split(/\s+/).filter(Boolean);
+  return terms.length ? state.map.hexagons.filter((entity) => terms.every((term) => entitySearchText(entity).includes(term))) : state.map.hexagons;
+}
+
+function applySearchFilter() {
+  const active = Boolean(state.searchQuery.trim());
+  const matches = new Set(matchingEntities().map((entity) => entity.id));
+  nodeLayer.querySelectorAll('[data-entity]').forEach((node) => node.classList.toggle('search-hidden', active && !matches.has(node.dataset.entity)));
+  clusterLayer.classList.toggle('searching', active);
+  relationLayer.classList.toggle('searching', active);
+}
+
+function renderSearchResults() {
+  const matches = matchingEntities();
+  searchSummary.textContent = state.searchQuery.trim() ? `${matches.length} resultado${matches.length === 1 ? '' : 's'}` : `${state.map.hexagons.length} hexágonos no projeto`;
+  searchResults.innerHTML = matches.slice(0, 80).map((entity) => `<button data-search-entity="${escapeAttr(entity.id)}"><strong>${escapeHtml(entity.title)}</strong><span>${escapeHtml(clusterById(entity.clusterId)?.title || 'Sem cluster')} · ${escapeHtml((entity.tags || []).slice(0, 3).join(' · '))}</span></button>`).join('');
+  searchResults.querySelectorAll('[data-search-entity]').forEach((button) => button.addEventListener('click', () => {
+    const entity = entityById(button.dataset.searchEntity); if (!entity) return;
+    state.selectedEntityId = entity.id; state.searchOpen = false; searchPanel.hidden = true; state.searchQuery = ''; mapSearch.value = ''; render();
+    const point = positionOf(entity); state.scale = Math.max(state.scale, .9); state.tx = innerWidth / 2 - point.x * state.scale; state.ty = innerHeight / 2 - point.y * state.scale; applyTransform();
+  }));
+  applySearchFilter();
+}
+
+function toggleSearch(force) {
+  state.searchOpen = typeof force === 'boolean' ? force : !state.searchOpen;
+  searchPanel.hidden = !state.searchOpen;
+  $('#searchBtn').classList.toggle('active-context', state.searchOpen);
+  if (state.searchOpen) { renderSearchResults(); requestAnimationFrame(() => mapSearch.focus()); }
+  else { state.searchQuery = ''; mapSearch.value = ''; applySearchFilter(); }
 }
 
 function setTool(tool) {
@@ -3021,6 +3569,18 @@ function mapBounds() {
 }
 
 function fitMap(animate = true) {
+  if (window.innerWidth < 600 && state.map.hexagons.length) {
+    const focus = entityById(state.selectedEntityId) || state.map.hexagons[0];
+    const point = positionOf(focus);
+    state.scale = .72;
+    state.tx = window.innerWidth / 2 - point.x * state.scale;
+    state.ty = (window.innerHeight + 70) / 2 - point.y * state.scale;
+    if (animate) world.classList.add('animate');
+    applyTransform();
+    if (animate) setTimeout(() => world.classList.remove('animate'), 380);
+    toolHint.textContent = 'Explore um território por vez. Use Buscar para saltar entre conceitos e clusters.';
+    return;
+  }
   const bounds = mapBounds();
   const available = { left: 24, top: 92, right: window.innerWidth - 24, bottom: window.innerHeight - 46 };
   const width = bounds.maxX - bounds.minX;
@@ -3079,7 +3639,7 @@ function resetMap() {
   showToast('Demonstração restaurada');
 }
 
-workspace.addEventListener('mousedown', (event) => {
+workspace.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   if (event.target.closest('.hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add' || state.tool === 'text') return;
@@ -3109,11 +3669,12 @@ workspace.addEventListener('wheel', (event) => {
   applyTransform(); toolHint.classList.add('quiet');
 }, { passive: false });
 
-window.addEventListener('mousemove', onPointerMove);
-window.addEventListener('mouseup', onPointerUp);
+window.addEventListener('pointermove', onPointerMove);
+window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('resize', () => fitMap(false));
 window.addEventListener('keydown', (event) => {
   const meta = event.ctrlKey || event.metaKey;
+  if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
   if (event.key === 'Escape') { state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; render(); }
   if (event.key === '0') fitMap(true);
@@ -3131,6 +3692,10 @@ window.addEventListener('keydown', (event) => {
 $$('.tool').forEach((button) => button.addEventListener('click', () => setTool(button.dataset.tool)));
 $('#undoBtn').addEventListener('click', undo);
 $('#redoBtn').addEventListener('click', redo);
+$('#projectBtn').addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
+$('#searchBtn').addEventListener('click', () => toggleSearch());
+$('#closeSearch').addEventListener('click', () => toggleSearch(false));
+mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
 $('#fitBtn').addEventListener('click', () => fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
 $('#importBtn').addEventListener('click', () => importInput.click());
@@ -3149,6 +3714,22 @@ $('#drawerExpand').addEventListener('click', () => {
 $('#mapSettingsBtn').addEventListener('click', () => { clearSelection(); state.settingsOpen = true; state.drawerTab = 'map'; state.drawerMode = 'wide'; render(); });
 layoutSelect.addEventListener('change', () => changeLayout(layoutSelect.value));
 importInput.addEventListener('change', () => { if (importInput.files?.[0]) importMap(importInput.files[0]); importInput.value = ''; });
+workspaceBundleInput.addEventListener('change', () => {
+  const file = workspaceBundleInput.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const before = mapSnapshot();
+      const loaded = openPortableBundle(JSON.parse(reader.result));
+      state.workspace = { ...loaded, lastSavedMap: '' };
+      state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot();
+      remember(before); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true);
+      showToast(`${loaded.notes.length} notas importadas do bundle`);
+    } catch (error) { showToast(`Bundle inválido: ${error.message}`); }
+  };
+  reader.readAsText(file); workspaceBundleInput.value = '';
+});
 imageInput.addEventListener('change', () => {
   const file = imageInput.files?.[0];
   const entity = state.pendingImageEntityId ? entityById(state.pendingImageEntityId) : null;
@@ -3169,7 +3750,7 @@ imageInput.addEventListener('change', () => {
 
 
 window.HexMapStudio = Object.freeze({
-  version: '9.0.0',
+  version: '10.0.0',
   getMap: () => clone(state.map),
   getJson: () => JSON.stringify(state.map, null, 2),
   setMap: (input, { fit = true } = {}) => {
@@ -3199,6 +3780,8 @@ window.HexMapStudio = Object.freeze({
     crossings: geometry.crossings || 0,
     offset: geometry.offset,
   })),
+  workspace: () => ({ connected: Boolean(state.workspace), name: state.workspace?.name || null, diagnostics: clone(state.workspace?.diagnostics || []) }),
+  search: (query) => matchingEntities(String(query || '')).map((entity) => entity.id),
 });
 
 render();
