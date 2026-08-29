@@ -11,8 +11,10 @@
 </head>
 <body>
   <div class="app">
+    <a class="skip-link" href="#workspace">Pular para o canvas</a>
     <main class="workspace" id="workspace" aria-label="Canvas de mapa hexagonal">
       <div class="paper"></div>
+      <section class="canvas-empty-state" id="canvasEmptyState" hidden aria-live="polite"></section>
       <div class="world" id="world">
         <svg class="axis-layer" id="axisLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
         <svg class="cluster-layer" id="clusterLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
@@ -56,6 +58,7 @@
         <button id="fitBtn" title="Ajustar mapa (0)">⌗</button>
         <button id="importBtn" title="Importar JSON">⇧</button>
         <button id="exportBtn" title="Exportar JSON">⇩</button>
+        <button id="presentationBtn" title="Abrir apresentação (P)" aria-label="Abrir apresentação">◉</button>
         <button id="resetBtn" title="Restaurar demonstração">↺</button>
         <button id="helpBtn" title="Ajuda">?</button>
         <button id="moreBtn" title="Mais ações" aria-label="Mais ações" aria-expanded="false">•••</button>
@@ -66,6 +69,7 @@
       <button data-action="undoBtn">↶ Desfazer</button><button data-action="redoBtn">↷ Refazer</button>
       <button data-action="fitBtn">⌗ Ajustar mapa</button><button data-action="importBtn">⇧ Importar JSON</button>
       <button data-action="exportBtn">⇩ Exportar JSON</button><button data-action="resetBtn">↺ Restaurar demonstração</button>
+      <button data-action="presentationBtn">◉ Abrir apresentação</button>
       <button data-action="helpBtn">? Ajuda</button>
     </div>
 
@@ -110,8 +114,9 @@
       <div id="drawerContent"></div>
     </aside>
 
-    <div class="help-popover" id="helpPopover" hidden>
-      <div class="popover-head"><strong>Como usar</strong><button id="closeHelp">×</button></div>
+    <div class="help-popover" id="helpPopover" hidden role="dialog" aria-label="Ajuda e atalhos">
+      <div class="popover-head"><strong>Como usar</strong><button id="closeHelp" aria-label="Fechar ajuda">×</button></div>
+      <p class="help-intro">O mapa é seu: arraste para organizar, abra um hexágono para ler e salve a fonte quando estiver pronto.</p>
       <div class="help-grid">
         <div><kbd>Arrastar hex</kbd><span>move, separa ou junta automaticamente</span></div>
         <div><kbd>Arrastar cluster</kbd><span>move todo o honeycomb</span></div>
@@ -121,7 +126,26 @@
         <div><kbd>Texto</kbd><span>insere anotação Markdown no canvas</span></div>
         <div><kbd>Scroll</kbd><span>zoom</span></div>
         <div><kbd>Ctrl/Cmd + Z</kbd><span>desfazer</span></div>
+        <div><kbd>?</kbd><span>abrir esta ajuda</span></div>
+        <div><kbd>P</kbd><span>modo apresentação</span></div>
       </div>
+    </div>
+
+    <div class="recovery-banner" id="recoveryBanner" hidden role="status" aria-live="polite"></div>
+
+    <div class="welcome-overlay" id="welcomeOverlay" hidden>
+      <section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle" aria-describedby="welcomeDescription">
+        <div class="welcome-brand"><span class="brand-mark">⬢</span><span>HEXAMAP STUDIO</span><span class="welcome-version">V10</span></div>
+        <div class="welcome-copy"><p class="eyebrow">UM ESPAÇO PARA PENSAR COM FORMA</p><h1 id="welcomeTitle">O que você quer mapear?</h1><p id="welcomeDescription">Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.</p><label class="welcome-title-field" for="welcomeProjectTitle"><span>Nome do projeto <em>(opcional)</em></span><input id="welcomeProjectTitle" value="Meu primeiro mapa" autocomplete="off" /></label></div>
+        <div class="welcome-options" role="list">
+          <button class="welcome-option featured" data-start-mode="empty"><span class="option-icon">＋</span><span><strong>Projeto vazio</strong><small>Para começar do zero, no seu ritmo.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Usar um template</strong><small>Pergunta, sinais e próximos movimentos.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="demo"><span class="option-icon">◌</span><span><strong>Explorar demonstração</strong><small>Veja um mapa completo antes de criar o seu.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="folder"><span class="option-icon">▣</span><span><strong>Abrir projeto da pasta</strong><small>Leia notas Markdown que já existem no seu computador.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="bundle"><span class="option-icon">⇧</span><span><strong>Importar bundle</strong><small>Abra um pacote portátil, sem servidor ou conta.</small></span><span class="option-arrow">→</span></button>
+        </div>
+        <div class="welcome-foot"><span>Você poderá mudar de ideia depois.</span><button id="welcomeClose">Continuar com a demonstração</button></div>
+      </section>
     </div>
 
     <div class="tooltip" id="tooltip" hidden></div>

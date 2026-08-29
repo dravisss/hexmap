@@ -1,4 +1,4 @@
-import { createInitialMap, PALETTE } from './data.js';
+import { createEmptyMap, createInitialMap, createTemplateMap, PALETTE } from './data.js';
 import { renderMarkdown, markdownExcerpt } from './markdown.js';
 import { routeRelation, offsetFromControl } from './router.js';
 import {
@@ -6,6 +6,8 @@ import {
   openDirectoryWorkspace,
   openPortableBundle,
   saveDirectoryWorkspace,
+  validateSourcePath,
+  WorkspaceConflictError,
 } from './workspace.js';
 import {
   HEX_SIZE,
@@ -28,6 +30,8 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };
 // Kept stable so V9 browser sessions migrate into V10 without data loss.
 const STORAGE_KEY = 'hexmap-studio-v9';
+const ONBOARDING_KEY = 'hexmap-studio-onboarding-v1';
+const RECOVERY_KEY = 'hexmap-studio-recovery-v1';
 const COMPACT_SLOTS = [
   {q:0,r:0},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1},
   {q:2,r:-1},{q:2,r:0},{q:1,r:1},{q:0,r:2},{q:-1,r:2},{q:-2,r:2},{q:-2,r:1},{q:-2,r:0},
@@ -64,6 +68,8 @@ const mapSearch = $('#mapSearch');
 const searchResults = $('#searchResults');
 const searchSummary = $('#searchSummary');
 const workspaceBundleInput = $('#workspaceBundleInput');
+const welcomeOverlay = $('#welcomeOverlay');
+const recoveryBanner = $('#recoveryBanner');
 
 const state = {
   map: loadMap(),
@@ -96,10 +102,51 @@ const state = {
   workspaceBusy: false,
   searchOpen: false,
   searchQuery: '',
+  presentation: false,
+  readOnly: false,
+  onboardingOpen: false,
+  recoveryCandidate: null,
+  recoveryOpen: false,
+  conflict: null,
 };
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
 state.ty = Number(state.map.layout?.viewport?.y) || 0;
+state.recoveryCandidate = loadRecoveryCandidate();
+state.recoveryOpen = Boolean(state.recoveryCandidate && workspaceSnapshot() !== state.recoveryCandidate.snapshot);
+
+function loadRecoveryCandidate() {
+  try {
+    const raw = sessionStorage.getItem(RECOVERY_KEY);
+    if (!raw) return null;
+    const candidate = JSON.parse(raw);
+    if (!candidate?.map || typeof candidate.map !== 'object' || !candidate.snapshot) return null;
+    return candidate;
+  } catch { return null; }
+}
+
+function hasStorageKey(key) {
+  try { return Boolean(window.localStorage?.getItem(key)); } catch { return false; }
+}
+
+function isFirstRun() {
+  return !hasStorageKey(ONBOARDING_KEY) && ['http:', 'https:', 'file:'].includes(window.location.protocol);
+}
+
+function markOnboardingSeen() {
+  try { localStorage.setItem(ONBOARDING_KEY, 'seen'); } catch {}
+}
+
+function hasUnsavedWork() {
+  return Boolean(state.workspace?.directoryHandle && state.workspace.lastSavedMap !== workspaceSnapshot());
+}
+
+function persistRecovery() {
+  if (!hasUnsavedWork()) return;
+  try {
+    sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ map: state.map, snapshot: workspaceSnapshot(), savedAt: new Date().toISOString(), workspaceName: state.workspace?.name || null }));
+  } catch {}
+}
 
 function clone(value) {
   return structuredClone(value);
@@ -193,7 +240,7 @@ function workspaceSnapshot() {
 
 function restoreSnapshot(snapshot) {
   state.map = JSON.parse(snapshot);
-  clearSelection();
+  clearSelection({ keepWorkspace: Boolean(state.workspace) });
   render();
   saveMap();
 }
@@ -239,11 +286,14 @@ function saveMap() {
       const dirty = state.workspace.lastSavedMap !== workspaceSnapshot();
       const cleanLabel = state.workspace.directoryHandle ? 'pasta sincronizada' : 'bundle carregado';
       const dirtyLabel = state.workspace.directoryHandle ? 'alterações não gravadas' : 'exporte o bundle para salvar';
-      saveStatus.innerHTML = dirty ? `<i class="dirty"></i> ${dirtyLabel}` : `<i></i> ${cleanLabel}`;
+      saveStatus.innerHTML = state.conflict
+        ? '<i class="conflict"></i> conflito externo'
+        : dirty ? `<i class="dirty"></i> ${dirtyLabel}` : `<i></i> ${cleanLabel}`;
     } else saveStatus.innerHTML = '<i></i> salvo localmente';
   } catch {
     saveStatus.innerHTML = '<i></i> sessão temporária';
   }
+  persistRecovery();
 }
 
 function entityById(id) {
@@ -545,6 +595,8 @@ function clusterGeometry(clusterId) {
 
 function render() {
   document.documentElement.dataset.hexmapPreset = state.map.styleRules?.preset || 'editorial';
+  document.body.classList.toggle('presentation-mode', state.presentation);
+  document.body.classList.toggle('read-only-mode', state.readOnly);
   mapTitle.textContent = state.map.title;
   layoutSelect.value = state.map.layout.type;
   renderControls();
@@ -556,9 +608,12 @@ function render() {
   renderDrawer();
   renderSelectionToolbar();
   renderStats();
+  renderEmptyState();
+  renderRecoveryBanner();
   applySearchFilter();
   applyTransform();
   saveMap();
+  lockEditorControls();
 }
 
 function renderControls() {
@@ -571,6 +626,9 @@ function renderControls() {
   $('#redoBtn').disabled = state.future.length === 0;
   $('#projectBtn').classList.toggle('active-context', Boolean(state.workspace));
   $('#searchBtn').classList.toggle('active-context', state.searchOpen);
+  $('#presentationBtn')?.classList.toggle('active-context', state.presentation);
+  $('#presentationBtn')?.setAttribute('aria-label', state.presentation ? 'Sair da apresentação' : 'Abrir apresentação');
+  $('#presentationBtn')?.setAttribute('title', state.presentation ? 'Sair da apresentação (Esc)' : 'Abrir apresentação (P)');
 
   connectBanner.hidden = state.tool !== 'connect';
   if (state.tool === 'connect') {
@@ -1106,6 +1164,60 @@ function renderStats() {
   mapStats.textContent = `${state.map.hexagons.length} hexágonos · ${state.map.clusters.length} clusters · ${state.map.relations.length} relações · ${state.map.annotations.length} textos · ${clustered} agrupados`;
 }
 
+function renderEmptyState() {
+  const empty = $('#canvasEmptyState');
+  if (!empty) return;
+  const isEmpty = state.map.hexagons.length === 0 && state.map.annotations.length === 0;
+  empty.hidden = !isEmpty || state.presentation;
+  if (!isEmpty) return;
+  const connected = state.workspace?.directoryHandle;
+  empty.innerHTML = `<div class="empty-state-mark" aria-hidden="true">⬢</div>
+    <p class="eyebrow">${connected ? 'PASTA CONECTADA' : 'PROJETO NOVO'}</p>
+    <h1>Seu mapa começa aqui.</h1>
+    <p>Adicione o primeiro conceito no canvas ou abra a pasta onde suas notas já vivem.</p>
+    <div class="empty-state-actions"><button class="primary" id="emptyAddHex">Adicionar conceito</button><button id="emptyOpenProject">Abrir projeto</button></div>
+    <span class="empty-state-hint">Dica: pressione H para adicionar um hexágono.</span>`;
+  $('#emptyAddHex')?.addEventListener('click', () => { setTool('add'); showToast('Clique no canvas para posicionar o primeiro conceito'); });
+  $('#emptyOpenProject')?.addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); });
+}
+
+function renderRecoveryBanner() {
+  if (!recoveryBanner) return;
+  recoveryBanner.hidden = !state.recoveryOpen;
+  if (!state.recoveryOpen) return;
+  const when = state.recoveryCandidate?.savedAt ? new Date(state.recoveryCandidate.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  recoveryBanner.innerHTML = `<div><strong>Encontramos uma sessão não gravada${when ? ` das ${when}` : ''}.</strong><span>Seu trabalho continua local e não foi enviado para lugar nenhum.</span></div><div class="recovery-actions"><button class="primary" id="restoreRecovery">Restaurar</button><button id="dismissRecovery">Descartar</button></div>`;
+  $('#restoreRecovery')?.addEventListener('click', () => {
+    const candidate = state.recoveryCandidate;
+    if (!candidate?.map) return;
+    state.map = normalizeMap(candidate.map);
+    state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
+    state.tx = Number(state.map.layout?.viewport?.x) || 0;
+    state.ty = Number(state.map.layout?.viewport?.y) || 0;
+    state.recoveryOpen = false;
+    state.recoveryCandidate = null;
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch {}
+    clearSelection({ keepWorkspace: Boolean(state.workspace) });
+    render(); fitMap(true);
+    showToast('Sessão restaurada');
+  });
+  $('#dismissRecovery')?.addEventListener('click', () => {
+    state.recoveryOpen = false;
+    state.recoveryCandidate = null;
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch {}
+    renderRecoveryBanner();
+    showToast('Recuperação descartada');
+  });
+}
+
+function lockEditorControls() {
+  if (!state.readOnly) return;
+  drawerContent?.querySelectorAll('input, textarea, select, [data-start-edit], .drawer-actions button, [data-custom-field], #createFieldDefinition').forEach((element) => {
+    element.setAttribute('disabled', 'disabled');
+    element.setAttribute('aria-disabled', 'true');
+  });
+}
+
 function drawerTabs(items) {
   return `<div class="drawer-tabs" role="tablist">${items.map(([id, label]) => `<button role="tab" aria-selected="${state.drawerTab === id}" class="drawer-tab${state.drawerTab === id ? ' active' : ''}" data-drawer-tab="${id}">${label}</button>`).join('')}</div>`;
 }
@@ -1411,7 +1523,7 @@ function renderAnnotationDrawer(annotation) {
 
 function renderMapSettings() {
   const axes = state.map.layout.axes;
-  const tabs = [['map','Mapa'],['fields','Campos'],['style','Estilo'],['layout','Layout']];
+  const tabs = [['map','Mapa'],['fields','Campos'],['style','Estilo'],['layout','Layout'],['publish','Publicar']];
   let panel = '';
   if (state.drawerTab === 'map') {
     panel = `<div class="drawer-section"><label class="field-label" for="mapTitleInput">Título do mapa</label><input class="field-input title-input" id="mapTitleInput" value="${escapeAttr(state.map.title)}"></div><div class="drawer-section"><label class="field-label" for="mapDescriptionInput">Descrição</label><textarea class="field-textarea" id="mapDescriptionInput">${escapeHtml(state.map.description || '')}</textarea></div><div class="metric-grid"><div><span>Hexágonos</span><strong>${state.map.hexagons.length}</strong></div><div><span>Clusters</span><strong>${state.map.clusters.length}</strong></div><div><span>Schema</span><strong>${state.map.schemaVersion}</strong></div></div>`;
@@ -1420,6 +1532,8 @@ function renderMapSettings() {
   } else if (state.drawerTab === 'style') {
     const fieldOptions = `<option value="__tags__" ${state.map.styleRules.colorByField === '__tags__' ? 'selected' : ''}>Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}" ${state.map.styleRules.colorByField === field.key ? 'selected' : ''}>${escapeHtml(field.label)}</option>`).join('')}`;
     panel = `<div class="drawer-section"><label class="field-label" for="colorByField">Colorir hexágonos por campo</label><select class="field-input" id="colorByField"><option value="">Cor do cluster</option>${fieldOptions}</select></div>${state.map.styleRules.colorByField ? `<div class="style-legend">${Object.entries(state.map.styleRules.colorMap).map(([value,color]) => `<label><input type="color" data-style-color="${escapeAttr(value)}" value="${escapeAttr(color)}"><strong>${escapeHtml(value)}</strong></label>`).join('')}</div>` : ''}<div class="drawer-section"><label class="field-label" for="groupByField">Formar clusters por campo</label><div class="inline-actions"><select class="field-input" id="groupByField"><option value="">Escolha um campo</option><option value="__tags__">Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}">${escapeHtml(field.label)}</option>`).join('')}</select><button id="applyGroupByField">Aplicar</button></div><p class="drawer-note">Reorganiza o mapa a partir do campo escolhido. Para campos múltiplos e tags, o primeiro valor preenchido funciona como chave principal.</p></div>`;
+  } else if (state.drawerTab === 'publish') {
+    panel = `<div class="publish-hero"><span class="publish-icon">◉</span><div><h3>Uma leitura pronta para compartilhar</h3><p>Abra o mapa em modo apresentação para mostrar relações sem ferramentas de edição. O conteúdo permanece local.</p></div></div><div class="publish-actions"><button id="openPresentationFromPublish" class="primary">Abrir modo apresentação</button><button id="exportMapFromPublish">Exportar JSON</button><button id="exportBundleFromPublish">Exportar bundle portátil</button></div><div class="drawer-section"><h3>O que será publicado</h3><p class="drawer-note">A apresentação é somente leitura: títulos, Markdown, relações e posição visual aparecem; nenhum arquivo é enviado e nada é gravado automaticamente.</p></div>`;
   } else {
     panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Template</label><select class="field-input" id="settingsLayoutType"><option value="free" ${state.map.layout.type === 'free' ? 'selected' : ''}>Canvas livre</option><option value="axes" ${state.map.layout.type === 'axes' ? 'selected' : ''}>Eixos X/Y</option></select></div><div class="axes-settings"><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div><p class="drawer-note">No template de eixos, arrastar um hexágono atualiza seus valores X/Y e essas posições são persistidas no JSON.</p></div>`;
   }
@@ -1433,11 +1547,15 @@ function renderMapSettings() {
     $('#colorByField').addEventListener('change', () => { const before = mapSnapshot(); state.map.styleRules.colorByField = $('#colorByField').value || null; state.map.styleRules.colorMap = {}; remember(before); render(); });
     drawerContent.querySelectorAll('[data-style-color]').forEach((input) => input.addEventListener('change', () => { const before = mapSnapshot(); state.map.styleRules.colorMap[input.dataset.styleColor] = input.value; remember(before); render(); }));
     $('#applyGroupByField').addEventListener('click', () => { const key = $('#groupByField').value; if (!key) { showToast('Escolha um campo'); return; } groupByField(key); });
-  } else {
+  } else if (state.drawerTab === 'layout') {
     $('#settingsLayoutType').addEventListener('change', () => changeLayout($('#settingsLayoutType').value));
     bindTextChange('#xAxisLabel', axes.xLabel, (value) => { axes.xLabel = value || 'Eixo X'; });
     bindTextChange('#yAxisLabel', axes.yLabel, (value) => { axes.yLabel = value || 'Eixo Y'; });
     ['xMin','xMax','yMin','yMax'].forEach((id) => $(`#${id}`).addEventListener('change', () => { const before = mapSnapshot(); axes[id] = Number($(`#${id}`).value); remember(before); render(); }));
+  } else {
+    $('#openPresentationFromPublish')?.addEventListener('click', () => { state.settingsOpen = false; state.presentation = true; state.readOnly = true; state.drawerMode = 'focus'; clearSelection(); render(); fitMap(true); showToast('Modo apresentação — somente leitura'); });
+    $('#exportMapFromPublish')?.addEventListener('click', exportMap);
+    $('#exportBundleFromPublish')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
   }
 }
 
@@ -1508,36 +1626,113 @@ function workspaceIssueHtml(issue) {
   return `<li class="workspace-issue ${escapeAttr(issue.severity)}"><strong>${escapeHtml(issue.code)}</strong><span>${escapeHtml(issue.message)}</span></li>`;
 }
 
+function openWelcome(mode = 'first') {
+  if (!welcomeOverlay) return;
+  if (mode === 'new' && hasUnsavedWork()) { showToast('Salve o projeto atual antes de começar outro'); return; }
+  state.onboardingOpen = true;
+  welcomeOverlay.hidden = false;
+  welcomeOverlay.dataset.mode = mode;
+  const title = $('#welcomeTitle');
+  const description = $('#welcomeDescription');
+  const titleInput = $('#welcomeProjectTitle');
+  if (mode === 'new') {
+    title.textContent = 'Comece um projeto novo';
+    description.textContent = 'Escolha uma base para começar. Você poderá editar tudo depois, mantendo seus textos como arquivos Markdown.';
+    titleInput.value = 'Meu novo mapa';
+  } else {
+    title.textContent = 'O que você quer mapear?';
+    description.textContent = 'Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.';
+  }
+  requestAnimationFrame(() => titleInput.focus());
+}
+
+function closeWelcome() {
+  if (!welcomeOverlay) return;
+  state.onboardingOpen = false;
+  welcomeOverlay.hidden = true;
+  markOnboardingSeen();
+}
+
+function startProject(mode) {
+  const title = ($('#welcomeProjectTitle')?.value || '').trim() || (mode === 'demo' ? 'Sistema organizacional' : 'Meu primeiro mapa');
+  if (mode === 'folder') {
+    closeWelcome();
+    clearSelection({ keepWorkspace: true });
+    state.workspaceOpen = true;
+    state.drawerMode = 'peek';
+    render();
+    if (typeof window.showDirectoryPicker !== 'function') showToast('Use Importar bundle neste navegador para abrir um projeto portátil');
+    else chooseWorkspaceFolder(false);
+    return;
+  }
+  if (mode === 'bundle') {
+    closeWelcome();
+    workspaceBundleInput?.click();
+    return;
+  }
+  const before = mapSnapshot();
+  state.map = normalizeMap(mode === 'template' ? createTemplateMap(title) : mode === 'demo' ? createInitialMap() : createEmptyMap(title));
+  state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
+  state.tx = Number(state.map.layout?.viewport?.x) || 0;
+  state.ty = Number(state.map.layout?.viewport?.y) || 0;
+  state.workspace = null;
+  state.conflict = null;
+  state.history = [];
+  state.future = [];
+  remember(before);
+  clearSelection();
+  closeWelcome();
+  render();
+  fitMap(true);
+  showToast(mode === 'demo' ? 'Demonstração carregada' : mode === 'template' ? 'Template criado — personalize o primeiro conceito' : 'Projeto vazio criado');
+}
+
+function openPublishPanel() {
+  clearSelection({ keepSettings: true });
+  state.settingsOpen = true;
+  state.drawerTab = 'publish';
+  state.drawerMode = 'wide';
+  render();
+}
+
 function renderWorkspaceDrawer() {
   const workspaceState = state.workspace;
   const directorySupported = typeof window.showDirectoryPicker === 'function';
   const issues = workspaceState?.diagnostics || [];
   const sourceCount = state.map.hexagons.filter((entity) => entity.sourcePath).length;
+  const dirty = hasUnsavedWork();
   drawerContent.innerHTML = `<div class="drawer-kicker">PROJETO LOCAL-FIRST</div>
     <h2>${escapeHtml(workspaceState?.name || 'Arquivos Markdown')}</h2>
-    <p class="drawer-lede">A pasta é a fonte canônica. Markdown e YAML guardam conteúdo; <code>.hexmap/map.json</code> guarda layout e relações.</p>
+    <p class="drawer-lede">Seus textos continuam em arquivos comuns. O HexMap lê e organiza esses arquivos; nada é enviado para a nuvem.</p>
     <div class="workspace-state ${workspaceState ? 'connected' : ''}">
-      <span>${workspaceState?.directoryHandle ? 'Pasta conectada' : workspaceState ? 'Bundle portátil' : 'Sessão localStorage'}</span>
+      <span>${workspaceState?.directoryHandle ? 'Pasta conectada' : workspaceState ? 'Bundle portátil' : 'Rascunho local'}</span>
       <strong>${sourceCount} de ${state.map.hexagons.length} hexágonos com arquivo</strong>
+      <small>${dirty ? 'Há mudanças no mapa esperando para serem gravadas.' : 'Tudo em dia com a fonte canônica.'}</small>
     </div>
     <div class="workspace-actions">
-      <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir pasta</button>
-      <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Usar pasta para este mapa</button>
+      <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir projeto da pasta</button>
+      <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Conectar este mapa</button>
+      <button id="newProjectBtn">Novo projeto</button>
       <button id="saveWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Salvar Markdown</button>
       <button id="refreshWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Reler pasta</button>
+      <button id="backupWorkspace">Fazer backup</button>
       <button id="importWorkspaceBundle">Importar bundle</button>
       <button id="exportWorkspaceBundle">Exportar bundle</button>
     </div>
-    ${!directorySupported ? '<p class="drawer-note">Este navegador não oferece acesso direto a pastas. Use o bundle portátil; nenhum servidor ou banco é necessário.</p>' : ''}
-    <div class="drawer-section"><h3>Contrato de arquivos</h3><div class="file-contract"><code>notas/*.md</code><span>conteúdo + frontmatter</span><code>.hexmap/map.json</code><span>layout + relações</span><code>assets/</code><span>imagens relativas</span></div></div>
+    ${state.conflict ? '<div class="workspace-conflict" role="alert"><strong>Uma nota mudou fora do HexMap.</strong><span>Faça um backup, releia a pasta e confira a diferença antes de salvar novamente.</span></div>' : ''}
+    ${!directorySupported ? '<p class="drawer-note">Este navegador não abre pastas diretamente. Use um bundle portátil — o formato contém as mesmas notas e pode voltar para qualquer computador.</p>' : ''}
+    <div class="drawer-section"><h3>Como os arquivos funcionam</h3><div class="file-contract"><code>notas/*.md</code><span>onde vivem suas ideias e o frontmatter</span><code>hexmap.yaml</code><span>nome e descrição do projeto</span><code>.hexmap/map.json</code><span>posições, relações e aparência</span></div><p class="drawer-note">Abrir projeto da pasta lê uma fonte existente. Conectar este mapa usa uma pasta vazia para começar a gravar este mapa nela.</p></div>
     <div class="drawer-section"><h3>Diagnóstico</h3>${issues.length ? `<ul class="workspace-issues">${issues.map(workspaceIssueHtml).join('')}</ul>` : '<p class="empty-note">Nenhum conflito estrutural detectado.</p>'}</div>
-    ${workspaceState ? '<div class="drawer-actions"><button id="detachWorkspace">Desconectar projeto sem apagar arquivos</button></div>' : ''}`;
+    <div class="drawer-actions"><button id="publishWorkspace" class="primary">Abrir publicação</button>${workspaceState ? '<button id="detachWorkspace">Desconectar sem apagar arquivos</button>' : ''}</div>`;
   $('#openWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(false));
   $('#attachWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(true));
+  $('#newProjectBtn')?.addEventListener('click', () => openWelcome('new'));
   $('#saveWorkspace')?.addEventListener('click', saveCurrentWorkspace);
   $('#refreshWorkspace')?.addEventListener('click', refreshCurrentWorkspace);
+  $('#backupWorkspace')?.addEventListener('click', () => { downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}-backup.hexmap-workspace.json`); showToast('Backup portátil baixado'); });
   $('#importWorkspaceBundle')?.addEventListener('click', () => workspaceBundleInput.click());
   $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
+  $('#publishWorkspace')?.addEventListener('click', openPublishPanel);
   $('#detachWorkspace')?.addEventListener('click', () => { state.workspace = null; state.workspaceOpen = false; render(); showToast('Pasta desconectada; arquivos preservados'); });
 }
 
@@ -1552,13 +1747,15 @@ async function chooseWorkspaceFolder(attachCurrent) {
       return;
     }
     if (attachCurrent && loaded.notes.length === 0) {
-      state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], lastSavedMap: '' };
+      state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], fingerprints: new Map(), lastSavedMap: '' };
+      state.conflict = null;
       await saveCurrentWorkspace();
     } else {
       const before = mapSnapshot();
       state.workspace = loaded;
       state.map = normalizeMap(loaded.map);
       state.workspace.lastSavedMap = workspaceSnapshot();
+      state.conflict = null;
       remember(before); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true);
       showToast(`${loaded.notes.length} notas Markdown carregadas`);
     }
@@ -1571,11 +1768,20 @@ async function saveCurrentWorkspace() {
   if (!state.workspace?.directoryHandle || state.workspaceBusy) return;
   state.workspaceBusy = true;
   try {
+    for (const entity of state.map.hexagons) if (entity.sourcePath) validateSourcePath(entity.sourcePath);
     const result = await saveDirectoryWorkspace(state.workspace, state.map);
     state.workspace.lastSavedMap = workspaceSnapshot();
+    state.conflict = null;
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch {}
     saveMap(); renderWorkspaceDrawer();
     showToast(`${result.files} arquivos gravados com segurança`);
-  } catch (error) { showToast(`Falha ao salvar workspace: ${error.message}`); }
+  } catch (error) {
+    if (error instanceof WorkspaceConflictError || error?.code === 'WORKSPACE_CONFLICT') {
+      state.conflict = { path: error.path };
+      renderWorkspaceDrawer();
+      showToast(`Conflito em ${error.path}; nada foi sobrescrito`);
+    } else showToast(`Falha ao salvar workspace: ${error.message}`);
+  }
   finally { state.workspaceBusy = false; }
 }
 
@@ -1585,7 +1791,7 @@ async function refreshCurrentWorkspace() {
   state.workspaceBusy = true;
   try {
     const loaded = await openDirectoryWorkspace(state.workspace.directoryHandle);
-    state.workspace = loaded; state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot();
+    state.workspace = loaded; state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot(); state.conflict = null;
     clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true); showToast('Pasta relida');
   } catch (error) { showToast(`Falha ao reler: ${error.message}`); }
   finally { state.workspaceBusy = false; }
@@ -1629,9 +1835,28 @@ function toggleSearch(force) {
 }
 
 function setTool(tool) {
+  if (state.readOnly) return;
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+}
+
+function togglePresentation(force) {
+  state.presentation = typeof force === 'boolean' ? force : !state.presentation;
+  state.readOnly = state.presentation;
+  if (state.presentation) {
+    state.tool = 'move';
+    state.connectSource = null;
+    clearSelection();
+    state.drawerMode = 'focus';
+    hideTooltip();
+    showToast('Modo apresentação — somente leitura');
+  } else {
+    state.drawerMode = 'peek';
+    showToast('Modo edição reativado');
+  }
+  render();
+  if (state.presentation) fitMap(true);
 }
 
 function handleEntityClick(event, entityId) {
@@ -1710,6 +1935,7 @@ function handleConnectCluster(clusterId) {
 }
 
 function handleEntityPointerDown(event, entityId) {
+  if (state.readOnly) return;
   if (event.button !== 0 || state.tool !== 'move' || event.shiftKey) return;
   event.stopPropagation();
   state.moved = false;
@@ -1722,6 +1948,7 @@ function handleEntityPointerDown(event, entityId) {
 }
 
 function handleClusterPointerDown(event, clusterId) {
+  if (state.readOnly) return;
   if (event.button !== 0 || state.tool !== 'move') return;
   event.stopPropagation();
   state.moved = false;
@@ -1736,6 +1963,7 @@ function handleClusterPointerDown(event, clusterId) {
 }
 
 function handleAnnotationPointerDown(event, annotationId) {
+  if (state.readOnly) return;
   if (event.button !== 0 || state.tool !== 'move') return;
   if (event.target.closest('a,button,input,textarea')) return;
   event.stopPropagation();
@@ -2230,6 +2458,12 @@ workspace.addEventListener('wheel', (event) => {
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('resize', () => fitMap(false));
+window.addEventListener('beforeunload', (event) => {
+  if (!hasUnsavedWork()) return;
+  persistRecovery();
+  event.preventDefault();
+  event.returnValue = 'Há alterações ainda não gravadas na pasta conectada.';
+});
 window.addEventListener('keydown', (event) => {
   const meta = event.ctrlKey || event.metaKey;
   if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
@@ -2237,8 +2471,13 @@ window.addEventListener('keydown', (event) => {
   const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable;
   if (editing && event.key !== 'Escape') return;
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
-  if (event.key === 'Escape') { state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; $('#mobileActions').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); render(); }
+  if (event.key === 'Escape') {
+    if (state.presentation) { togglePresentation(false); return; }
+    state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; $('#mobileActions').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); render();
+  }
+  if (event.key === '?' || (event.key === '/' && event.shiftKey)) { event.preventDefault(); helpPopover.hidden = !helpPopover.hidden; if (!helpPopover.hidden) $('#closeHelp')?.focus(); }
   if (event.key === '0') fitMap(true);
+  if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePresentation(); return; }
   if (event.key.toLowerCase() === 'v') setTool('move');
   if (event.key.toLowerCase() === 'c') setTool('connect');
   if (event.key.toLowerCase() === 'h') setTool('add');
@@ -2259,6 +2498,7 @@ $('#closeSearch').addEventListener('click', () => toggleSearch(false));
 mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
 $('#fitBtn').addEventListener('click', () => fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
+$('#presentationBtn')?.addEventListener('click', () => togglePresentation());
 $('#importBtn').addEventListener('click', () => importInput.click());
 $('#resetBtn').addEventListener('click', resetMap);
 $('#helpBtn').addEventListener('click', () => { helpPopover.hidden = !helpPopover.hidden; });
@@ -2272,6 +2512,8 @@ $('#mobileActions').querySelectorAll('[data-action]').forEach((button) => button
   $('#mobileActions').hidden = true;
   $('#moreBtn').setAttribute('aria-expanded', 'false');
 }));
+welcomeOverlay?.querySelectorAll('[data-start-mode]').forEach((button) => button.addEventListener('click', () => startProject(button.dataset.startMode)));
+$('#welcomeClose')?.addEventListener('click', () => startProject('demo'));
 $('#closeHelp').addEventListener('click', () => { helpPopover.hidden = true; });
 $('#cancelConnect').addEventListener('click', () => setTool('move'));
 $('#makeClusterBtn').addEventListener('click', formClusterFromSelection);
@@ -2358,3 +2600,4 @@ window.HexMapStudio = Object.freeze({
 
 render();
 requestAnimationFrame(() => fitMap(false));
+if (!state.recoveryOpen && isFirstRun()) requestAnimationFrame(() => openWelcome('first'));

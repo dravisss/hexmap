@@ -5,12 +5,48 @@ export const MANIFEST_PATH = '.hexmap/map.json';
 export const PROJECT_PATH = 'hexmap.yaml';
 const RESERVED = new Set(['id', 'title', 'summary', 'cluster', 'tags', 'visual', 'hexmap']);
 
+/**
+ * Only portable, relative Markdown paths may be persisted in a workspace.
+ * This guard is intentionally browser-side as well as server-side: a selected
+ * directory is still untrusted input, and File System Access must never be
+ * allowed to escape its root.
+ */
+export function validateSourcePath(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('sourcePath vazio');
+  const path = value.trim().replaceAll('\\', '/');
+  if (path.length > 240 || path.startsWith('/') || /^[A-Za-z]:\//.test(path)) throw new Error(`sourcePath inseguro: ${value}`);
+  const parts = path.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.'))) throw new Error(`sourcePath inseguro: ${value}`);
+  if (!/\.md$/i.test(path) || parts.some((part) => part === '.hexmap' || part === '.git')) throw new Error(`sourcePath deve apontar para uma nota Markdown: ${value}`);
+  return path;
+}
+
+export function fingerprintText(value) {
+  const text = String(value ?? '');
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${text.length}:${(hash >>> 0).toString(16)}`;
+}
+
+export class WorkspaceConflictError extends Error {
+  constructor(path) {
+    super(`Arquivo alterado fora do HexMap: ${path}`);
+    this.name = 'WorkspaceConflictError';
+    this.code = 'WORKSPACE_CONFLICT';
+    this.path = path;
+  }
+}
+
 export function slugifyFile(value) {
   return String(value || 'nota').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'nota';
 }
 
 export function parseNote(text, path = '') {
+  if (path) path = validateSourcePath(path);
   const document = parseMarkdownDocument(text);
   const metadata = document.frontmatter;
   const fileName = path.split('/').pop()?.replace(/\.md$/i, '') || 'Nota';
@@ -47,7 +83,7 @@ function defaultVisual() {
 }
 
 export function createWorkspaceMap(notes, manifest = {}, project = {}) {
-  const saved = new Map((manifest.hexagons || []).map((item) => [item.id, item]));
+  const saved = new Map((manifest.hexagons || []).map((item) => [item.id, { ...item, sourcePath: item.sourcePath ? validateSourcePath(item.sourcePath) : undefined }]));
   const clusterIds = [...new Set(notes.map((note) => note.cluster).filter(Boolean))];
   const savedClusters = new Map((manifest.clusters || []).map((cluster) => [cluster.id, cluster]));
   const clusters = clusterIds.map((id, index) => ({
@@ -106,7 +142,7 @@ export function createLayoutManifest(map) {
     workspaceVersion: WORKSPACE_VERSION, schemaVersion: map.schemaVersion, id: map.id, title: map.title,
     description: map.description || '', createdAt: map.createdAt, updatedAt: new Date().toISOString(),
     layout: map.layout, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
-    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath, q, r, clusterId, axisPosition, visual })),
+    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition, visual })),
     clusters: map.clusters, relations: map.relations, annotations: map.annotations,
   };
 }
@@ -119,7 +155,12 @@ export function workspaceDiagnostics(notes, manifest = {}) {
     ids.set(note.id, note.sourcePath);
     if (!note.title) issues.push({ severity: 'warning', code: 'missing-title', message: `Nota sem título: ${note.sourcePath}`, paths: [note.sourcePath] });
   }
-  for (const item of manifest.hexagons || []) if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  for (const item of manifest.hexagons || []) {
+    if (item.sourcePath) {
+      try { validateSourcePath(item.sourcePath); } catch (error) { issues.push({ severity: 'error', code: 'unsafe-source-path', message: error.message, paths: [String(item.sourcePath)] }); }
+    }
+    if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  }
   return issues;
 }
 
@@ -129,6 +170,10 @@ async function readTextFile(root, path) {
   for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
   const handle = await directory.getFileHandle(parts.at(-1));
   return (await handle.getFile()).text();
+}
+
+async function tryReadTextFile(root, path) {
+  try { return await readTextFile(root, path); } catch { return null; }
 }
 
 async function writeTextFile(root, path, text) {
@@ -159,22 +204,46 @@ export async function openDirectoryWorkspace(directoryHandle) {
   let project = {};
   try { project = parseMarkdownDocument(`---\n${await readTextFile(directoryHandle, PROJECT_PATH)}\n---\n`).frontmatter; } catch {}
   const notes = rawFiles.map((file) => parseNote(file.text, file.path));
-  return { name: directoryHandle.name, directoryHandle, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project) };
+  return {
+    name: directoryHandle.name,
+    directoryHandle,
+    notes,
+    originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])),
+    fingerprints: new Map(rawFiles.map((file) => [file.path, fingerprintText(file.text)])),
+    manifest,
+    project,
+    diagnostics: workspaceDiagnostics(notes, manifest),
+    map: createWorkspaceMap(notes, manifest, project),
+  };
 }
 
 export async function saveDirectoryWorkspace(workspace, map) {
+  const nextFingerprints = new Map(workspace.fingerprints || []);
+  const pendingNotes = [];
   for (const entity of map.hexagons) {
-    const path = entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`;
+    const path = validateSourcePath(entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`);
     entity.sourcePath = path;
-    await writeTextFile(workspace.directoryHandle, path, serializeNote(entity, workspace.originals.get(entity.id) || {}));
+    const current = await tryReadTextFile(workspace.directoryHandle, path);
+    const expected = workspace.fingerprints?.get(path);
+    if (expected && fingerprintText(current) !== expected) throw new WorkspaceConflictError(path);
+    const serialized = serializeNote(entity, workspace.originals.get(entity.id) || {});
+    pendingNotes.push({ path, serialized });
+    nextFingerprints.set(path, fingerprintText(serialized));
   }
-  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`);
-  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`);
+  for (const { path, serialized } of pendingNotes) await writeTextFile(workspace.directoryHandle, path, serialized);
+  const manifestText = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
+  const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
+  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, manifestText);
+  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, projectText);
+  workspace.fingerprints = nextFingerprints;
   return { savedAt: new Date().toISOString(), files: map.hexagons.length + 1 };
 }
 
 export function createPortableBundle(map, originals = new Map()) {
-  const files = Object.fromEntries(map.hexagons.map((entity) => [entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`, serializeNote(entity, originals.get(entity.id) || {})]));
+  const files = Object.fromEntries(map.hexagons.map((entity) => {
+    const path = validateSourcePath(entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`);
+    return [path, serializeNote(entity, originals.get(entity.id) || {})];
+  }));
   files[MANIFEST_PATH] = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
   files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
   return { format: 'hexmap-workspace', version: WORKSPACE_VERSION, files };
@@ -182,6 +251,10 @@ export function createPortableBundle(map, originals = new Map()) {
 
 export function openPortableBundle(bundle) {
   if (bundle?.format !== 'hexmap-workspace' || !bundle.files) throw new Error('Bundle de workspace inválido');
+  for (const path of Object.keys(bundle.files)) {
+    if (path !== MANIFEST_PATH && path !== PROJECT_PATH) validateSourcePath(path);
+    if (typeof bundle.files[path] !== 'string') throw new Error(`Conteúdo inválido no bundle: ${path}`);
+  }
   const notes = Object.entries(bundle.files).filter(([path]) => /\.md$/i.test(path)).map(([path, text]) => parseNote(text, path));
   const manifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
   return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project: {}, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, {}) };

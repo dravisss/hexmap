@@ -192,3 +192,82 @@ export function createInitialMap() {
     paletteCursor: 6,
   };
 }
+
+/**
+ * A deliberately small starter map for a first project. Content stays in the
+ * same canonical shape as the demonstration map, but starts with no notes so
+ * the first decision is the user's rather than ours.
+ */
+export function createEmptyMap(title = 'Meu primeiro mapa') {
+  const now = new Date().toISOString();
+  return {
+    $schema: './schemas/hexmap.schema.json',
+    schemaVersion: '1.0.0',
+    id: String(title || 'Meu primeiro mapa').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'meu-primeiro-mapa',
+    title: title || 'Meu primeiro mapa',
+    description: 'Um espaço para organizar ideias, evidências e relações.',
+    createdAt: now,
+    updatedAt: now,
+    layout: {
+      type: 'free',
+      viewport: { x: 0, y: 0, zoom: 1 },
+      axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } },
+    },
+    fieldDefinitions: [],
+    styleRules: { colorByField: null, colorMap: {} },
+    hexagons: [],
+    clusters: [],
+    relations: [],
+    annotations: [],
+    nextEntity: 1,
+    nextCluster: 1,
+    nextRelation: 1,
+    nextAnnotation: 1,
+    paletteCursor: 0,
+  };
+}
+
+/**
+ * A tiny editorial template gives a new project useful structure without
+ * importing the full demo subject matter.
+ */
+export function createTemplateMap(title = 'Mapa de projeto') {
+  const map = createEmptyMap(title);
+  map.description = 'Template editorial para uma pergunta, seus sinais e próximos movimentos.';
+  map.fieldDefinitions = [
+    { key: 'status', label: 'Status', type: 'select', options: ['rascunho', 'em-analise', 'validado'] },
+    { key: 'evidence', label: 'Evidência', type: 'select', options: ['exploratoria', 'moderada', 'forte'] },
+  ];
+  const colors = [PALETTE[0], PALETTE[1], PALETTE[2]];
+  const groups = [
+    ['pergunta', 'Pergunta', 'O que queremos compreender ou tornar visível?', -2, 0, 'rascunho'],
+    ['sinais', 'Sinais', 'Que observações, relatos ou dados sustentam a leitura?', 0, 0, 'em-analise'],
+    ['movimentos', 'Movimentos', 'Que hipótese, decisão ou experimento vem a seguir?', 2, 0, 'rascunho'],
+  ];
+  map.clusters = groups.map(([id, clusterTitle, description], index) => ({
+    id,
+    title: clusterTitle,
+    description,
+    bodyMarkdown: `## ${clusterTitle}\n\n${description}`,
+    color: colors[index], tags: [], fields: {}, label: { mode: 'auto', offsetX: 0, offsetY: 0 },
+  }));
+  map.hexagons = groups.map(([id, nodeTitle, description, q, r, status], index) => ({
+    id,
+    title: nodeTitle,
+    summary: description,
+    description,
+    bodyMarkdown: `## ${nodeTitle}\n\n${description}\n\n### Notas\n\nAdicione conteúdo em Markdown aqui.`,
+    tags: ['começo'],
+    fields: { status, evidence: 'exploratoria' },
+    visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } },
+    q, r, clusterId: id, axisPosition: null,
+  }));
+  map.relations = [
+    { id: 'r1', source: 'pergunta', target: 'sinais', label: 'investiga', routing: { mode: 'auto', offset: { along: 0, perpendicular: .2 } } },
+    { id: 'r2', source: 'sinais', target: 'movimentos', label: 'informa', routing: { mode: 'auto', offset: { along: 0, perpendicular: .2 } } },
+  ];
+  map.nextEntity = 4;
+  map.nextRelation = 3;
+  map.paletteCursor = 3;
+  return map;
+}

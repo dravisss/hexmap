@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayoutManifest, createPortableBundle, createWorkspaceMap, openDirectoryWorkspace, openPortableBundle, parseNote, saveDirectoryWorkspace, serializeNote, workspaceDiagnostics } from '../workspace.js';
+import { createLayoutManifest, createPortableBundle, createWorkspaceMap, openDirectoryWorkspace, openPortableBundle, parseNote, saveDirectoryWorkspace, serializeNote, validateSourcePath, workspaceDiagnostics } from '../workspace.js';
 
 class MemoryFile {
   constructor(text = '') { this.kind = 'file'; this.text = text; }
@@ -53,6 +53,32 @@ test('portable bundle round-trips notes, unknown frontmatter and layout', () => 
 test('diagnostics reject duplicate ids', () => {
   const duplicated = [...notes, { ...notes[0], sourcePath: 'duplicada.md' }];
   assert.ok(workspaceDiagnostics(duplicated).some((issue) => issue.code === 'duplicate-id'));
+});
+
+test('source paths stay relative Markdown files', () => {
+  assert.equal(validateSourcePath('notas/ideias.md'), 'notas/ideias.md');
+  assert.equal(validateSourcePath('notas\\ideias.md'), 'notas/ideias.md');
+  for (const path of ['../fora.md', '/tmp/fora.md', 'C:/fora.md', '.hexmap/map.md', 'notas/../fora.md', 'notas/ideias.txt']) {
+    assert.throws(() => validateSourcePath(path));
+  }
+});
+
+test('portable bundle rejects unsafe file entries before projection', () => {
+  assert.throws(() => openPortableBundle({ format: 'hexmap-workspace', version: '1.0.0', files: { '../escape.md': '# nope' } }));
+});
+
+test('directory workspace detects an external Markdown edit without overwriting it', async () => {
+  const root = new MemoryDirectory('Projeto');
+  const notesDirectory = await root.getDirectoryHandle('notas', { create: true });
+  notesDirectory.children.set('autonomia.md', new MemoryFile(`---\nid: autonomia\ntitle: Autonomia\n---\n\n# Autonomia`));
+  notesDirectory.children.set('governanca.md', new MemoryFile(`---\nid: governanca\ntitle: Governança\n---\n\n# Governança`));
+  const loaded = await openDirectoryWorkspace(root);
+  notesDirectory.children.get('governanca.md').text += '\n\nEditado fora.';
+  loaded.map.hexagons[0].bodyMarkdown = '# Autonomia\n\nMudança no mapa.';
+  await assert.rejects(() => saveDirectoryWorkspace(loaded, loaded.map), (error) => error.code === 'WORKSPACE_CONFLICT');
+  assert.match(notesDirectory.children.get('autonomia.md').text, /# Autonomia/);
+  assert.doesNotMatch(notesDirectory.children.get('autonomia.md').text, /Mudança no mapa/);
+  assert.match(notesDirectory.children.get('governanca.md').text, /Editado fora/);
 });
 
 test('directory workspace reads and writes Markdown, project YAML and layout manifest', async () => {
