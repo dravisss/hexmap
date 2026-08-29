@@ -1015,6 +1015,21 @@ function visualColorFor(entity, cluster) {
 function renderNodes() {
   nodeLayer.innerHTML = '';
   const mergeNeighbors = dragNeighborEntityIds();
+  const lodAnchors = new Set();
+  for (const cluster of state.map.clusters) {
+    const members = membersOf(cluster.id);
+    if (!members.length) continue;
+    const center = members.reduce((sum, entity) => {
+      const point = positionOf(entity);
+      return { x: sum.x + point.x / members.length, y: sum.y + point.y / members.length };
+    }, { x: 0, y: 0 });
+    const anchor = members.reduce((closest, entity) => {
+      const point = positionOf(entity);
+      const distance = Math.hypot(point.x - center.x, point.y - center.y);
+      return !closest || distance < closest.distance ? { id: entity.id, distance } : closest;
+    }, null);
+    if (anchor) lodAnchors.add(anchor.id);
+  }
   for (const entity of state.map.hexagons) {
     const cluster = entity.clusterId ? clusterById(entity.clusterId) : null;
     const position = positionOf(entity);
@@ -1025,7 +1040,7 @@ function renderNodes() {
     const color = visualColorFor(entity, cluster);
     const node = document.createElement('button');
     node.type = 'button';
-    node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
+    node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${lodAnchors.has(entity.id) || !cluster ? ' lod-anchor' : ''}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
     node.dataset.entity = entity.id;
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
