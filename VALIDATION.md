@@ -22,7 +22,7 @@ PASS 11 unit tests
 PASS JSON Schema Draft 2020-12
 PASS structural audit of 3 examples
 PASS inline standalone build
-PASS 3 Agent Skills structure
+PASS 4 Agent Skills structure
 PASS skill wrapper scripts
 PASS browser smoke
 PASS automatic routing: 0 hard collisions in demo
@@ -155,6 +155,14 @@ previews/axes.png
 ## Persistência local
 
 A gravação em `localStorage` está implementada e usada por toda chamada de `render()`. A política do ambiente de execução bloqueou navegação para origens locais durante o Chromium headless, portanto o gate automatizado cobre import/export e preservação do modelo, mas não reload em origem HTTP.
+
+## Gate universal 10.1
+
+O gate integrado também cobre seis testes da plataforma Python, instalação
+limpa do wheel fora do repositório, runtime assets empacotados, composição de
+300 células sem overlaps, dez presets, workspace headless, render arbitrário,
+quatro skills portáteis, MCP stdio e certificação de interface para os cinco
+harnesses instalados. Ver `qa/UNIVERSAL-PLATFORM-ACCEPTANCE.md`.
 
 ## Escopo não validado
 
