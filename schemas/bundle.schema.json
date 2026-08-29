@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hexamap.local/schemas/bundle.schema.json",
+  "type": "object",
+  "required": ["format", "version", "files"],
+  "properties": {
+    "format": {"const": "hexmap-workspace"},
+    "version": {"const": "1.0.0"},
+    "files": {"type": "object", "additionalProperties": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

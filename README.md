@@ -15,7 +15,7 @@ A V10 mantém a superfície simples — um canvas, hexágonos, clusters e setas 
 - importação e exportação JSON completa;
 - projetos locais em pastas com Markdown e frontmatter YAML;
 - busca por título, conteúdo, tags e campos;
-- CLI, JSON Schema e três Agent Skills para operação por LLMs.
+- pacote instalável, CLI headless, JSON Schemas, quatro Agent Skills e MCP stdio para operação portátil entre harnesses.
 
 ## Abrir
 
@@ -314,12 +314,13 @@ python3 hexmap_cli.py route examples/minimal-map.json \
 
 ## Operação por LLMs
 
-Três skills cobrem o sistema de ponta a ponta:
+Quatro skills cobrem o sistema de ponta a ponta:
 
 ```text
 skills/build-hexmap
 skills/compose-hexmap
 skills/audit-hexmap
+skills/orchestrate-hexmap
 ```
 
 ### `build-hexmap`
@@ -333,6 +334,10 @@ Aplica honeycombs, layout livre ou por eixos, imagens, cores, títulos editoriai
 ### `audit-hexmap`
 
 Valida schema, roda auditoria estrutural, renderiza em Chromium, critica o resultado e repete o ciclo de refinamento.
+
+### `orchestrate-hexmap`
+
+Executa o ciclo completo de workspace Markdown, composição, render, screenshots, QA e bundle portátil.
 
 Leia `LLM_INTEGRATION.md` para o fluxo completo.
 
@@ -399,7 +404,7 @@ O validador executa ou verifica:
 - testes unitários;
 - compilação Python;
 - JSON Schema e auditoria dos exemplos;
-- validação das três skills;
+- validação das quatro skills;
 - build inline;
 - relatório fresco do smoke test no Chromium;
 - verificação das evidências visuais.

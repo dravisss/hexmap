@@ -16,9 +16,17 @@ import copy
 import json
 import math
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
+
+from hexmap_platform import (
+    HexMapError, PRESETS, VERSION, audit_map as platform_audit, envelope,
+    export_bundle, import_bundle, init_workspace, install_skills, load_workspace, render_project,
+    project_root, save_workspace, scalable_compose, screenshot_project,
+)
 
 ROOT = Path(__file__).resolve().parent
 SCHEMA_PATH = ROOT / "schemas" / "hexmap.schema.json"
@@ -156,7 +164,7 @@ def schema_errors(data: dict[str, Any]) -> list[str]:
         import jsonschema
     except ImportError:
         return ["jsonschema não está instalado; rode apenas o audit estrutural"]
-    schema = read_json(SCHEMA_PATH)
+    schema = read_json(project_root() / "schemas/hexmap.schema.json")
     validator = jsonschema.Draft202012Validator(schema)
     errors = []
     for error in sorted(validator.iter_errors(data), key=lambda e: list(e.path)):
@@ -309,6 +317,105 @@ def cmd_layout(args: argparse.Namespace) -> int:
     return 0
 
 
+def emit(payload: dict[str, Any], as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(f"PASS {payload['operation']}")
+        for artifact in payload.get("artifacts", []): print(f"ARTIFACT {artifact}")
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    runtime = project_root()
+    checks = {"python": sys.version.split()[0], "runtime": str(runtime), "schema": (runtime / "schemas/hexmap.schema.json").exists(), "playwright": False}
+    try: import playwright  # noqa: F401
+    except ImportError: pass
+    else: checks["playwright"] = True
+    emit(envelope("doctor", data=checks), args.json); return 0
+
+
+def cmd_workspace_validate(args: argparse.Namespace) -> int:
+    data, context = load_workspace(args.directory); schema = schema_errors(data); audit = platform_audit(data)
+    diagnostics = context["diagnostics"] + [{"severity": "error", "code": "HEXMAP_SCHEMA_INVALID", "message": item} for item in schema] + audit["diagnostics"]
+    payload = envelope("workspace.validate", data={"map": data, "verdict": "REJECT" if any(item["severity"] == "error" for item in diagnostics) else "PASS"}, diagnostics=diagnostics)
+    emit(payload, args.json); return 1 if any(item["severity"] == "error" for item in diagnostics) else 0
+
+
+def cmd_workspace_init(args: argparse.Namespace) -> int:
+    artifacts = init_workspace(args.directory, args.title, dry_run=args.dry_run); emit(envelope("workspace.init", data={"dryRun": args.dry_run}, artifacts=artifacts), args.json); return 0
+
+
+def cmd_workspace_sync(args: argparse.Namespace) -> int:
+    data, context = load_workspace(args.directory); artifacts = save_workspace(args.directory, data, dry_run=args.dry_run)
+    emit(envelope("workspace.sync", data={"dryRun": args.dry_run, "hexagons": len(data["hexagons"])}, artifacts=artifacts, diagnostics=context["diagnostics"]), args.json); return 0
+
+
+def cmd_workspace_export(args: argparse.Namespace) -> int:
+    target = export_bundle(args.directory, args.output); emit(envelope("workspace.export", artifacts=[target]), args.json); return 0
+
+
+def cmd_workspace_import(args: argparse.Namespace) -> int:
+    artifacts = import_bundle(args.bundle, args.directory, dry_run=args.dry_run); emit(envelope("workspace.import", data={"dryRun": args.dry_run}, artifacts=artifacts), args.json); return 0
+
+
+def map_from_input(value: str) -> tuple[dict[str, Any], Path | None]:
+    path = Path(value)
+    if path.is_dir(): return load_workspace(path)[0], path
+    return normalize_map(read_json(path)), None
+
+
+def cmd_compose(args: argparse.Namespace) -> int:
+    data, workspace = map_from_input(args.input); composed = scalable_compose(data, args.preset, args.seed)
+    artifacts = []
+    if workspace:
+        artifacts = save_workspace(workspace, composed, dry_run=args.dry_run)
+    elif args.output and not args.dry_run:
+        write_json(composed, args.output); artifacts = [Path(args.output).resolve()]
+    emit(envelope("compose", data={"dryRun": args.dry_run, "preset": args.preset, "metrics": platform_audit(composed)["metrics"]}, artifacts=artifacts), args.json); return 0
+
+
+def cmd_render_project(args: argparse.Namespace) -> int:
+    data, _ = map_from_input(args.input); target = render_project(data, args.output); emit(envelope("render", artifacts=[target]), args.json); return 0
+
+
+def cmd_screenshot_project(args: argparse.Namespace) -> int:
+    path = Path(args.input); temporary = None
+    if path.suffix.lower() not in {".html", ".htm"}:
+        data, _ = map_from_input(args.input); temporary = Path(tempfile.mkdtemp(prefix="hexmap-render-")) / "index.html"; path = render_project(data, temporary)
+    artifacts = screenshot_project(path, args.output, args.viewports.split(",")); emit(envelope("screenshot", artifacts=artifacts), args.json); return 0
+
+
+def cmd_visual_audit(args: argparse.Namespace) -> int:
+    data, _ = map_from_input(args.input); result = platform_audit(data); out = Path(args.output).resolve(); out.mkdir(parents=True, exist_ok=True)
+    html = render_project(data, out / "preview.html"); shots = screenshot_project(html, out / "screenshots", args.viewports.split(",")) if not args.no_screenshots else []
+    atomic = out / "report.json"; atomic.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    markdown = out / "report.md"; markdown.write_text(f"# HexMap audit\n\n**Verdict: {result['verdict']}**\n\n" + "\n".join(f"- {item['severity'].upper()} `{item['code']}` — {item['message']}" for item in result["diagnostics"]), encoding="utf-8")
+    emit(envelope("audit.visual", data=result, artifacts=[html, atomic, markdown, *shots], diagnostics=result["diagnostics"]), args.json); return 1 if result["verdict"] == "REJECT" else 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    data, workspace = map_from_input(args.input); current = str(data.get("schemaVersion", "0.0.0"))
+    if current.split(".")[0] != "1": raise HexMapError("HEXMAP_VERSION_UNSUPPORTED", f"Cannot migrate schema major {current}")
+    data["schemaVersion"] = "1.0.0"
+    artifacts = []
+    if workspace:
+        manifest = workspace / ".hexmap/map.json"
+        if manifest.exists() and not args.no_backup and not args.dry_run:
+            backup = manifest.with_suffix(f".json.bak-{current}"); shutil.copy2(manifest, backup); artifacts.append(backup)
+        artifacts += save_workspace(workspace, data, dry_run=args.dry_run)
+    else:
+        target = Path(args.output or args.input).resolve()
+        source = Path(args.input).resolve()
+        if source.exists() and target == source and not args.no_backup and not args.dry_run:
+            backup = source.with_suffix(source.suffix + f".bak-{current}"); shutil.copy2(source, backup); artifacts.append(backup)
+        if not args.dry_run: write_json(data, target); artifacts.append(target)
+    emit(envelope("migrate", data={"from": current, "to": "1.0.0", "dryRun": args.dry_run}, artifacts=artifacts), args.json); return 0
+
+
+def cmd_skills_install(args: argparse.Namespace) -> int:
+    artifacts = install_skills(args.target, force=args.force); emit(envelope("skills.install", artifacts=artifacts), args.json); return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="hexmap", description="Ferramentas determinísticas para HexaMap Studio")
     sub = p.add_subparsers(dest="command", required=True)
@@ -318,12 +425,34 @@ def parser() -> argparse.ArgumentParser:
     audit = sub.add_parser("audit"); audit.add_argument("map"); audit.add_argument("--json", action="store_true"); audit.set_defaults(func=cmd_audit)
     layout = sub.add_parser("layout"); layout.add_argument("map"); layout.add_argument("--template", choices=["free", "axes"], required=True); layout.add_argument("--x-field"); layout.add_argument("--y-field"); layout.add_argument("-o", "--output"); layout.set_defaults(func=cmd_layout)
     route = sub.add_parser("route"); route.add_argument("map"); route.add_argument("-o", "--output"); route.set_defaults(func=cmd_route)
+    doctor = sub.add_parser("doctor"); doctor.add_argument("--json", action="store_true"); doctor.set_defaults(func=cmd_doctor)
+    presets = sub.add_parser("presets"); presets.add_argument("--json", action="store_true"); presets.set_defaults(func=lambda args: (emit(envelope("presets", data=PRESETS), args.json), 0)[1])
+    workspace = sub.add_parser("workspace"); workspace_sub = workspace.add_subparsers(dest="workspace_command", required=True)
+    workspace_init = workspace_sub.add_parser("init"); workspace_init.add_argument("directory"); workspace_init.add_argument("--title", default="Mapa hexagonal"); workspace_init.add_argument("--dry-run", action="store_true"); workspace_init.add_argument("--json", action="store_true"); workspace_init.set_defaults(func=cmd_workspace_init)
+    for name, function in (("validate", cmd_workspace_validate), ("sync", cmd_workspace_sync)):
+        command = workspace_sub.add_parser(name); command.add_argument("directory"); command.add_argument("--json", action="store_true")
+        if name == "sync": command.add_argument("--dry-run", action="store_true")
+        command.set_defaults(func=function)
+    export = workspace_sub.add_parser("export"); export.add_argument("directory"); export.add_argument("-o", "--output", required=True); export.add_argument("--json", action="store_true"); export.set_defaults(func=cmd_workspace_export)
+    import_cmd = workspace_sub.add_parser("import"); import_cmd.add_argument("bundle"); import_cmd.add_argument("directory"); import_cmd.add_argument("--dry-run", action="store_true"); import_cmd.add_argument("--json", action="store_true"); import_cmd.set_defaults(func=cmd_workspace_import)
+    compose = sub.add_parser("compose"); compose.add_argument("input"); compose.add_argument("--preset", choices=sorted(PRESETS), default="editorial"); compose.add_argument("--seed", type=int, default=0); compose.add_argument("-o", "--output"); compose.add_argument("--dry-run", action="store_true"); compose.add_argument("--json", action="store_true"); compose.set_defaults(func=cmd_compose)
+    render = sub.add_parser("render"); render.add_argument("input"); render.add_argument("-o", "--output", required=True); render.add_argument("--json", action="store_true"); render.set_defaults(func=cmd_render_project)
+    screenshot = sub.add_parser("screenshot"); screenshot.add_argument("input"); screenshot.add_argument("-o", "--output", required=True); screenshot.add_argument("--viewports", default="desktop,tablet,mobile"); screenshot.add_argument("--json", action="store_true"); screenshot.set_defaults(func=cmd_screenshot_project)
+    visual = sub.add_parser("visual-audit"); visual.add_argument("input"); visual.add_argument("-o", "--output", required=True); visual.add_argument("--viewports", default="desktop,tablet,mobile"); visual.add_argument("--no-screenshots", action="store_true"); visual.add_argument("--json", action="store_true"); visual.set_defaults(func=cmd_visual_audit)
+    migrate = sub.add_parser("migrate"); migrate.add_argument("input"); migrate.add_argument("-o", "--output"); migrate.add_argument("--dry-run", action="store_true"); migrate.add_argument("--no-backup", action="store_true"); migrate.add_argument("--json", action="store_true"); migrate.set_defaults(func=cmd_migrate)
+    skills = sub.add_parser("skills"); skills_sub = skills.add_subparsers(dest="skills_command", required=True)
+    install = skills_sub.add_parser("install"); install.add_argument("--target", required=True); install.add_argument("--force", action="store_true"); install.add_argument("--json", action="store_true"); install.set_defaults(func=cmd_skills_install)
     return p
 
 
 def main() -> int:
     args = parser().parse_args()
-    return int(args.func(args))
+    try: return int(args.func(args))
+    except HexMapError as error:
+        payload = {"ok": False, "operation": getattr(args, "command", "unknown"), "version": VERSION, "artifacts": [], "diagnostics": [], "error": {"code": error.code, "message": str(error), "details": error.details}}
+        if getattr(args, "json", False): print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else: print(f"ERROR {error.code}: {error}", file=sys.stderr)
+        return 2
 
 if __name__ == "__main__":
     raise SystemExit(main())

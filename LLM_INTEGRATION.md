@@ -10,6 +10,20 @@ Um agente não precisa conhecer DOM, CSS ou detalhes do renderer. Ele precisa de
 3. skills/
 ```
 
+Na distribuição instalável, essas superfícies são descobertas por `hexmap` no
+`PATH`; nenhum agente precisa conhecer a árvore interna do repositório.
+
+## Superfícies universais
+
+```text
+hexmap          CLI headless com envelopes JSON
+hexmap-mcp      MCP stdio sobre a mesma biblioteca
+hexmap skills   instalador das quatro skills portáteis
+```
+
+Leia `UNIVERSAL-AGENT-PLATFORM.md` para instalação, ciclo completo, presets,
+LOD, renderização arbitrária e certificação entre harnesses.
+
 ## Fluxo recomendado
 
 ```text
