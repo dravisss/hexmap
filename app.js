@@ -3,9 +3,12 @@ import { renderMarkdown, markdownExcerpt } from './markdown.js';
 import { routeRelation, offsetFromControl } from './router.js';
 import {
   createPortableBundle,
+  createLayoutManifest,
+  listWorkspaceViews,
   openDirectoryWorkspace,
   openPortableBundle,
   saveDirectoryWorkspace,
+  selectWorkspaceView,
   validateSourcePath,
   WorkspaceConflictError,
 } from './workspace.js';
@@ -1817,6 +1820,8 @@ function renderWorkspaceDrawer() {
   const issues = workspaceState?.diagnostics || [];
   const sourceCount = state.map.hexagons.filter((entity) => entity.sourcePath).length;
   const dirty = hasUnsavedWork();
+  const views = workspaceState ? listWorkspaceViews(workspaceState) : [];
+  const activeViewId = workspaceState?.activeViewId || state.map.activeViewId || 'default';
   drawerContent.innerHTML = `<div class="drawer-kicker">PROJETO LOCAL-FIRST</div>
     <h2>${escapeHtml(workspaceState?.name || 'Arquivos Markdown')}</h2>
     <p class="drawer-lede">Seus textos continuam em arquivos comuns. O HexMap lê e organiza esses arquivos; nada é enviado para a nuvem.</p>
@@ -1825,6 +1830,7 @@ function renderWorkspaceDrawer() {
       <strong>${sourceCount} de ${state.map.hexagons.length} hexágonos com arquivo</strong>
       <small>${dirty ? 'Há mudanças no mapa esperando para serem gravadas.' : 'Tudo em dia com a fonte canônica.'}</small>
     </div>
+    ${workspaceState ? `<div class="drawer-section compact workspace-views"><h3>Leituras do mesmo conteúdo</h3><div class="workspace-view-row"><label class="sr-only" for="workspaceViewSelect">Leitura ativa</label><select class="field-input" id="workspaceViewSelect">${views.map((view) => `<option value="${escapeAttr(view.id)}" ${view.id === activeViewId ? 'selected' : ''}>${escapeHtml(view.title || view.id)}</option>`).join('')}</select><button id="newWorkspaceView">Nova leitura</button></div><p class="drawer-note">Cada leitura guarda apenas posições, relações e aparência. Seus arquivos Markdown não são duplicados.</p></div>` : ''}
     <div class="workspace-actions">
       <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir projeto da pasta</button>
       <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Conectar este mapa</button>
@@ -1849,7 +1855,50 @@ function renderWorkspaceDrawer() {
   $('#importWorkspaceBundle')?.addEventListener('click', () => workspaceBundleInput.click());
   $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(currentPortableBundle(), `${slugify(state.map.title)}.hexmap-workspace.json`));
   $('#publishWorkspace')?.addEventListener('click', openPublishPanel);
+  $('#workspaceViewSelect')?.addEventListener('change', (event) => switchWorkspaceView(event.target.value));
+  $('#newWorkspaceView')?.addEventListener('click', createWorkspaceView);
   $('#detachWorkspace')?.addEventListener('click', () => { state.workspace = null; state.workspaceOpen = false; render(); showToast('Pasta desconectada; arquivos preservados'); });
+}
+
+async function switchWorkspaceView(viewId) {
+  if (!state.workspace || viewId === state.workspace.activeViewId) return;
+  const currentId = state.workspace.activeViewId || state.map.activeViewId || 'default';
+  state.workspace.viewManifests ||= new Map();
+  state.workspace.viewManifests.set(currentId, createLayoutManifest({ ...state.map, activeViewId: currentId }));
+  const before = clone(state.map);
+  try {
+    state.map = normalizeMap(await selectWorkspaceView(state.workspace, viewId));
+    state.workspace.lastSavedMap = workspaceSnapshot();
+    remember(before);
+    clearSelection({ keepWorkspace: true });
+    render();
+    fitMap(true);
+    showToast(`Leitura “${listWorkspaceViews(state.workspace).find((view) => view.id === viewId)?.title || viewId}” aberta`);
+  } catch (error) {
+    showToast(error.message || 'Não foi possível abrir esta leitura');
+  }
+}
+
+function createWorkspaceView() {
+  if (!state.workspace) return;
+  const views = listWorkspaceViews(state.workspace);
+  let index = views.length + 1;
+  let id = `leitura-${index}`;
+  const used = new Set(views.map((view) => view.id));
+  while (used.has(id)) { index += 1; id = `leitura-${index}`; }
+  const currentId = state.workspace.activeViewId || state.map.activeViewId || 'default';
+  state.workspace.viewManifests ||= new Map();
+  state.workspace.viewManifests.set(currentId, createLayoutManifest({ ...state.map, activeViewId: currentId }));
+  const title = `Leitura ${index}`;
+  const manifest = createLayoutManifest({ ...state.map, activeViewId: id, views: [{ id, title, mode: layoutMode(), showClusterHulls: state.map.layout.showClusterHulls, layout: clone(state.map.layout) }] });
+  manifest.title = title;
+  state.workspace.viewManifests.set(id, manifest);
+  state.workspace.activeViewId = id;
+  state.workspace.manifest = manifest;
+  state.map.activeViewId = id;
+  state.map.views = listWorkspaceViews(state.workspace);
+  render();
+  showToast(`${title} criada; reorganize o mapa e salve quando quiser`);
 }
 
 async function chooseWorkspaceFolder(attachCurrent) {
@@ -2710,7 +2759,7 @@ imageInput.addEventListener('change', () => {
 
 
 window.HexMapStudio = Object.freeze({
-  version: '10.1.0',
+  version: '10.2.0',
   getMap: () => clone(state.map),
   getJson: () => JSON.stringify(state.map, null, 2),
   setMap: (input, { fit = true } = {}) => {

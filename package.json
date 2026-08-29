@@ -1,6 +1,6 @@
 {
   "name": "hexmap-studio",
-  "version": "10.1.0",
+  "version": "10.2.0",
   "private": true,
   "type": "module",
   "description": "Editor autocontido de mapas hexagonais local-first",

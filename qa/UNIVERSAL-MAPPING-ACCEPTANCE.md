@@ -1,7 +1,7 @@
 ---
 title: HexMap Universal Mapping Acceptance
 baseline: 47ecad0c934dec00b64360e1aebccce697e5cf00
-status: active
+status: accepted
 date: 2026-08-29
 ---
 
@@ -17,40 +17,39 @@ date: 2026-08-29
 
 ## Modelo
 
-- [ ] Adjacência física não altera pertencimento semântico automaticamente no modo Mosaico.
-- [ ] Cluster semântico pode existir sem hull visível.
-- [ ] Relação aceita endpoints de cluster ou hexágono e falha fechada para IDs inexistentes.
-- [ ] `curve` representa relação livre; `edge` representa conexão por borda entre hexágonos adjacentes.
-- [ ] Arquivos antigos continuam abrindo e migrações permanecem ordenadas, idempotentes e com backup.
+- [x] Adjacência física não altera pertencimento semântico automaticamente no modo Mosaico.
+- [x] Cluster semântico pode existir sem hull visível.
+- [x] Relação aceita endpoints de cluster ou hexágono e falha fechada para IDs inexistentes.
+- [x] `curve` representa relação livre; `edge` representa conexão por borda entre hexágonos adjacentes.
+- [x] Arquivos antigos continuam abrindo e migrações permanecem ordenadas, idempotentes e com backup.
 
 ## Gramáticas visuais
 
-- [ ] Territórios preserva a experiência atual de ilhas, hulls e relações curvas.
-- [ ] Mosaico cria tiling contínuo, mantém grupos sem forçar hulls e permite caminhos por bordas.
-- [ ] Eixos preserva a semântica X/Y já existente.
-- [ ] Alternar gramática não perde conteúdo, campos, relações ou posições persistidas.
-- [ ] Mostrar/ocultar hull é uma decisão de view, não uma mutação destrutiva do cluster.
+- [x] Territórios preserva a experiência atual de ilhas, hulls e relações curvas.
+- [x] Mosaico cria tiling contínuo, mantém grupos sem forçar hulls e permite caminhos por bordas.
+- [x] Eixos preserva a semântica X/Y já existente.
+- [x] Alternar gramática não perde conteúdo, campos, relações ou posições persistidas.
+- [x] Mostrar/ocultar hull é uma decisão de view, não uma mutação destrutiva do cluster.
 
 ## Experiência prática
 
-- [ ] Conectar funciona ao selecionar células ou clusters, com feedback inequívoco da origem e do destino.
-- [ ] Um caminho curto pode ser criado sem nova ferramenta de nível superior.
-- [ ] Onboarding oferece Sistema/Territórios, Jornada/Caminhos e Biblioteca de notas em linguagem de tarefa.
-- [ ] Modal de onboarding torna todo o fundo inerte e mantém foco/teclado dentro do diálogo.
-- [ ] Projeto distingue rascunho no navegador, pasta conectada e pacote portátil sem contradições.
-- [ ] A UI permite baixar publicação HTML e SVG, não apenas JSON/bundle ou apresentação.
+- [x] Conectar funciona ao selecionar células ou clusters, com feedback inequívoco da origem e do destino.
+- [x] Um caminho curto pode ser criado sem nova ferramenta de nível superior.
+- [x] Onboarding oferece Sistema/Territórios, Jornada/Caminhos e Biblioteca de notas em linguagem de tarefa.
+- [x] Modal de onboarding torna todo o fundo inerte e mantém foco/teclado dentro do diálogo.
+- [x] Projeto distingue rascunho no navegador, pasta conectada e pacote portátil sem contradições.
+- [x] A UI permite baixar publicação HTML e SVG, não apenas JSON/bundle ou apresentação.
 
 ## Markdown e views
 
-- [ ] Um `.md` sem frontmatter vira uma célula útil usando filename, heading e corpo.
-- [ ] Wikilinks podem gerar relações opcionais, com diagnóstico para destinos ausentes.
-- [ ] O mesmo corpus pode ter mais de uma view visual sem duplicar Markdown.
-- [ ] Bundles e escrita em pasta preservam views, propriedades desconhecidas e conteúdo original.
+- [x] Um `.md` sem frontmatter vira uma célula útil usando filename, heading e corpo.
+- [x] Wikilinks podem gerar relações opcionais, com diagnóstico para destinos ausentes.
+- [x] O mesmo corpus pode ter mais de uma view visual sem duplicar Markdown.
+- [x] Bundles e escrita em pasta preservam views, propriedades desconhecidas e conteúdo original.
 
 ## Gates finais
 
-- [ ] Testes JS/Python, schemas, migrações, clean install, CLI, MCP e skills passam juntos.
-- [ ] QA visual atual cobre onboarding, Territórios, Mosaico/caminho, Eixos, projeto e publicação em desktop/tablet/mobile.
-- [ ] Console não contém erros; acessibilidade espacial e limitações restantes são documentadas honestamente.
-- [ ] Build inline e release local reproduzível passam; worktree termina limpo com commits auditáveis.
-
+- [x] Testes JS/Python, schemas, migrações, clean install, CLI, MCP e skills passam juntos.
+- [x] QA visual atual cobre onboarding, Territórios, Mosaico/caminho, Eixos, projeto e publicação em desktop/tablet/mobile.
+- [x] Console não contém erros; acessibilidade espacial e limitações restantes são documentadas honestamente.
+- [x] Build inline e release local reproduzível passam; worktree termina limpo com commits auditáveis.

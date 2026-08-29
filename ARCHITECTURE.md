@@ -8,8 +8,14 @@ A aplicação possui uma superfície visual simples, mas separa responsabilidade
 CONTENT MODEL
   hexagons · clusters · relations · annotations · fields
 
+SEMANTICS
+  cluster membership · typed endpoints · content identity
+
 GEOMETRY
-  axial coordinates · hulls · adjacency · snapping · axes
+  axial coordinates · physical adjacency · optional hulls · snapping · axes
+
+VIEWS
+  territories · mosaic · axes · named layout projections
 
 ROUTING
   anchors · candidates · scoring · manual override
@@ -58,7 +64,7 @@ Parser e serializer do subconjunto YAML usado por workspaces locais e notas Obsi
 
 ### `workspace.js`
 
-Projeta uma pasta de Markdown no modelo visual, separa conteúdo de layout, diagnostica IDs/fontes, grava com File System Access API e produz bundles portáteis sem banco.
+Projeta uma pasta de Markdown no modelo visual, separa conteúdo de layout, mantém múltiplas views sobre um corpus, diagnostica IDs/fontes, grava com File System Access API e produz bundles portáteis sem banco.
 
 ### `app.js`
 

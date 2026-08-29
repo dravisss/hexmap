@@ -23,12 +23,15 @@ Meu Projeto/
 │   └── governanca.md
 ├── assets/
 └── .hexmap/
-    └── map.json
+    ├── map.json
+    └── views/
+        └── jornada.json
 ```
 
 - `hexmap.yaml`: identidade e configuração portátil do projeto;
 - `**/*.md`: conteúdo canônico e campos;
 - `.hexmap/map.json`: layout, clusters, relações, anotações e aparência;
+- `.hexmap/views/*.json`: leituras alternativas do mesmo corpus, sem duplicar notas;
 - `assets/`: imagens referenciadas por caminhos relativos.
 
 ## Nota canônica
@@ -51,6 +54,11 @@ Capacidade localizada de tomar decisões consequenciais.
 
 `id` é a identidade estável. Renomear o arquivo ou o título não deve quebrar relações. Propriedades YAML que não pertencem ao HexMap são projetadas como campos customizados e preservadas no round-trip.
 
+Frontmatter é opcional. Sem ele, o app usa o primeiro H1 (ou o nome do arquivo)
+como título e deriva um ID determinístico do caminho. Wikilinks só viram relações
+quando a importação opcional é ativada; destinos ausentes ou ambíguos aparecem no
+diagnóstico.
+
 ## Regras de sincronização
 
 1. Conteúdo e frontmatter vêm dos arquivos Markdown.
@@ -59,6 +67,7 @@ Capacidade localizada de tomar decisões consequenciais.
 4. Salvar nunca remove arquivos que desapareceram do mapa.
 5. IDs duplicados e fontes ausentes aparecem no diagnóstico.
 6. A escrita usa `FileSystemWritableFileStream`, que conclui a troca do conteúdo somente ao fechar o stream.
+7. Trocar de leitura não reescreve nem duplica o conteúdo das notas.
 
 ## Modos de operação
 
@@ -80,4 +89,3 @@ Importação e exportação do mapa JSON completo continuam disponíveis para co
 - comentários YAML não são preservados ao regravar uma nota, embora propriedades desconhecidas sejam;
 - exclusão física de Markdown nunca é automática;
 - colaboração simultânea e merge ficam a cargo do filesystem/Git.
-

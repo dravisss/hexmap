@@ -1,6 +1,6 @@
 # Validação — HexaMap Studio V10
 
-Versão validada neste documento: **10.1.0**. O relatório de browser, os
+Versão validada neste documento: **10.2.0**. O relatório de browser, os
 artefatos e os metadados devem sempre apontar para a mesma versão.
 
 ## Sequência executada
@@ -77,7 +77,7 @@ Resultado atual:
 
 ```json
 {
-  "version": "10.1.0",
+  "version": "10.2.0",
   "initial_nodes": 48,
   "initial_clusters": 6,
   "initial_relations": 6,
@@ -161,13 +161,14 @@ previews/axes.png
 
 A gravação em `localStorage` está implementada e usada por toda chamada de `render()`. A política do ambiente de execução bloqueou navegação para origens locais durante o Chromium headless, portanto o gate automatizado cobre import/export e preservação do modelo, mas não reload em origem HTTP.
 
-## Gate universal 10.1
+## Gate universal 10.2
 
 O gate integrado também cobre seis testes da plataforma Python, instalação
 limpa do wheel fora do repositório, runtime assets empacotados, composição de
 300 células sem overlaps, dez presets, workspace headless, render arbitrário,
-quatro skills portáteis, MCP stdio e certificação de interface para os cinco
-harnesses instalados. Ver `qa/UNIVERSAL-PLATFORM-ACCEPTANCE.md`.
+quatro skills portáteis, MCP stdio, os modos Territórios/Mosaico/Eixos,
+relações tipadas, views sem duplicação de Markdown e certificação de interface
+para os cinco harnesses instalados. Ver `qa/UNIVERSAL-MAPPING-ACCEPTANCE.md`.
 
 ## Escopo não validado
 
@@ -176,7 +177,8 @@ harnesses instalados. Ver `qa/UNIVERSAL-PLATFORM-ACCEPTANCE.md`.
 - leitores de tela em todas as operações espaciais;
 - milhares de hexágonos simultâneos;
 - pathfinding multi-segmento para routing extremo;
-- dispositivos móveis pequenos.
+- leitores de tela ainda dependem do drawer e da busca para substituir a manipulação espacial direta;
+- pathfinding com múltiplos segmentos continua deliberadamente fora do núcleo simples.
 
 ## Gate de distribuição
 

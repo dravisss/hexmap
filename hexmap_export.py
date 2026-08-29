@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-VERSION = "10.1.0"
+VERSION = "10.2.0"
 MAX_EXPORT_HEXAGONS = 10_000
 MAX_EXPORT_CLUSTERS = 2_000
 MAX_EXPORT_OUTPUT_BYTES = 50 * 1024 * 1024

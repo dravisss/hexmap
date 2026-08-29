@@ -69,7 +69,10 @@ Responsabilidades:
 
 Responsabilidades:
 
-- escolher Canvas Livre ou Eixos;
+- escolher Territórios, Mosaico ou Eixos conforme a pergunta do usuário;
+- manter adjacência física, pertencimento semântico e view como conceitos independentes;
+- usar relações `edge` somente entre hexágonos axialmente adjacentes;
+- usar relações `curve` para conexões livres entre hexágonos ou clusters;
 - compactar honeycombs;
 - posicionar clusters;
 - escolher imagens e modos visuais;
@@ -106,7 +109,7 @@ Um agente compatível pode receber:
 
 ```text
 Use build-hexmap para modelar o material fornecido.
-Use compose-hexmap para criar uma composição em canvas livre.
+Use compose-hexmap para escolher e criar a leitura mais útil.
 Use audit-hexmap por cinco ciclos visuais.
 Entregue map.json validado e uma nota separando fatos da fonte e decisões interpretativas.
 ```

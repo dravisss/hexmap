@@ -48,7 +48,7 @@
     "exitCode": 0,
     "initialize": {
       "name": "hexmap-studio",
-      "version": "10.1.0"
+      "version": "10.2.0"
     },
     "tools": [
       "create_project",

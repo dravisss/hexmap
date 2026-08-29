@@ -1,6 +1,6 @@
 # HexaMap Studio V10
 
-**Versão atual: 10.1.0 · beta pública · MIT**
+**Versão atual: 10.2.0 · beta pública · MIT**
 
 Editor autocontido de mapas hexagonais para **organizar, decompor, recombinar, relacionar e aprofundar informação** numa única superfície de trabalho.
 
@@ -29,14 +29,14 @@ em arquivos que podem ser versionados e lidos sem o HexMap.
 ```bash
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
-python -m pip install hexmap-studio==10.1.0
+python -m pip install hexmap-studio==10.2.0
 hexmap doctor --json
 ```
 
 ### Fonte / GitHub
 
 Clone uma tag ou SHA do repositório e execute `python -m pip install .`. Para
-um uso sem Python, baixe o `hexmap-studio-10.1.0-standalone.zip`, confirme o
+um uso sem Python, baixe o `hexmap-studio-10.2.0-standalone.zip`, confirme o
 SHA-256 em `SHA256SUMS.txt` e abra `preview-inline.html`.
 
 O procedimento completo, incluindo clean install e rebuild reproduzível, está
@@ -217,13 +217,21 @@ Imagens podem vir de URL, arquivo local ou data URI. Uploads são incorporados a
 
 No drawer de hexágono aparecem cluster, coordenadas, vizinhança e operações de decomposição. No drawer de cluster aparecem composição, entradas, saídas e ações de desmontagem ou conexão.
 
-## Layouts
+## Modos de leitura
 
-### Canvas livre
+### Territórios
 
 - hexágonos usam coordenadas axiais `q/r`;
-- clusters são derivados da continuidade topológica;
+- pertencimento a clusters é semântico e não depende de encostar fisicamente;
+- contornos podem ser mostrados ou ocultados sem apagar os clusters;
 - posição, viewport e offsets editoriais são salvos.
+
+### Mosaico
+
+- hexágonos podem formar um tiling contínuo, inclusive entre clusters diferentes;
+- a ferramenta Conectar cria caminhos por borda entre vizinhos;
+- curvas continuam disponíveis para relações não adjacentes ou entre clusters;
+- proximidade visual nunca muda o pertencimento por conta própria.
 
 ### Eixos X/Y
 
@@ -255,7 +263,11 @@ O agrupamento por campo reorganiza a composição, mas o JSON continua contendo 
 
 ### Workspace local-first
 
-O HexaMap pode abrir uma pasta comum como projeto. Cada hexágono é projetado a partir de um arquivo Markdown com frontmatter YAML; layout e relações ficam separados em `.hexmap/map.json`.
+O HexaMap pode abrir uma pasta comum como projeto. Cada hexágono é projetado a partir de um arquivo Markdown comum; frontmatter YAML enriquece a nota, mas não é obrigatório. Layout e relações ficam separados em `.hexmap/map.json`.
+
+Wikilinks podem ser importados opcionalmente como relações entre hexágonos. Um
+mesmo corpus pode ter várias **leituras**: cada uma guarda somente posições,
+relações e aparência em `.hexmap/views/`, sem copiar o conteúdo Markdown.
 
 ```text
 Meu Projeto/
