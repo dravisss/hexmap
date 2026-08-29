@@ -249,7 +249,7 @@ with sync_playwright() as p:
 (previews / 'browser-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
 print(json.dumps(report, ensure_ascii=False, indent=2))
 
-assert report['version'] == '10.0.0'
+assert report['version'] == '10.1.0'
 assert report['initial_nodes'] == 48
 assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6

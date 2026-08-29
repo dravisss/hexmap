@@ -128,7 +128,7 @@ if browser_report_path.stat().st_mtime < core_mtime:
     raise SystemExit('FAIL browser report is stale; run python3 browser_smoke.py')
 report = json.loads(browser_report_path.read_text(encoding='utf-8'))
 expected = {
-    'version': '10.0.0',
+    'version': '10.1.0',
     'initial_nodes': 48,
     'initial_clusters': 6,
     'initial_relations': 6,
