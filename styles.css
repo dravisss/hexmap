@@ -139,6 +139,16 @@ button { color: inherit; }
 .routing-control circle { fill: #fffdf8; stroke: #322d29; stroke-width: 2.4; cursor: grab; pointer-events: all; filter: drop-shadow(0 4px 7px rgba(40,33,27,.16)); }
 .routing-control circle:active { cursor: grabbing; }
 
+/* Semantic level of detail: preserve structure before microscopic content. */
+html[data-hexmap-lod="overview"] .hex-label { opacity: 0; }
+html[data-hexmap-lod="overview"] .hex-node { filter: saturate(.9); }
+html[data-hexmap-lod="overview"] .cluster-label strong { font-size: 29px; }
+html[data-hexmap-lod="overview"] .relation-path { stroke-width: 3.35; }
+html[data-hexmap-lod="overview"] .relation-label text { font-size: 13px; }
+html[data-hexmap-lod="medium"] .hex-label { font-size: 12.8px; }
+html[data-hexmap-preset="minimal"] .cluster-fill { opacity: .045; }
+html[data-hexmap-preset="causal"] .relation-path { stroke-width: 3.6; }
+
 /* Canvas annotations */
 .canvas-annotation { position: absolute; z-index: 6; pointer-events: auto; padding: 16px 18px; color: #39312b; cursor: grab; user-select: none; font-size: var(--annotation-size); }
 .canvas-annotation:active { cursor: grabbing; }

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import copy
+import base64
 import datetime as dt
 import json
 import math
+import mimetypes
 import os
 import shutil
 import sys
@@ -218,9 +220,9 @@ def scalable_compose(map_data: dict[str, Any], preset: str = "editorial", seed: 
     if ungrouped: groups.append((None, ungrouped))
     radii = [max(1, math.ceil((math.sqrt(max(1, len(items))*12-3)-3)/6)) for _, items in groups]
     columns = max(1, math.ceil(math.sqrt(len(groups))))
-    max_radius = max(radii, default=1); spacing = max_radius * 2 + 5
+    max_radius = max(radii, default=1); spacing = max_radius * 2 + 3
     for index, ((_, items), radius) in enumerate(zip(groups, radii)):
-        row, col = divmod(index, columns); center_q = (col - (columns-1)/2) * spacing; center_r = (row - (math.ceil(len(groups)/columns)-1)/2) * spacing
+        row, col = divmod(index, columns); center_r = (row - (math.ceil(len(groups)/columns)-1)/2) * spacing; center_q = (col - (columns-1)/2) * spacing - center_r / 2
         cells = hex_disk(radius)
         for item, (dq, dr) in zip(sorted(items, key=lambda value: value["id"]), cells): item["q"], item["r"] = round(center_q)+dq, round(center_r)+dr
     result["layout"]["type"] = "free"; result["layout"]["viewport"] = {"x": 0, "y": 0, "zoom": 1}
@@ -235,13 +237,26 @@ def semantic_lod(map_data: dict[str, Any], scale: float) -> str:
     return "detail"
 
 
-def render_project(map_data: dict[str, Any], output: Path | str) -> Path:
+def render_project(map_data: dict[str, Any], output: Path | str, asset_root: Path | str | None = None) -> Path:
+    rendered_map = copy.deepcopy(map_data)
+    if asset_root:
+        root = Path(asset_root).resolve()
+        for item in rendered_map.get("hexagons", []):
+            src = item.get("visual", {}).get("image", {}).get("src", "")
+            if src and not src.startswith(("data:", "http://", "https://")):
+                asset = (root / src).resolve()
+                if not asset.is_file():
+                    fallback = (project_root() / src).resolve()
+                    if fallback.is_file(): asset = fallback
+                runtime = project_root()
+                if asset.is_file() and (root in asset.parents or runtime in asset.parents):
+                    mime = mimetypes.guess_type(asset.name)[0] or "application/octet-stream"
+                    item["visual"]["image"]["src"] = f"data:{mime};base64,{base64.b64encode(asset.read_bytes()).decode()}"
     runtime = project_root(); template_path = runtime / "preview-inline.html"
     if not template_path.exists(): template_path = runtime / "web/preview-inline.html"
     template = template_path.read_text(encoding="utf-8")
-    payload = json.dumps(map_data, ensure_ascii=False).replace("</", "<\\/")
-    lod = semantic_lod(map_data, map_data.get("layout", {}).get("viewport", {}).get("zoom", 1))
-    bootstrap = f'<script>window.addEventListener("load",()=>{{HexMapStudio.setMap({payload});document.documentElement.dataset.hexmapLod="{lod}";}});</script>'
+    payload = json.dumps(rendered_map, ensure_ascii=False).replace("</", "<\\/")
+    bootstrap = f'<script>window.addEventListener("load",()=>HexMapStudio.setMap({payload}));</script>'
     rendered = template.replace("</body>", bootstrap + "</body>")
     target = Path(output).resolve(); atomic_text(target, rendered); return target
 
@@ -257,9 +272,13 @@ def screenshot_project(html_path: Path | str, output_dir: Path | str, viewports:
         browser = playwright.chromium.launch(headless=True, executable_path=executable, args=["--no-sandbox"])
         for name in viewports:
             if name not in sizes: raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown viewport: {name}")
-            width, height = sizes[name]; page = browser.new_page(viewport={"width": width, "height": height})
+            width, height = sizes[name]; page = browser.new_page(viewport={"width": width, "height": height}); errors: list[str] = []
+            page.on("console", lambda message, state=name: errors.append(f"{state}:console:{message.text}") if message.type == "error" else None)
+            page.on("pageerror", lambda error, state=name: errors.append(f"{state}:page:{error}"))
+            page.on("response", lambda response, state=name: errors.append(f"{state}:http:{response.status}:{response.url}") if response.status >= 400 else None)
             page.goto(Path(html_path).resolve().as_uri(), wait_until="load"); page.wait_for_timeout(300)
             target = out / f"{name}-{width}x{height}.png"; page.screenshot(path=str(target), animations="disabled"); targets.append(target); page.close()
+            if errors: browser.close(); raise HexMapError("HEXMAP_RENDER_FAILED", "Browser errors during capture", errors)
         browser.close()
     return targets
 

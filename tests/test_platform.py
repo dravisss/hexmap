@@ -47,6 +47,14 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(coordinates, [(item["q"], item["r"]) for item in second["hexagons"]])
         self.assertEqual(audit_map(first)["verdict"], "ACCEPT_WITH_GAPS")
 
+    def test_all_visual_presets_preserve_semantics(self):
+        data, _ = load_workspace(ROOT / "examples/workspace")
+        baseline_ids = {item["id"] for item in data["hexagons"]}
+        for preset in ("editorial", "research", "ecosystem", "causal", "actors", "process", "roadmap", "comparison", "technical", "minimal"):
+            composed = scalable_compose(data, preset)
+            self.assertEqual({item["id"] for item in composed["hexagons"]}, baseline_ids)
+            self.assertEqual(composed["styleRules"]["preset"], preset)
+
     def test_arbitrary_project_renders_standalone(self):
         data, _ = load_workspace(ROOT / "examples/workspace")
         with tempfile.TemporaryDirectory() as temp:

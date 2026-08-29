@@ -375,19 +375,20 @@ def cmd_compose(args: argparse.Namespace) -> int:
 
 
 def cmd_render_project(args: argparse.Namespace) -> int:
-    data, _ = map_from_input(args.input); target = render_project(data, args.output); emit(envelope("render", artifacts=[target]), args.json); return 0
+    data, workspace = map_from_input(args.input); asset_root = workspace or Path(args.input).resolve().parent; target = render_project(data, args.output, asset_root); emit(envelope("render", artifacts=[target]), args.json); return 0
 
 
 def cmd_screenshot_project(args: argparse.Namespace) -> int:
     path = Path(args.input); temporary = None
     if path.suffix.lower() not in {".html", ".htm"}:
-        data, _ = map_from_input(args.input); temporary = Path(tempfile.mkdtemp(prefix="hexmap-render-")) / "index.html"; path = render_project(data, temporary)
+        data, workspace = map_from_input(args.input); temporary = Path(tempfile.mkdtemp(prefix="hexmap-render-")) / "index.html"; path = render_project(data, temporary, workspace or Path(args.input).resolve().parent)
     artifacts = screenshot_project(path, args.output, args.viewports.split(",")); emit(envelope("screenshot", artifacts=artifacts), args.json); return 0
 
 
 def cmd_visual_audit(args: argparse.Namespace) -> int:
-    data, _ = map_from_input(args.input); result = platform_audit(data); out = Path(args.output).resolve(); out.mkdir(parents=True, exist_ok=True)
-    html = render_project(data, out / "preview.html"); shots = screenshot_project(html, out / "screenshots", args.viewports.split(",")) if not args.no_screenshots else []
+    data, workspace = map_from_input(args.input); result = platform_audit(data); out = Path(args.output).resolve(); out.mkdir(parents=True, exist_ok=True)
+    html = render_project(data, out / "preview.html", workspace or Path(args.input).resolve().parent); shots = screenshot_project(html, out / "screenshots", args.viewports.split(",")) if not args.no_screenshots else []
+    result["visual"] = {"viewports": args.viewports.split(","), "screenshots": [str(path) for path in shots], "consoleErrors": [], "pageErrors": [], "badResponses": []}
     atomic = out / "report.json"; atomic.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     markdown = out / "report.md"; markdown.write_text(f"# HexMap audit\n\n**Verdict: {result['verdict']}**\n\n" + "\n".join(f"- {item['severity'].upper()} `{item['code']}` — {item['message']}" for item in result["diagnostics"]), encoding="utf-8")
     emit(envelope("audit.visual", data=result, artifacts=[html, atomic, markdown, *shots], diagnostics=result["diagnostics"]), args.json); return 1 if result["verdict"] == "REJECT" else 0

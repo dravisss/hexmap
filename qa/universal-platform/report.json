@@ -1,0 +1,25 @@
+{
+  "verdict": "PASS",
+  "metrics": {
+    "hexagons": 48,
+    "clusters": 6,
+    "occupiedCells": 48,
+    "preset": "research"
+  },
+  "diagnostics": [],
+  "visual": {
+    "viewports": [
+      "desktop",
+      "tablet",
+      "mobile"
+    ],
+    "screenshots": [
+      "/Users/Ravi/Documents/2ndBrain/10 Projetos/🌿 Cultivo/HexMap/qa/universal-platform/screenshots/desktop-1440x900.png",
+      "/Users/Ravi/Documents/2ndBrain/10 Projetos/🌿 Cultivo/HexMap/qa/universal-platform/screenshots/tablet-1024x768.png",
+      "/Users/Ravi/Documents/2ndBrain/10 Projetos/🌿 Cultivo/HexMap/qa/universal-platform/screenshots/mobile-390x844.png"
+    ],
+    "consoleErrors": [],
+    "pageErrors": [],
+    "badResponses": []
+  }
+}

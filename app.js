@@ -544,6 +544,7 @@ function clusterGeometry(clusterId) {
 }
 
 function render() {
+  document.documentElement.dataset.hexmapPreset = state.map.styleRules?.preset || 'editorial';
   mapTitle.textContent = state.map.title;
   layoutSelect.value = state.map.layout.type;
   renderControls();
@@ -634,10 +635,10 @@ function geometryFromMembers(members) {
 
 function renderComponentsForCluster(clusterId) {
   const all = membersOf(clusterId);
-  if (state.map.layout.type === 'axes') return all.length >= 2 ? [all] : [];
+  if (state.map.layout.type === 'axes') return all.length ? [all] : [];
   return connectedComponents(all.map((entity) => entity.id))
     .map((ids) => ids.map(entityById).filter(Boolean))
-    .filter((component) => component.length >= 2)
+    .filter((component) => component.length >= 1)
     .sort((a, b) => b.length - a.length);
 }
 
@@ -754,7 +755,7 @@ function renderClusters() {
 
   for (const cluster of state.map.clusters) {
     const members = membersOf(cluster.id);
-    if (members.length < 2) continue;
+    if (members.length < 1) continue;
     const components = renderComponentsForCluster(cluster.id);
     if (!components.length) continue;
     const geometries = components.map((component) => ({ component, geometry: geometryFromMembers(component) }));
@@ -2066,6 +2067,7 @@ function applyTransform() {
   const drawerOpen = state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen;
   const drawerCompensation = drawerOpen && state.drawerMode !== 'focus' ? Math.min(state.drawerMode === 'wide' ? 180 : 120, window.innerWidth * .1) : 0;
   world.style.transform = `translate(${state.tx - drawerCompensation}px, ${state.ty}px) scale(${state.scale})`;
+  document.documentElement.dataset.hexmapLod = state.scale < .48 ? 'overview' : state.scale < .72 ? 'medium' : 'detail';
   zoomPct.textContent = `${Math.round(state.scale * 100)}%`;
 }
 
@@ -2104,7 +2106,7 @@ function fitMap(animate = true) {
     return;
   }
   const bounds = mapBounds();
-  const available = { left: 24, top: 92, right: window.innerWidth - 24, bottom: window.innerHeight - 46 };
+  const available = { left: 24, top: 126, right: window.innerWidth - 24, bottom: window.innerHeight - 46 };
   const width = bounds.maxX - bounds.minX;
   const height = bounds.maxY - bounds.minY;
   state.scale = Math.max(.36, Math.min((available.right - available.left) / width, (available.bottom - available.top) / height, 1.05));
