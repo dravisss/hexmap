@@ -18,7 +18,7 @@ Deliver a complete, evidence-backed HexMap project without a database.
 1. Inspect source material and declare the unit of analysis.
 2. Use `build-hexmap` to create stable semantic units and explicit relations.
 3. Run `hexmap workspace validate PROJECT --json`.
-4. Use `compose-hexmap` with one named preset and deterministic seed.
+4. Use `compose-hexmap` with an explicit grammar (`territories`, `mosaic`, or `axes`), named preset and deterministic seed.
 5. Run `hexmap render`, `hexmap screenshot`, and `hexmap visual-audit`.
 6. Correct every P0/P1; retain P2 only with an explicit known-gap note.
 7. Export a portable workspace bundle and a delivery manifest.
@@ -27,6 +27,7 @@ Deliver a complete, evidence-backed HexMap project without a database.
 
 - valid Markdown workspace;
 - `.hexmap/map.json`;
+- optional `.hexmap/views/*.json` files containing visual state only;
 - standalone HTML preview;
 - desktop, tablet and mobile screenshots;
 - `report.json` and `report.md`;

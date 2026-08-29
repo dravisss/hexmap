@@ -25,13 +25,13 @@ Do not count code-only changes as visual iterations when the task asks for visua
 
 - no duplicate IDs or orphan references;
 - no overlapping axial cells in free layout;
-- connected honeycombs unless fragmentation is intentional;
+- connected territories unless fragmentation is intentional; mosaics may place different semantic groups edge-to-edge;
 - cluster titles readable and collision-free;
 - hexagons visually above cluster fields;
-- auto-routes leave and enter hulls outward;
+- curved routes leave and enter visible hulls outward; edge relations occupy the correct shared border;
 - no route crosses an unrelated hull when an alternative exists;
 - Markdown is sanitized before rendering;
-- exported JSON retains viewport, positions, fields, visuals, annotations, and routing;
+- exported JSON retains views, mode, hull policy, endpoint types, viewport, positions, fields, visuals, annotations, and routing;
 - browser console and page errors are empty;
 - core interactions pass.
 

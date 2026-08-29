@@ -1,6 +1,6 @@
 ---
 name: build-hexmap
-description: Build a valid HexaMap Studio JSON map from notes, reports, analyses, methodologies, datasets, system descriptions, research material, or any other user-provided information. Use when the user asks to turn information into hexagons, clusters, directed relations, tags, custom fields, images, Markdown content, or canvas annotations.
+description: Build a valid HexaMap Studio map or Markdown workspace from source material. Use when information must become canonical hexagons, semantic clusters, cell or cluster relations, fields, paths, annotations, or reusable views before visual composition.
 ---
 
 # Build HexaMap
@@ -14,11 +14,11 @@ Produce a semantically coherent HexaMap JSON file before making layout decisions
 3. Write a short `title`, a concise `summary`, and useful `bodyMarkdown` for each hexagon.
 4. Define custom fields only when they support filtering, styling, axes, or grouping.
 5. Add tags conservatively. Prefer stable analytical terms over decorative labels.
-6. Form initial clusters only when the grouping is supported by the source or clearly stated as an interpretation.
-7. Add directed relations only when direction is meaningful. Use explicit labels such as `constrange`, `depende de`, or `habilita`.
+6. Form initial clusters only when the grouping is supported by the source or clearly stated as an interpretation. Adjacency alone is not evidence of membership.
+7. Add relations between the smallest useful endpoints: hexagon-to-hexagon for local links and paths, cluster-to-cluster for territory-level claims. Use explicit labels such as `constrange`, `depende de`, or `habilita`.
 8. Add canvas annotations for framing questions, hypotheses, cautions, or explanatory text that should not become a hexagon.
 9. Keep all IDs stable, unique, lowercase, and hyphenated.
-10. Validate the result before delivery.
+10. Choose no visual grammar here unless the source already requires territories, mosaic, paths, or axes. Validate before delivery.
 
 ## Required output
 

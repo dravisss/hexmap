@@ -1,6 +1,6 @@
 ---
 name: compose-hexmap
-description: Arrange, style, and route a HexaMap Studio JSON map after its semantic content exists. Use when the user asks to organize hexagons into honeycombs, position or move clusters, choose free-canvas or X/Y axes, establish visual hierarchy, add images, color by fields, place annotations, or improve arrow routing.
+description: Compose an existing HexaMap as territories, mosaic/paths, or semantic axes. Use when arranging cells, choosing hull visibility, building edge paths, routing relations, creating views, or improving hierarchy without changing canonical Markdown.
 ---
 
 # Compose HexaMap
@@ -10,12 +10,13 @@ Turn a valid semantic map into a legible spatial composition.
 ## Workflow
 
 1. Validate the input before changing layout.
-2. Choose one template:
-   - `free` for exploratory grouping and recombination;
+2. Choose one grammar:
+   - `territories` for semantic islands, hulls and higher-level relations;
+   - `mosaic` for continuous tiling, optional hulls and local edge paths;
    - `axes` when X and Y encode explicit variables.
-3. In free layout, keep every initial cluster topologically connected unless separation is deliberate.
-4. Give clusters enough negative space for editorial labels and outward arrows.
-5. Prefer compact honeycombs over long arbitrary chains.
+3. Treat adjacency, cluster membership and hull visibility independently. Never merge categories merely because cells touch in a mosaic.
+4. In territories, give clusters enough negative space for labels and outward arrows. In mosaic, keep cell labels and paths primary.
+5. Prefer compact territories or purposeful paths over accidental chains.
 6. Keep `routing.mode = auto` by default. The renderer evaluates both curve directions, obstacles, labels, crossings, and map interior. Use assisted offsets only for a deliberate override.
 7. Use images selectively and preserve text contrast.
 8. Use field-based coloring only when the field has analytical meaning.
@@ -24,6 +25,6 @@ Turn a valid semantic map into a legible spatial composition.
 
 ## Deterministic helpers
 
-Use `scripts/layout_map.py` to apply free or axes layouts and `scripts/reset_routes.py` to return all relations to automatic routing.
+Use `scripts/layout_map.py` to apply supported layouts and `scripts/reset_routes.py` to return curved relations to automatic routing.
 
 Read `references/layout-grammar.md` and `references/routing-guide.md` before making manual placement decisions.

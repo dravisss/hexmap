@@ -4,12 +4,13 @@ The root object contains:
 
 - `schemaVersion`: currently `1.0.0`.
 - `id`, `title`, `description`.
-- `layout`: `free` or `axes`, including viewport and axis configuration.
+- `layout`: active visual state. `mode` is `territories`, `mosaic`, or `axes`; `showClusterHulls` controls presentation without changing membership.
+- `activeViewId` and `views`: optional visual readings of the same canonical content.
 - `fieldDefinitions`: reusable custom field definitions.
 - `styleRules`: optional field-based color rules.
 - `hexagons`: canonical knowledge units.
 - `clusters`: semantic group metadata.
-- `relations`: directed cluster-to-cluster relations.
+- `relations`: explicit links whose endpoints may be hexagons or clusters.
 - `annotations`: Markdown text placed freely on the canvas.
 
 ## Hexagon
@@ -53,6 +54,7 @@ Visual modes: `text`, `icon`, `cover`, `image`.
 ```
 
 Membership is stored on each hexagon through `clusterId`.
+It is semantic: physical adjacency and hull visibility do not change it.
 
 ## Relation
 
@@ -61,6 +63,9 @@ Membership is stored on each hexagon through `clusterId`.
   "id": "relation-1",
   "source": "work",
   "target": "technology",
+  "sourceType": "cluster",
+  "targetType": "cluster",
+  "style": "curve",
   "label": "é reorganizado por",
   "routing": {
     "mode": "auto",
@@ -70,6 +75,14 @@ Membership is stored on each hexagon through `clusterId`.
 ```
 
 Prefer `routing.mode = auto`. Use `assisted` only for an intentional editorial override.
+For adjacent hexagons, `style: edge` highlights the shared border and can be
+chained into a path without a separate path entity. Omitted endpoint types and
+style retain the legacy cluster-to-cluster `curve` behavior.
+
+## Views
+
+Views store layout and presentation only. They never duplicate `bodyMarkdown`.
+The active view remains materialized in root `layout` for older clients.
 
 ## Annotation
 

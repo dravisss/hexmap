@@ -5,6 +5,8 @@
 - schema validation passes;
 - IDs are unique;
 - relation endpoints exist;
+- endpoint types resolve to the declared hexagon or cluster;
+- edge relations join adjacent hexagons;
 - field keys are unique;
 - all image modes have a source;
 - free-layout cells do not overlap;
@@ -18,6 +20,7 @@
 - labels are editorial and large enough at fit-to-view scale;
 - annotations do not cover clusters by default;
 - axes do not generate giant enclosing hulls;
+- mosaic hull visibility matches the view contract and paths use shared borders;
 - arrows have a coherent direction and clear head.
 
 ## Interaction
@@ -31,6 +34,7 @@
 - custom fields and tags;
 - image modes;
 - free text annotation;
-- free and axes layouts;
+- territories, mosaic/path and axes layouts;
+- switching views without content loss;
 - JSON import/export;
 - undo/redo.
