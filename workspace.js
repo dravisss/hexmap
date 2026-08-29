@@ -3,6 +3,8 @@ import { parseMarkdownDocument, stringifyMarkdownDocument, stringifyYaml } from 
 export const WORKSPACE_VERSION = '1.0.0';
 export const MANIFEST_PATH = '.hexmap/map.json';
 export const PROJECT_PATH = 'hexmap.yaml';
+export const VIEWS_PATH = '.hexmap/views';
+export const DEFAULT_VIEW_ID = 'default';
 const RESERVED = new Set(['id', 'title', 'summary', 'cluster', 'tags', 'visual', 'hexmap']);
 
 /**
@@ -45,13 +47,30 @@ export function slugifyFile(value) {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'nota';
 }
 
+export function stableNoteId(path) {
+  const normalized = validateSourcePath(path).toLocaleLowerCase('en-US');
+  const stem = slugifyFile(normalized.replace(/\.md$/i, ''));
+  return `${stem}-${fingerprintText(normalized).split(':')[1].slice(0, 7)}`;
+}
+
+export function extractWikilinks(markdown = '') {
+  const links = [];
+  const pattern = /!?(?:\[\[)([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g;
+  for (const match of String(markdown).matchAll(pattern)) {
+    if (match[0].startsWith('!')) continue;
+    const target = match[1].trim().replaceAll('\\', '/').replace(/\.md$/i, '');
+    if (target) links.push({ target, label: match[2]?.trim() || '' });
+  }
+  return links;
+}
+
 export function parseNote(text, path = '') {
   if (path) path = validateSourcePath(path);
   const document = parseMarkdownDocument(text);
   const metadata = document.frontmatter;
   const fileName = path.split('/').pop()?.replace(/\.md$/i, '') || 'Nota';
   const heading = document.body.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  const id = String(metadata.id || slugifyFile(path || fileName));
+  const id = String(metadata.id || (path ? stableNoteId(path) : slugifyFile(fileName)));
   const fields = Object.fromEntries(Object.entries(metadata).filter(([key]) => !RESERVED.has(key)));
   return {
     id,
@@ -64,6 +83,9 @@ export function parseNote(text, path = '') {
     bodyMarkdown: document.body.trim(),
     sourcePath: path,
     originalFrontmatter: metadata,
+    hasFrontmatter: document.hasFrontmatter,
+    derivedTitle: String(heading || fileName),
+    wikilinks: extractWikilinks(document.body),
   };
 }
 
@@ -75,6 +97,17 @@ export function serializeNote(entity, originalFrontmatter = {}) {
   if (entity.clusterId) metadata.cluster = entity.clusterId; else delete metadata.cluster;
   if (entity.tags?.length) metadata.tags = entity.tags; else delete metadata.tags;
   if (entity.visual && (entity.visual.mode !== 'text' || entity.visual.image?.src)) metadata.visual = entity.visual; else delete metadata.visual;
+  const body = String(entity.bodyMarkdown || '');
+  const fileName = entity.sourcePath?.split('/').at(-1)?.replace(/\.md$/i, '') || 'Nota';
+  const currentPlainTitle = body.match(/^#\s+(.+)$/m)?.[1]?.trim() || fileName;
+  const canRemainPlainMarkdown = entity.hasFrontmatter === false
+    && entity.title === currentPlainTitle
+    && !entity.summary
+    && !entity.clusterId
+    && !entity.tags?.length
+    && !Object.keys(entity.fields || {}).length
+    && !(entity.visual && (entity.visual.mode !== 'text' || entity.visual.image?.src));
+  if (canRemainPlainMarkdown) return `${body.trimEnd()}\n`;
   return stringifyMarkdownDocument(metadata, entity.bodyMarkdown || '');
 }
 
@@ -82,7 +115,86 @@ function defaultVisual() {
   return { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } };
 }
 
-export function createWorkspaceMap(notes, manifest = {}, project = {}) {
+function resolveWikilinkTarget(notes, source, target) {
+  const normalizedTarget = target.toLocaleLowerCase('en-US').replace(/^\.\//, '');
+  const sourceDirectory = source.sourcePath.includes('/') ? source.sourcePath.slice(0, source.sourcePath.lastIndexOf('/') + 1) : '';
+  const exact = notes.filter((note) => {
+    const path = note.sourcePath.replace(/\.md$/i, '').toLocaleLowerCase('en-US');
+    return path === normalizedTarget || path === `${sourceDirectory}${normalizedTarget}`.toLocaleLowerCase('en-US');
+  });
+  if (exact.length === 1) return { status: 'resolved', note: exact[0] };
+  if (exact.length > 1) return { status: 'ambiguous', candidates: exact };
+  const byFileName = notes.filter((note) => note.sourcePath.replace(/\.md$/i, '').toLocaleLowerCase('en-US').split('/').at(-1) === normalizedTarget);
+  if (byFileName.length === 1) return { status: 'resolved', note: byFileName[0] };
+  if (byFileName.length > 1) return { status: 'ambiguous', candidates: byFileName };
+  return { status: 'missing', candidates: [] };
+}
+
+export function createWikilinkRelations(notes, existingRelations = []) {
+  const keys = new Set(existingRelations.map((relation) => `${relation.source}->${relation.target}`));
+  const relations = [];
+  for (const note of notes) for (const link of note.wikilinks || []) {
+    const resolution = resolveWikilinkTarget(notes, note, link.target);
+    const target = resolution.note;
+    const key = target ? `${note.id}->${target.id}` : '';
+    if (!target || target.id === note.id || keys.has(key)) continue;
+    keys.add(key);
+    relations.push({
+      id: `wikilink-${fingerprintText(key).split(':')[1]}`,
+      source: note.id,
+      target: target.id,
+      sourceType: 'hexagon',
+      targetType: 'hexagon',
+      type: 'wikilink',
+      label: link.label || '',
+      style: 'curve',
+      routing: { mode: 'auto', offset: { along: 0, perpendicular: 0 }, waypoints: [], locked: false },
+      imported: true,
+    });
+  }
+  return relations;
+}
+
+function defaultLayout() {
+  return {
+    type: 'free',
+    viewport: { x: 0, y: 0, zoom: 1 },
+    axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } },
+  };
+}
+
+function normalizeView(id, value = {}) {
+  const fallback = defaultLayout();
+  const candidate = structuredClone(value.layout || {});
+  const layout = {
+    ...fallback,
+    ...candidate,
+    viewport: { ...fallback.viewport, ...(candidate.viewport || {}) },
+    axes: { ...fallback.axes, ...(candidate.axes || {}), frame: { ...fallback.axes.frame, ...(candidate.axes?.frame || {}) } },
+  };
+  const mode = value.mode || layout.mode || (layout.type === 'axes' ? 'axes' : 'territories');
+  const showClusterHulls = value.showClusterHulls ?? layout.showClusterHulls ?? mode === 'territories';
+  layout.mode = mode;
+  layout.showClusterHulls = showClusterHulls;
+  return { id, title: value.title || (id === DEFAULT_VIEW_ID ? 'Mapa principal' : id.replace(/[-_]/g, ' ')), mode, showClusterHulls, layout };
+}
+
+function viewManifestPath(id) {
+  if (id === DEFAULT_VIEW_ID) return MANIFEST_PATH;
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id)) throw new Error(`ID de view inválido: ${id}`);
+  return `${VIEWS_PATH}/${id}.json`;
+}
+
+function workspaceViews(manifest, options = {}) {
+  const supplied = options.viewManifests instanceof Map ? options.viewManifests : new Map();
+  const descriptors = supplied.size
+    ? [...supplied].map(([id, value]) => normalizeView(id, value))
+    : (manifest.views?.length ? manifest.views.map((view) => normalizeView(view.id, view)) : [normalizeView(DEFAULT_VIEW_ID, manifest)]);
+  if (!descriptors.some((view) => view.id === DEFAULT_VIEW_ID)) descriptors.unshift(normalizeView(DEFAULT_VIEW_ID, manifest));
+  return descriptors;
+}
+
+export function createWorkspaceMap(notes, manifest = {}, project = {}, options = {}) {
   const saved = new Map((manifest.hexagons || []).map((item) => [item.id, { ...item, sourcePath: item.sourcePath ? validateSourcePath(item.sourcePath) : undefined }]));
   const clusterIds = [...new Set(notes.map((note) => note.cluster).filter(Boolean))];
   const savedClusters = new Map((manifest.clusters || []).map((cluster) => [cluster.id, cluster]));
@@ -106,21 +218,35 @@ export function createWorkspaceMap(notes, manifest = {}, project = {}) {
     return {
       id: note.id, title: note.title, summary: note.summary, description: note.summary,
       bodyMarkdown: note.bodyMarkdown, tags: note.tags, fields: note.fields,
+      hasFrontmatter: note.hasFrontmatter, derivedTitle: note.derivedTitle,
       visual: { ...defaultVisual(), ...(previous.visual || {}), ...(note.visual || {}) },
       q, r, clusterId: note.cluster || previous.clusterId || null,
       axisPosition: previous.axisPosition || null, sourcePath: note.sourcePath,
     };
   });
+  const entityIds = new Set(hexagons.map((item) => item.id));
+  const validClusterIds = new Set(clusters.map((item) => item.id));
+  const savedRelations = (manifest.relations || []).filter((relation) => {
+    const sourceValid = validClusterIds.has(relation.source) || entityIds.has(relation.source);
+    const targetValid = validClusterIds.has(relation.target) || entityIds.has(relation.target);
+    return sourceValid && targetValid;
+  });
+  const relations = options.importWikilinks ? [...savedRelations, ...createWikilinkRelations(notes, savedRelations)] : savedRelations;
+  const views = workspaceViews(manifest, options);
+  const requestedViewId = options.activeViewId || project.activeView || manifest.activeViewId || DEFAULT_VIEW_ID;
+  const activeView = views.find((view) => view.id === requestedViewId) || views[0];
   return {
     $schema: './schemas/hexmap.schema.json', schemaVersion: manifest.schemaVersion || '1.0.0',
     workspaceVersion: WORKSPACE_VERSION, id: project.id || manifest.id || 'hexmap-workspace',
     title: project.title || manifest.title || 'Projeto HexMap', description: project.description || manifest.description || '',
     createdAt: manifest.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
-    layout: manifest.layout || { type: 'free', viewport: { x: 0, y: 0, zoom: 1 }, axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } } },
+    layout: activeView.layout || manifest.layout || defaultLayout(),
+    activeViewId: activeView.id,
+    views,
     fieldDefinitions: manifest.fieldDefinitions?.length ? manifest.fieldDefinitions : inferFieldDefinitions(notes), styleRules: manifest.styleRules || { colorByField: null, colorMap: {} },
-    hexagons, clusters, relations: (manifest.relations || []).filter((relation) => clusters.some((cluster) => cluster.id === relation.source) && clusters.some((cluster) => cluster.id === relation.target)),
+    hexagons, clusters, relations,
     annotations: manifest.annotations || [], nextEntity: hexagons.length + 1, nextCluster: clusters.length + 1,
-    nextRelation: (manifest.relations || []).length + 1, nextAnnotation: (manifest.annotations || []).length + 1, paletteCursor: clusters.length,
+    nextRelation: relations.length + 1, nextAnnotation: (manifest.annotations || []).length + 1, paletteCursor: clusters.length,
   };
 }
 
@@ -138,16 +264,23 @@ export function inferFieldDefinitions(notes) {
 }
 
 export function createLayoutManifest(map) {
+  const activeViewId = map.activeViewId || DEFAULT_VIEW_ID;
+  const sourceViews = map.views?.length ? [...map.views] : [normalizeView(activeViewId, { layout: map.layout })];
+  if (!sourceViews.some((view) => view.id === activeViewId)) sourceViews.push(normalizeView(activeViewId, { layout: map.layout }));
+  const views = sourceViews.map((view) => {
+    const normalized = normalizeView(view.id, view.id === activeViewId ? { ...view, layout: map.layout } : view);
+    return normalized;
+  });
   return {
     workspaceVersion: WORKSPACE_VERSION, schemaVersion: map.schemaVersion, id: map.id, title: map.title,
     description: map.description || '', createdAt: map.createdAt, updatedAt: new Date().toISOString(),
-    layout: map.layout, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
+    layout: map.layout, activeViewId, views, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
     hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition, visual })),
     clusters: map.clusters, relations: map.relations, annotations: map.annotations,
   };
 }
 
-export function workspaceDiagnostics(notes, manifest = {}) {
+export function workspaceDiagnostics(notes, manifest = {}, options = {}) {
   const issues = [];
   const ids = new Map();
   for (const note of notes) {
@@ -160,6 +293,21 @@ export function workspaceDiagnostics(notes, manifest = {}) {
       try { validateSourcePath(item.sourcePath); } catch (error) { issues.push({ severity: 'error', code: 'unsafe-source-path', message: error.message, paths: [String(item.sourcePath)] }); }
     }
     if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  }
+  if (options.importWikilinks) {
+    for (const note of notes) for (const link of note.wikilinks || []) {
+      const resolution = resolveWikilinkTarget(notes, note, link.target);
+      if (resolution.status === 'missing') issues.push({
+        severity: 'warning', code: 'wikilink-missing',
+        message: `Wikilink sem destino: [[${link.target}]] em ${note.sourcePath}`,
+        paths: [note.sourcePath], target: link.target,
+      });
+      if (resolution.status === 'ambiguous') issues.push({
+        severity: 'warning', code: 'wikilink-ambiguous',
+        message: `Wikilink ambíguo: [[${link.target}]] em ${note.sourcePath}`,
+        paths: [note.sourcePath, ...resolution.candidates.map((candidate) => candidate.sourcePath)], target: link.target,
+      });
+    }
   }
   return issues;
 }
@@ -176,6 +324,19 @@ async function tryReadTextFile(root, path) {
   try { return await readTextFile(root, path); } catch { return null; }
 }
 
+async function collectViewManifests(root, legacyManifest) {
+  const manifests = new Map([[DEFAULT_VIEW_ID, legacyManifest || {}]]);
+  try {
+    let directory = await root.getDirectoryHandle('.hexmap');
+    directory = await directory.getDirectoryHandle('views');
+    for await (const [name, handle] of directory.entries()) {
+      if (handle.kind !== 'file' || !/^[a-z0-9][a-z0-9_-]{0,63}\.json$/i.test(name)) continue;
+      try { manifests.set(name.replace(/\.json$/i, ''), JSON.parse(await (await handle.getFile()).text())); } catch {}
+    }
+  } catch {}
+  return manifests;
+}
+
 async function writeTextFile(root, path, text) {
   const parts = path.split('/').filter(Boolean);
   let directory = root;
@@ -184,6 +345,34 @@ async function writeTextFile(root, path, text) {
   const writable = await handle.createWritable();
   await writable.write(text);
   await writable.close();
+}
+
+async function removeFile(root, path) {
+  const parts = path.split('/').filter(Boolean);
+  let directory = root;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
+  await directory.removeEntry(parts.at(-1));
+}
+
+async function writeTransaction(root, writes) {
+  const snapshots = new Map();
+  for (const { path } of writes) snapshots.set(path, await tryReadTextFile(root, path));
+  const written = [];
+  try {
+    for (const { path, text } of writes) {
+      written.push(path);
+      await writeTextFile(root, path, text);
+    }
+  } catch (error) {
+    for (const path of written.reverse()) {
+      const previous = snapshots.get(path);
+      try {
+        if (previous === null) await removeFile(root, path);
+        else await writeTextFile(root, path, previous);
+      } catch {}
+    }
+    throw error;
+  }
 }
 
 async function collectMarkdown(directory, prefix = '') {
@@ -197,12 +386,15 @@ async function collectMarkdown(directory, prefix = '') {
   return files;
 }
 
-export async function openDirectoryWorkspace(directoryHandle) {
+export async function openDirectoryWorkspace(directoryHandle, options = {}) {
   const rawFiles = await collectMarkdown(directoryHandle);
   let manifest = {};
   try { manifest = JSON.parse(await readTextFile(directoryHandle, MANIFEST_PATH)); } catch {}
   let project = {};
   try { project = parseMarkdownDocument(`---\n${await readTextFile(directoryHandle, PROJECT_PATH)}\n---\n`).frontmatter; } catch {}
+  const viewManifests = await collectViewManifests(directoryHandle, manifest);
+  const activeViewId = options.viewId || project.activeView || manifest.activeViewId || DEFAULT_VIEW_ID;
+  const activeManifest = viewManifests.get(activeViewId) || manifest;
   const notes = rawFiles.map((file) => parseNote(file.text, file.path));
   return {
     name: directoryHandle.name,
@@ -210,14 +402,36 @@ export async function openDirectoryWorkspace(directoryHandle) {
     notes,
     originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])),
     fingerprints: new Map(rawFiles.map((file) => [file.path, fingerprintText(file.text)])),
-    manifest,
+    manifest: activeManifest,
+    viewManifests,
+    activeViewId: viewManifests.has(activeViewId) ? activeViewId : DEFAULT_VIEW_ID,
+    sourceKind: 'directory',
     project,
-    diagnostics: workspaceDiagnostics(notes, manifest),
-    map: createWorkspaceMap(notes, manifest, project),
+    diagnostics: workspaceDiagnostics(notes, activeManifest, options),
+    map: createWorkspaceMap(notes, activeManifest, project, { importWikilinks: options.importWikilinks, viewManifests, activeViewId }),
   };
 }
 
-export async function saveDirectoryWorkspace(workspace, map) {
+export function listWorkspaceViews(workspace) {
+  const manifests = workspace.viewManifests instanceof Map ? workspace.viewManifests : new Map([[DEFAULT_VIEW_ID, workspace.manifest || {}]]);
+  return [...manifests].map(([id, manifest]) => normalizeView(id, manifest));
+}
+
+export async function selectWorkspaceView(workspace, viewId, options = {}) {
+  const manifest = workspace.viewManifests?.get(viewId);
+  if (!manifest) throw new Error(`View inexistente: ${viewId}`);
+  workspace.activeViewId = viewId;
+  workspace.manifest = manifest;
+  workspace.map = createWorkspaceMap(workspace.notes, manifest, workspace.project, {
+    importWikilinks: options.importWikilinks,
+    viewManifests: workspace.viewManifests,
+    activeViewId: viewId,
+  });
+  workspace.diagnostics = workspaceDiagnostics(workspace.notes, manifest, options);
+  return workspace.map;
+}
+
+export async function saveDirectoryWorkspace(workspace, map, options = {}) {
   const nextFingerprints = new Map(workspace.fingerprints || []);
   const pendingNotes = [];
   for (const entity of map.hexagons) {
@@ -230,32 +444,64 @@ export async function saveDirectoryWorkspace(workspace, map) {
     pendingNotes.push({ path, serialized });
     nextFingerprints.set(path, fingerprintText(serialized));
   }
-  for (const { path, serialized } of pendingNotes) await writeTextFile(workspace.directoryHandle, path, serialized);
-  const manifestText = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
-  const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
-  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, manifestText);
-  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, projectText);
+  const activeViewId = options.viewId || map.activeViewId || workspace.activeViewId || DEFAULT_VIEW_ID;
+  const manifest = createLayoutManifest({ ...map, activeViewId });
+  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+  const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH, activeView: activeViewId })}\n`;
+  await writeTransaction(workspace.directoryHandle, [
+    ...pendingNotes.map(({ path, serialized }) => ({ path, text: serialized })),
+    { path: viewManifestPath(activeViewId), text: manifestText },
+    { path: PROJECT_PATH, text: projectText },
+  ]);
+  workspace.viewManifests ||= new Map();
+  workspace.viewManifests.set(activeViewId, manifest);
+  workspace.activeViewId = activeViewId;
+  workspace.manifest = manifest;
   workspace.fingerprints = nextFingerprints;
   return { savedAt: new Date().toISOString(), files: map.hexagons.length + 1 };
 }
 
-export function createPortableBundle(map, originals = new Map()) {
+export function createPortableBundle(map, originals = new Map(), options = {}) {
   const files = Object.fromEntries(map.hexagons.map((entity) => {
     const path = validateSourcePath(entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`);
     return [path, serializeNote(entity, originals.get(entity.id) || {})];
   }));
-  files[MANIFEST_PATH] = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
-  files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
+  const activeViewId = options.activeViewId || map.activeViewId || DEFAULT_VIEW_ID;
+  const activeManifest = createLayoutManifest({ ...map, activeViewId });
+  const suppliedViews = options.viewManifests instanceof Map ? new Map(options.viewManifests) : new Map();
+  if ((map.views?.length || 0) > 1 && !suppliedViews.size) throw new Error('Catálogo de views necessário para exportar um workspace com múltiplas views');
+  for (const view of map.views || []) {
+    if (view.id !== activeViewId && !suppliedViews.has(view.id)) throw new Error(`Manifesto ausente para a view: ${view.id}`);
+  }
+  if (!suppliedViews.has(DEFAULT_VIEW_ID)) {
+    if (activeViewId !== DEFAULT_VIEW_ID) throw new Error('Manifesto da view default necessário para exportação');
+    suppliedViews.set(DEFAULT_VIEW_ID, activeManifest);
+  }
+  suppliedViews.set(activeViewId, activeManifest);
+  const descriptors = [...suppliedViews].map(([id, manifest]) => normalizeView(id, id === activeViewId ? activeManifest : manifest));
+  for (const [id, stored] of suppliedViews) {
+    const manifest = id === activeViewId ? activeManifest : stored;
+    const compiled = { ...manifest, activeViewId: id, views: descriptors };
+    files[viewManifestPath(id)] = `${JSON.stringify(compiled, null, 2)}\n`;
+  }
+  files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH, activeView: activeViewId })}\n`;
   return { format: 'hexmap-workspace', version: WORKSPACE_VERSION, files };
 }
 
 export function openPortableBundle(bundle) {
   if (bundle?.format !== 'hexmap-workspace' || !bundle.files) throw new Error('Bundle de workspace inválido');
   for (const path of Object.keys(bundle.files)) {
-    if (path !== MANIFEST_PATH && path !== PROJECT_PATH) validateSourcePath(path);
+    if (path !== MANIFEST_PATH && path !== PROJECT_PATH && !path.startsWith(`${VIEWS_PATH}/`)) validateSourcePath(path);
+    if (path.startsWith(`${VIEWS_PATH}/`) && !/^\.hexmap\/views\/[a-z0-9][a-z0-9_-]{0,63}\.json$/i.test(path)) throw new Error(`Caminho de view inválido: ${path}`);
     if (typeof bundle.files[path] !== 'string') throw new Error(`Conteúdo inválido no bundle: ${path}`);
   }
   const notes = Object.entries(bundle.files).filter(([path]) => /\.md$/i.test(path)).map(([path, text]) => parseNote(text, path));
-  const manifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
-  return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project: {}, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, {}) };
+  const defaultManifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
+  const project = parseMarkdownDocument(`---\n${bundle.files[PROJECT_PATH] || ''}\n---\n`).frontmatter;
+  const viewManifests = new Map([[DEFAULT_VIEW_ID, defaultManifest]]);
+  for (const [path, text] of Object.entries(bundle.files)) if (path.startsWith(`${VIEWS_PATH}/`)) viewManifests.set(path.split('/').at(-1).replace(/\.json$/i, ''), JSON.parse(text));
+  const requestedViewId = project.activeView || defaultManifest.activeViewId || DEFAULT_VIEW_ID;
+  const activeViewId = viewManifests.has(requestedViewId) ? requestedViewId : DEFAULT_VIEW_ID;
+  const manifest = viewManifests.get(activeViewId);
+  return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, viewManifests, activeViewId, sourceKind: 'bundle', project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project, { viewManifests, activeViewId }) };
 }
