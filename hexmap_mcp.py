@@ -28,7 +28,7 @@ TOOLS = [
     {"name": "audit_project", "description": "Run structural audit and optionally capture visual evidence.", "inputSchema": {"type": "object", "required": ["project"], "properties": {"project": {"type": "string"}, "output": {"type": "string"}, "capture": {"type": "boolean"}}}},
     {"name": "export_project", "description": "Export a portable no-database workspace bundle.", "inputSchema": {"type": "object", "required": ["project", "output"], "properties": {"project": {"type": "string"}, "output": {"type": "string"}}}},
     {"name": "import_project", "description": "Import a portable bundle into a project directory.", "inputSchema": {"type": "object", "required": ["bundle", "project"], "properties": {"bundle": {"type": "string"}, "project": {"type": "string"}, "dryRun": {"type": "boolean"}}}},
-    {"name": "publish_project", "description": "Create read-only standalone HTML/SVG (PNG/PDF when Playwright is installed).", "inputSchema": {"type": "object", "required": ["project", "output"], "properties": {"project": {"type": "string"}, "output": {"type": "string"}, "formats": {"type": "array", "items": {"enum": ["html", "svg", "png", "pdf"]}}, "metadata": {"type": "object"}}}},
+    {"name": "publish_project", "description": "Create read-only standalone HTML/SVG (PNG/PDF when Playwright is installed).", "inputSchema": {"type": "object", "required": ["project", "output"], "properties": {"project": {"type": "string"}, "output": {"type": "string"}, "view": {"type": "string"}, "formats": {"type": "array", "items": {"enum": ["html", "svg", "png", "pdf"]}}, "metadata": {"type": "object"}}}},
 ]
 
 
@@ -65,7 +65,7 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         formats = args.get("formats", ["html", "svg"])
         if not isinstance(formats, list) or not formats or any(str(item).lower().lstrip(".") not in {"html", "svg", "png", "pdf"} for item in formats):
             raise HexMapError("HEXMAP_INPUT_INVALID", "formats must be a non-empty list of html, svg, png or pdf")
-        try: artifacts = publish_project(args["project"], args["output"], formats=[str(item) for item in formats], metadata=args.get("metadata") if isinstance(args.get("metadata"), dict) else None)
+        try: artifacts = publish_project(args["project"], args["output"], formats=[str(item) for item in formats], metadata=args.get("metadata") if isinstance(args.get("metadata"), dict) else None, view_id=str(args["view"]) if args.get("view") else None)
         except ExportError as error: raise HexMapError(error.code, str(error), error.details) from error
         return envelope(name, data={"readOnly": True, "formats": formats}, artifacts=artifacts)
     raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown tool: {name}")

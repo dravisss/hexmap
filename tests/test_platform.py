@@ -7,7 +7,7 @@ from pathlib import Path
 from hexmap_cli import initial_map
 from hexmap_export import ExportError, export_visual, publish_project, render_svg
 from hexmap_mcp import dispatch
-from hexmap_platform import HexMapError, audit_map, export_bundle, import_bundle, init_workspace, load_workspace, render_project, save_workspace, scalable_compose
+from hexmap_platform import HexMapError, audit_map, export_bundle, import_bundle, init_workspace, load_workspace, normalize_relations, render_project, save_workspace, scalable_compose, select_view
 from migrations.registry import migrate_map
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +127,60 @@ class PlatformTests(unittest.TestCase):
         with self.assertRaises(HexMapError) as context:
             save_workspace(Path(tempfile.mkdtemp()), {**initial_map("Future"), "schemaVersion": "9.0.0"})
         self.assertEqual(context.exception.code, "HEXMAP_VERSION_UNSUPPORTED")
+
+    def test_universal_relations_support_hexagons_clusters_and_adjacent_edges(self):
+        data = initial_map("Topology")
+        data["hexagons"] = [
+            {"id": "a", "title": "A", "summary": "", "bodyMarkdown": "", "tags": [], "fields": {}, "visual": {"mode": "text", "image": {}}, "q": 0, "r": 0, "clusterId": "c", "axisPosition": None},
+            {"id": "b", "title": "B", "summary": "", "bodyMarkdown": "", "tags": [], "fields": {}, "visual": {"mode": "text", "image": {}}, "q": 1, "r": 0, "clusterId": None, "axisPosition": None},
+        ]
+        data["clusters"] = [{"id": "c", "title": "C", "description": "", "bodyMarkdown": "", "tags": [], "fields": {}, "color": "#687b9b", "label": {"mode": "auto", "offsetX": 0, "offsetY": 0}}]
+        data["relations"] = [
+            {"id": "path", "source": "a", "target": "b", "style": "edge", "label": "segue", "routing": {"mode": "auto", "offset": {"along": 0, "perpendicular": 0}}},
+            {"id": "mixed", "source": "c", "target": "b", "style": "curve", "label": "inclui", "routing": {"mode": "auto", "offset": {"along": 0, "perpendicular": 0}}},
+        ]
+        normalized = normalize_relations(data)
+        self.assertEqual((normalized[0]["sourceType"], normalized[0]["targetType"]), ("hexagon", "hexagon"))
+        self.assertEqual((normalized[1]["sourceType"], normalized[1]["targetType"]), ("cluster", "hexagon"))
+        data["hexagons"][1]["q"] = 3
+        with self.assertRaises(HexMapError) as context:
+            normalize_relations(data)
+        self.assertEqual(context.exception.code, "HEXMAP_RELATION_NOT_ADJACENT")
+
+    def test_named_views_roundtrip_without_duplicating_markdown(self):
+        data = initial_map("Views")
+        data["views"].append({"id": "mosaic", "title": "Mosaico", "mode": "mosaic", "showClusterHulls": False,
+                              "layout": {**data["layout"], "mode": "mosaic", "showClusterHulls": False}})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "project"
+            save_workspace(root, data)
+            view_files = list((root / ".hexmap/views").glob("*.json"))
+            self.assertEqual(len(view_files), 2)
+            self.assertFalse(any(path.suffix == ".md" for path in (root / ".hexmap/views").iterdir()))
+            loaded, _ = load_workspace(root)
+            self.assertEqual({view["id"] for view in loaded["views"]}, {"main", "mosaic"})
+            selected = select_view(loaded, "mosaic")
+            self.assertEqual(selected["layout"]["mode"], "mosaic")
+            self.assertFalse(selected["layout"]["showClusterHulls"])
+
+    def test_publication_honors_selected_view_and_typed_endpoints(self):
+        data = initial_map("Publish views")
+        data["hexagons"] = [
+            {"id": "a", "title": "A", "summary": "", "bodyMarkdown": "", "tags": [], "fields": {}, "visual": {"mode": "text", "image": {}}, "q": 0, "r": 0, "clusterId": None, "axisPosition": None, "sourcePath": "a.md"},
+            {"id": "b", "title": "B", "summary": "", "bodyMarkdown": "", "tags": [], "fields": {}, "visual": {"mode": "text", "image": {}}, "q": 1, "r": 0, "clusterId": None, "axisPosition": None, "sourcePath": "b.md"},
+        ]
+        data["relations"] = [{"id": "path", "source": "a", "target": "b", "sourceType": "hexagon", "targetType": "hexagon", "style": "edge", "label": "segue", "routing": {"mode": "auto", "offset": {"along": 0, "perpendicular": 0}}}]
+        data["views"].append({"id": "mosaic", "title": "Mosaico", "mode": "mosaic", "showClusterHulls": False,
+                              "layout": {**data["layout"], "mode": "mosaic", "showClusterHulls": False}})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "project"
+            save_workspace(root, data)
+            artifacts = publish_project(root, Path(temp) / "published", formats=("svg",), view_id="mosaic")
+            svg = artifacts[0].read_text(encoding="utf-8")
+            self.assertIn('class="relation edge"', svg)
+            self.assertNotIn('aria-label="Contornos dos clusters"', svg)
+            with self.assertRaises(HexMapError):
+                select_view(load_workspace(root)[0], "missing")
 
 
 if __name__ == "__main__": unittest.main()

@@ -76,6 +76,28 @@ def _coordinates(map_data: dict[str, Any], radius: float = 48.0) -> tuple[dict[s
     return coords, centers
 
 
+def _endpoint_coordinates(relation: dict[str, Any], coords: dict[str, tuple[float, float]], centers: dict[str, tuple[float, float]]) -> tuple[tuple[float, float] | None, tuple[float, float] | None]:
+    catalogs = {"hexagon": coords, "cluster": centers}
+    return (catalogs.get(str(relation.get("sourceType")), {}).get(str(relation.get("source"))),
+            catalogs.get(str(relation.get("targetType")), {}).get(str(relation.get("target"))))
+
+
+def _cluster_hull(points: list[tuple[float, float]], padding: float = 68.0) -> str:
+    if not points:
+        return ""
+    cx = sum(x for x, _ in points) / len(points)
+    cy = sum(y for _, y in points) / len(points)
+    expanded = []
+    for x, y in sorted(points, key=lambda point: math.atan2(point[1] - cy, point[0] - cx)):
+        dx, dy = x - cx, y - cy
+        length = math.hypot(dx, dy) or 1.0
+        expanded.append((x + padding * dx / length, y + padding * dy / length))
+    if len(expanded) == 1:
+        x, y = expanded[0]
+        return f"M {x - padding:.2f},{y:.2f} A {padding:.2f},{padding:.2f} 0 1 0 {x + padding:.2f},{y:.2f} A {padding:.2f},{padding:.2f} 0 1 0 {x - padding:.2f},{y:.2f}"
+    return "M " + " L ".join(f"{x:.2f},{y:.2f}" for x, y in expanded) + " Z"
+
+
 def render_svg(map_data: dict[str, Any], *, metadata: dict[str, Any] | None = None, width: int = 1600, height: int = 1000) -> str:
     """Return deterministic, standalone SVG for a map."""
     if not isinstance(map_data, dict):
@@ -100,12 +122,31 @@ def render_svg(map_data: dict[str, Any], *, metadata: dict[str, Any] | None = No
     out: list[str] = [f'<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hexmap-title hexmap-desc" viewBox="{min_x:.2f} {min_y:.2f} {view_width:.2f} {view_height:.2f}" width="{width}" height="{height}">']
     out.append("<title id=\"hexmap-title\">" + _esc(meta["title"]) + "</title>")
     out.append("<desc id=\"hexmap-desc\">" + _esc(meta["description"] or f'{len(hexagons)} hexágonos') + "</desc>")
-    out.append("<style>svg{background:#f8f5ef;color:#17212b;font-family:Inter,ui-sans-serif,system-ui,sans-serif} .cluster-label{font-size:22px;font-weight:700;letter-spacing:.01em;fill:#263746} .hex{stroke:#fff;stroke-width:3} .hex-label{font-size:13px;font-weight:650;fill:#13212c;text-anchor:middle;dominant-baseline:middle} .relation{stroke:#8798a4;stroke-width:2.5;stroke-dasharray:8 7;fill:none;opacity:.72} .meta{font-size:12px;fill:#5a6872}</style>")
+    out.append("<style>svg{background:#f8f5ef;color:#17212b;font-family:Inter,ui-sans-serif,system-ui,sans-serif} .cluster-hull{stroke-width:2;fill-opacity:.06;stroke-opacity:.55} .cluster-label{font-size:22px;font-weight:700;letter-spacing:.01em;fill:#263746} .hex{stroke:#fff;stroke-width:3} .hex-label{font-size:13px;font-weight:650;fill:#13212c;text-anchor:middle;dominant-baseline:middle} .relation{stroke:#8798a4;stroke-width:2.5;fill:none;opacity:.72}.relation.curve{stroke-dasharray:8 7}.relation.edge{stroke-width:7;stroke-linecap:round;opacity:.9} .meta{font-size:12px;fill:#5a6872}</style>")
+    if map_data.get("layout", {}).get("showClusterHulls", True):
+        out.append('<g aria-label="Contornos dos clusters">')
+        for index, cluster in enumerate(clusters):
+            cluster_id = str(cluster.get("id", f"cluster-{index}"))
+            points = [coords[str(item.get("id"))] for item in hexagons if str(item.get("clusterId")) == cluster_id and str(item.get("id")) in coords]
+            path = _cluster_hull(points)
+            if path:
+                color = str(cluster.get("color") or palette[index % len(palette)])
+                out.append(f'<path class="cluster-hull" d="{path}" fill="{_esc(color)}" stroke="{_esc(color)}"/>')
+        out.append("</g>")
     out.append('<g aria-label="Relações">')
     for relation in map_data.get("relations", []):
-        source, target = centers.get(str(relation.get("source"))), centers.get(str(relation.get("target")))
+        source, target = _endpoint_coordinates(relation, coords, centers)
         if source and target and source != target:
-            out.append(f'<path class="relation" d="M {source[0]:.2f},{source[1]:.2f} L {target[0]:.2f},{target[1]:.2f}" aria-label="{_esc(relation.get("label", "relação"))}"/>')
+            style = str(relation.get("style", "curve"))
+            if style == "curve":
+                mx, my = (source[0] + target[0]) / 2, (source[1] + target[1]) / 2
+                dx, dy = target[0] - source[0], target[1] - source[1]
+                length = math.hypot(dx, dy) or 1.0
+                control = (mx - dy / length * 38, my + dx / length * 38)
+                path = f"M {source[0]:.2f},{source[1]:.2f} Q {control[0]:.2f},{control[1]:.2f} {target[0]:.2f},{target[1]:.2f}"
+            else:
+                path = f"M {source[0]:.2f},{source[1]:.2f} L {target[0]:.2f},{target[1]:.2f}"
+            out.append(f'<path class="relation {style}" d="{path}" aria-label="{_esc(relation.get("label", "relação"))}"/>')
     out.append("</g>")
     out.append('<g aria-label="Clusters">')
     for index, cluster in enumerate(clusters):
@@ -197,14 +238,15 @@ def export_visual(map_data: dict[str, Any], output: Path | str, format: str | No
     return target
 
 
-def publish_project(directory: Path | str, output: Path | str, *, formats: Iterable[str] = ("html",), metadata: dict[str, Any] | None = None) -> list[Path]:
-    from hexmap_platform import load_workspace
+def publish_project(directory: Path | str, output: Path | str, *, formats: Iterable[str] = ("html",), metadata: dict[str, Any] | None = None, view_id: str | None = None) -> list[Path]:
+    from hexmap_platform import load_workspace, select_view
 
     data, context = load_workspace(directory)
     if context.get("diagnostics"):
         # Missing source notes are a publication blocker: publishing a partial
         # map would look successful while silently omitting canonical content.
         raise ExportError("HEXMAP_AUDIT_REJECTED", "Cannot publish workspace with source diagnostics", context["diagnostics"])
+    data = select_view(data, view_id)
     base = Path(output).expanduser().resolve()
     if base.suffix:
         base.parent.mkdir(parents=True, exist_ok=True)
@@ -220,4 +262,3 @@ def publish_project(directory: Path | str, output: Path | str, *, formats: Itera
         target = output_dir / f"{stem}.{kind}"
         artifacts.append(export_visual(data, target, kind, metadata=metadata))
     return artifacts
-

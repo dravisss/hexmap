@@ -29,6 +29,7 @@ MAX_WORKSPACE_BYTES = 50 * 1024 * 1024
 MAX_WORKSPACE_NOTES = 10_000
 MAX_BUNDLE_BYTES = 50 * 1024 * 1024
 MANIFEST_PATH = Path(".hexmap/map.json")
+VIEWS_PATH = Path(".hexmap/views")
 PROJECT_PATH = Path("hexmap.yaml")
 RESERVED = {"id", "title", "summary", "cluster", "tags", "visual", "hexmap"}
 PALETTE = ["#bf7448", "#6f85ac", "#5f9887", "#a18e37", "#8f78a8", "#5f9bad", "#af6678", "#7a8b5f"]
@@ -185,8 +186,151 @@ def parse_note(path: Path, root: Path) -> dict[str, Any]:
     }
 
 
-def default_layout() -> dict[str, Any]:
-    return {"type": "free", "viewport": {"x": 0, "y": 0, "zoom": 1}, "axes": {"xLabel": "Eixo X", "xMin": 0, "xMax": 10, "yLabel": "Eixo Y", "yMin": 0, "yMax": 100, "frame": {"x": 250, "y": 170, "width": 1700, "height": 980}}}
+VIEW_MODES = {"territories", "mosaic", "axes"}
+ENDPOINT_TYPES = {"hexagon", "cluster"}
+RELATION_STYLES = {"curve", "edge"}
+
+
+def default_layout(mode: str = "territories") -> dict[str, Any]:
+    if mode not in VIEW_MODES:
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown view mode: {mode}")
+    return {"type": "axes" if mode == "axes" else "free", "mode": mode,
+            "showClusterHulls": mode == "territories",
+            "viewport": {"x": 0, "y": 0, "zoom": 1},
+            "axes": {"xLabel": "Eixo X", "xMin": 0, "xMax": 10,
+                     "yLabel": "Eixo Y", "yMin": 0, "yMax": 100,
+                     "frame": {"x": 250, "y": 170, "width": 1700, "height": 980}}}
+
+
+def normalize_presentation(map_data: dict[str, Any], *, sync_active: bool = False) -> dict[str, Any]:
+    """Return a copy with the small, backwards-compatible view contract filled.
+
+    ``layout`` remains the materialized active view for old clients.  New
+    clients may persist multiple views without duplicating Markdown content.
+    """
+    result = copy.deepcopy(map_data)
+    layout = result.get("layout")
+    if not isinstance(layout, dict):
+        raise HexMapError("HEXMAP_INPUT_INVALID", "layout must be an object")
+    inferred_mode = "axes" if layout.get("type") == "axes" else "territories"
+    mode = layout.setdefault("mode", inferred_mode)
+    if mode not in VIEW_MODES:
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown view mode: {mode}")
+    layout.setdefault("type", "axes" if mode == "axes" else "free")
+    layout.setdefault("showClusterHulls", mode == "territories")
+    if not isinstance(layout["showClusterHulls"], bool):
+        raise HexMapError("HEXMAP_INPUT_INVALID", "showClusterHulls must be boolean")
+
+    views = result.get("views")
+    if views is None:
+        views = [{"id": "main", "title": "Mapa principal", "mode": mode,
+                  "showClusterHulls": layout["showClusterHulls"],
+                  "layout": copy.deepcopy(layout)}]
+        result["views"] = views
+    if not isinstance(views, list) or not views:
+        raise HexMapError("HEXMAP_INPUT_INVALID", "views must be a non-empty array")
+    seen: set[str] = set()
+    for index, view in enumerate(views, start=1):
+        if not isinstance(view, dict):
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"view {index} must be an object")
+        view_id = str(view.get("id") or "")
+        if not view_id or view_id in seen:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"view {index} has missing or duplicate id")
+        seen.add(view_id)
+        view_mode = view.get("mode", "territories")
+        if view_mode not in VIEW_MODES:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown view mode: {view_mode}")
+        view.setdefault("title", view_id)
+        view.setdefault("showClusterHulls", view_mode == "territories")
+        if not isinstance(view["showClusterHulls"], bool):
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"view {view_id} showClusterHulls must be boolean")
+        view_layout = view.get("layout")
+        if not isinstance(view_layout, dict):
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"view {view_id} layout must be an object")
+        view_layout.setdefault("mode", view_mode)
+        view_layout.setdefault("showClusterHulls", view["showClusterHulls"])
+        view_layout.setdefault("type", "axes" if view_mode == "axes" else "free")
+        view_layout.setdefault("viewport", {"x": 0, "y": 0, "zoom": 1})
+        view_layout.setdefault("axes", copy.deepcopy(default_layout("axes")["axes"]))
+        if view_layout["mode"] != view_mode or view_layout["showClusterHulls"] != view["showClusterHulls"]:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"view {view_id} presentation fields disagree with its layout")
+        expected_type = "axes" if view_mode == "axes" else "free"
+        if view_layout["type"] != expected_type:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"view {view_id} mode {view_mode} requires layout type {expected_type}")
+
+    active_id = str(result.get("activeViewId") or views[0]["id"])
+    if active_id not in seen:
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown active view: {active_id}")
+    result["activeViewId"] = active_id
+    if sync_active:
+        active = next(view for view in views if view["id"] == active_id)
+        active["mode"] = mode
+        active["showClusterHulls"] = layout["showClusterHulls"]
+        active["layout"] = copy.deepcopy(layout)
+    return result
+
+
+def select_view(map_data: dict[str, Any], view_id: str | None = None) -> dict[str, Any]:
+    """Materialize one named view without changing semantic map content."""
+    result = normalize_presentation(map_data)
+    selected_id = view_id or result["activeViewId"]
+    selected = next((view for view in result["views"] if view["id"] == selected_id), None)
+    if selected is None:
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Unknown view: {selected_id}")
+    result["activeViewId"] = selected_id
+    result["layout"] = copy.deepcopy(selected["layout"])
+    result["layout"]["mode"] = selected["mode"]
+    result["layout"]["showClusterHulls"] = selected["showClusterHulls"]
+    return result
+
+
+def _hex_distance(first: dict[str, Any], second: dict[str, Any]) -> int:
+    aq, ar = int(first.get("q", 0)), int(first.get("r", 0))
+    bq, br = int(second.get("q", 0)), int(second.get("r", 0))
+    dq, dr = aq - bq, ar - br
+    return max(abs(dq), abs(dr), abs(dq + dr))
+
+
+def normalize_relations(map_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize endpoints and reject ambiguous or impossible topology."""
+    hexagons = {str(item.get("id")): item for item in map_data.get("hexagons", [])}
+    clusters = {str(item.get("id")): item for item in map_data.get("clusters", [])}
+    collisions = set(hexagons) & set(clusters)
+    if collisions:
+        raise HexMapError("HEXMAP_DUPLICATE_ID", f"IDs must be unique across hexagons and clusters: {', '.join(sorted(collisions))}")
+    catalogs = {"hexagon": hexagons, "cluster": clusters}
+    result: list[dict[str, Any]] = []
+    for index, source_relation in enumerate(map_data.get("relations", []), start=1):
+        if not isinstance(source_relation, dict):
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"Relation {index} must be an object")
+        relation = copy.deepcopy(source_relation)
+        relation_id = str(relation.get("id") or f"relation-{index}")
+        source, target = str(relation.get("source") or ""), str(relation.get("target") or "")
+        for side, endpoint in (("source", source), ("target", target)):
+            declared = relation.get(f"{side}Type")
+            matches = [kind for kind, catalog in catalogs.items() if endpoint in catalog]
+            if declared is None:
+                if len(matches) != 1:
+                    raise HexMapError("HEXMAP_RELATION_ORPHAN", f"Relation {relation_id} has unknown {side}: {endpoint}")
+                declared = matches[0]
+                relation[f"{side}Type"] = declared
+            if declared not in ENDPOINT_TYPES or endpoint not in catalogs.get(str(declared), {}):
+                raise HexMapError("HEXMAP_RELATION_ORPHAN", f"Relation {relation_id} {side} does not match {declared}: {endpoint}")
+        style = relation.setdefault("style", "curve")
+        if style not in RELATION_STYLES:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"Relation {relation_id} has unknown style: {style}")
+        if style == "edge":
+            if relation["sourceType"] != "hexagon" or relation["targetType"] != "hexagon":
+                raise HexMapError("HEXMAP_RELATION_NOT_ADJACENT", f"Edge relation {relation_id} must connect two hexagons")
+            if source == target or _hex_distance(hexagons[source], hexagons[target]) != 1:
+                raise HexMapError("HEXMAP_RELATION_NOT_ADJACENT", f"Edge relation {relation_id} must connect adjacent hexagons")
+        result.append(relation)
+    return result
+
+
+def _view_filename(view_id: str) -> str:
+    digest = hashlib.sha256(view_id.encode("utf-8")).hexdigest()[:8]
+    return f"{slugify(view_id)}-{digest}.json"
 
 
 def default_visual() -> dict[str, Any]:
@@ -221,6 +365,24 @@ def load_workspace(directory: Path | str) -> tuple[dict[str, Any], dict[str, Any
         if not isinstance(manifest, dict): raise HexMapError("HEXMAP_INPUT_INVALID", "Manifest must contain an object")
         if manifest.get("schemaVersion") is not None: assert_supported_version(manifest["schemaVersion"], kind="schema")
         if manifest.get("workspaceVersion") is not None: assert_supported_version(manifest["workspaceVersion"], kind="workspace")
+    persisted_views: dict[str, dict[str, Any]] = {}
+    views_root = root / VIEWS_PATH
+    if views_root.is_dir():
+        for view_path in sorted(views_root.glob("*.json")):
+            try: view = json.loads(view_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc: raise HexMapError("HEXMAP_INPUT_INVALID", f"Invalid view: {view_path.name}: {exc}") from exc
+            if not isinstance(view, dict) or not view.get("id"):
+                raise HexMapError("HEXMAP_INPUT_INVALID", f"View file must contain an object with id: {view_path.name}")
+            view_id = str(view["id"])
+            if view_id in persisted_views:
+                raise HexMapError("HEXMAP_DUPLICATE_ID", f"Duplicate view ID: {view_id}")
+            persisted_views[view_id] = view
+    compiled_views = manifest.get("views") if isinstance(manifest.get("views"), list) else []
+    declared_view_ids = {str(view.get("id")) for view in compiled_views if isinstance(view, dict) and view.get("id")}
+    if declared_view_ids:
+        persisted_views = {key: value for key, value in persisted_views.items() if key in declared_view_ids}
+    merged_views = {str(view.get("id")): copy.deepcopy(view) for view in compiled_views if isinstance(view, dict) and view.get("id")}
+    merged_views.update(persisted_views)
     paths = []
     for path in sorted(root.rglob("*.md")):
         if ".hexmap" in path.parts or ".git" in path.parts: continue
@@ -252,13 +414,20 @@ def load_workspace(directory: Path | str) -> tuple[dict[str, Any], dict[str, Any
         visual = default_visual(); visual.update(previous.get("visual", {})); visual.update(note["visual"] or {})
         hexagons.append({"id": note["id"], "title": note["title"], "summary": note["summary"], "description": note["summary"], "bodyMarkdown": note["bodyMarkdown"], "tags": note["tags"], "fields": note["fields"], "visual": visual, "q": int(q), "r": int(r), "clusterId": note["cluster"] or previous.get("clusterId"), "axisPosition": previous.get("axisPosition"), "sourcePath": note["sourcePath"]})
     now = dt.datetime.now(dt.timezone.utc).isoformat()
-    result = {"$schema": "./schemas/hexmap.schema.json", "schemaVersion": manifest.get("schemaVersion", SCHEMA_VERSION), "workspaceVersion": manifest.get("workspaceVersion", WORKSPACE_VERSION), "id": project.get("id", manifest.get("id", slugify(root.name))), "title": project.get("title", manifest.get("title", root.name)), "description": project.get("description", manifest.get("description", "")), "metadata": copy.deepcopy(project.get("metadata", manifest.get("metadata", {}))) if isinstance(project.get("metadata", manifest.get("metadata", {})), dict) else {}, "createdAt": manifest.get("createdAt", now), "updatedAt": now, "layout": manifest.get("layout", default_layout()), "fieldDefinitions": manifest.get("fieldDefinitions") or infer_fields(notes), "styleRules": manifest.get("styleRules", {"colorByField": None, "colorMap": {}}), "hexagons": hexagons, "clusters": clusters, "relations": [rel for rel in manifest.get("relations", []) if rel.get("source") in cluster_ids and rel.get("target") in cluster_ids], "annotations": manifest.get("annotations", []), "nextEntity": len(hexagons)+1, "nextCluster": len(clusters)+1, "nextRelation": len(manifest.get("relations", []))+1, "nextAnnotation": len(manifest.get("annotations", []))+1, "paletteCursor": len(clusters)}
+    relations = copy.deepcopy(manifest.get("relations", []))
+    result = {"$schema": "./schemas/hexmap.schema.json", "schemaVersion": manifest.get("schemaVersion", SCHEMA_VERSION), "workspaceVersion": manifest.get("workspaceVersion", WORKSPACE_VERSION), "id": project.get("id", manifest.get("id", slugify(root.name))), "title": project.get("title", manifest.get("title", root.name)), "description": project.get("description", manifest.get("description", "")), "metadata": copy.deepcopy(project.get("metadata", manifest.get("metadata", {}))) if isinstance(project.get("metadata", manifest.get("metadata", {})), dict) else {}, "createdAt": manifest.get("createdAt", now), "updatedAt": now, "layout": manifest.get("layout", default_layout()), "activeViewId": manifest.get("activeViewId"), "views": list(merged_views.values()) if merged_views else None, "fieldDefinitions": manifest.get("fieldDefinitions") or infer_fields(notes), "styleRules": manifest.get("styleRules", {"colorByField": None, "colorMap": {}}), "hexagons": hexagons, "clusters": clusters, "relations": relations, "annotations": manifest.get("annotations", []), "nextEntity": len(hexagons)+1, "nextCluster": len(clusters)+1, "nextRelation": len(manifest.get("relations", []))+1, "nextAnnotation": len(manifest.get("annotations", []))+1, "paletteCursor": len(clusters)}
+    if result["activeViewId"] is None: result.pop("activeViewId")
+    if result["views"] is None: result.pop("views")
+    result = normalize_presentation(result)
+    result["relations"] = normalize_relations(result)
     diagnostics = [{"severity": "warning", "code": "HEXMAP_SOURCE_MISSING", "message": f"Source missing for {item.get('id')}"} for item in manifest.get("hexagons", []) if item.get("id") not in {n["id"] for n in notes}]
     return result, {"root": root, "project": project, "manifest": manifest, "notes": notes, "diagnostics": diagnostics}
 
 
 def layout_manifest(map_data: dict[str, Any]) -> dict[str, Any]:
-    return {key: copy.deepcopy(map_data[key]) for key in ("workspaceVersion", "schemaVersion", "id", "title", "description", "metadata", "createdAt", "updatedAt", "layout", "fieldDefinitions", "styleRules", "clusters", "relations", "annotations") if key in map_data} | {"hexagons": [{key: copy.deepcopy(item.get(key)) for key in ("id", "sourcePath", "q", "r", "clusterId", "axisPosition", "visual")} for item in map_data["hexagons"]]}
+    normalized = normalize_presentation(map_data, sync_active=True)
+    normalized["relations"] = normalize_relations(normalized)
+    return {key: copy.deepcopy(normalized[key]) for key in ("workspaceVersion", "schemaVersion", "id", "title", "description", "metadata", "createdAt", "updatedAt", "layout", "activeViewId", "views", "fieldDefinitions", "styleRules", "clusters", "relations", "annotations") if key in normalized} | {"hexagons": [{key: copy.deepcopy(item.get(key)) for key in ("id", "sourcePath", "q", "r", "clusterId", "axisPosition", "visual")} for item in normalized["hexagons"]]}
 
 
 def serialize_note(item: dict[str, Any]) -> str:
@@ -277,11 +446,16 @@ def save_workspace(directory: Path | str, map_data: dict[str, Any], *, dry_run: 
     assert_supported_version(map_data.get("schemaVersion", SCHEMA_VERSION), kind="schema")
     assert_supported_version(map_data.get("workspaceVersion", WORKSPACE_VERSION), kind="workspace")
     if len(map_data.get("hexagons", [])) > MAX_WORKSPACE_NOTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Workspace exceeds note limit")
+    normalized = normalize_presentation(map_data, sync_active=True)
     artifacts = [root / MANIFEST_PATH, root / PROJECT_PATH]
     project = {"version": WORKSPACE_VERSION, "id": map_data["id"], "title": map_data["title"], "description": map_data.get("description", ""), "metadata": copy.deepcopy(map_data.get("metadata", {})), "notes": ["**/*.md"], "manifest": MANIFEST_PATH.as_posix(), "preset": map_data.get("styleRules", {}).get("preset", "editorial")}
     if not dry_run:
-        atomic_json(root / MANIFEST_PATH, layout_manifest(map_data))
+        atomic_json(root / MANIFEST_PATH, layout_manifest(normalized))
         atomic_text(root / PROJECT_PATH, yaml.safe_dump(project, allow_unicode=True, sort_keys=False))
+    for view in normalized["views"]:
+        target = root / VIEWS_PATH / _view_filename(view["id"])
+        artifacts.append(target)
+        if not dry_run: atomic_json(target, view)
     for item in map_data.get("hexagons", []):
         relative = safe_relative_path(item.get("sourcePath") or f"notas/{slugify(item['title'])}.md", field="sourcePath"); item["sourcePath"] = relative.as_posix(); target = safe_target(root, relative, field="sourcePath")
         artifacts.append(target)
@@ -292,7 +466,7 @@ def save_workspace(directory: Path | str, map_data: dict[str, Any], *, dry_run: 
 def init_workspace(directory: Path | str, title: str, *, dry_run: bool = False) -> list[Path]:
     root = Path(directory).resolve()
     if root.exists() and any(root.iterdir()): raise HexMapError("HEXMAP_OPERATION_FAILED", f"Workspace directory is not empty: {root}")
-    map_data = {"$schema": "./schemas/hexmap.schema.json", "schemaVersion": SCHEMA_VERSION, "workspaceVersion": WORKSPACE_VERSION, "id": slugify(title), "title": title, "description": "", "createdAt": dt.datetime.now(dt.timezone.utc).isoformat(), "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(), "layout": default_layout(), "fieldDefinitions": [], "styleRules": {"colorByField": None, "colorMap": {}, "preset": "editorial", "presetConfig": PRESETS["editorial"]}, "hexagons": [], "clusters": [], "relations": [], "annotations": [], "nextEntity": 1, "nextCluster": 1, "nextRelation": 1, "nextAnnotation": 1, "paletteCursor": 0}
+    map_data = normalize_presentation({"$schema": "./schemas/hexmap.schema.json", "schemaVersion": SCHEMA_VERSION, "workspaceVersion": WORKSPACE_VERSION, "id": slugify(title), "title": title, "description": "", "createdAt": dt.datetime.now(dt.timezone.utc).isoformat(), "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(), "layout": default_layout(), "fieldDefinitions": [], "styleRules": {"colorByField": None, "colorMap": {}, "preset": "editorial", "presetConfig": PRESETS["editorial"]}, "hexagons": [], "clusters": [], "relations": [], "annotations": [], "nextEntity": 1, "nextCluster": 1, "nextRelation": 1, "nextAnnotation": 1, "paletteCursor": 0})
     if not dry_run: root.mkdir(parents=True, exist_ok=True)
     return save_workspace(root, map_data, dry_run=dry_run)
 
@@ -384,8 +558,10 @@ def audit_map(map_data: dict[str, Any]) -> dict[str, Any]:
     for cell, values in occupied.items():
         if len(values) > 1: diagnostics.append({"severity": "error", "code": "HEXMAP_LAYOUT_OVERLAP", "message": f"Overlap at {cell}: {', '.join(values)}"})
     cluster_ids = ids.get("clusters", set())
-    for relation in map_data.get("relations", []):
-        if relation.get("source") not in cluster_ids or relation.get("target") not in cluster_ids: diagnostics.append({"severity": "error", "code": "HEXMAP_RELATION_ORPHAN", "message": f"Orphan relation: {relation.get('id')}"})
+    try:
+        normalize_relations(map_data)
+    except HexMapError as error:
+        diagnostics.append({"severity": "error", "code": error.code, "message": str(error)})
     count = len(map_data.get("hexagons", [])); overview_risk = count > 120
     if overview_risk: diagnostics.append({"severity": "warning", "code": "HEXMAP_LOD_RECOMMENDED", "message": f"Large map ({count} cells) requires semantic LOD"})
     return {"verdict": "REJECT" if any(item["severity"] == "error" for item in diagnostics) else "ACCEPT_WITH_GAPS" if diagnostics else "PASS", "metrics": {"hexagons": count, "clusters": len(cluster_ids), "occupiedCells": len(occupied), "preset": map_data.get("styleRules", {}).get("preset")}, "diagnostics": diagnostics}

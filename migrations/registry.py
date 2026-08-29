@@ -55,6 +55,8 @@ def migrate_0_9_0_to_1_0_0(source: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(layout, dict):
         raise MigrationError("legacy layout must be an object")
     layout.setdefault("type", "free")
+    layout.setdefault("mode", "axes" if layout.get("type") == "axes" else "territories")
+    layout.setdefault("showClusterHulls", layout["mode"] == "territories")
     layout.setdefault("viewport", {"x": 0, "y": 0, "zoom": 1})
     layout.setdefault("axes", {"xLabel": "Eixo X", "xMin": 0, "xMax": 10,
                                  "yLabel": "Eixo Y", "yMin": 0, "yMax": 100,
@@ -78,6 +80,21 @@ def migrate_0_9_0_to_1_0_0(source: dict[str, Any]) -> dict[str, Any]:
     for item in result["hexagons"]:
         item.pop("name", None)
         item.pop("description", None)
+    hex_ids = {str(item.get("id")) for item in result["hexagons"]}
+    cluster_ids = {str(item.get("id")) for item in result["clusters"] if isinstance(item, dict)}
+    for index, relation in enumerate(result["relations"], start=1):
+        if not isinstance(relation, dict):
+            raise MigrationError(f"legacy relation {index} must be an object")
+        source, target = str(relation.get("source") or ""), str(relation.get("target") or "")
+        if source not in hex_ids | cluster_ids or target not in hex_ids | cluster_ids:
+            raise MigrationError(f"legacy relation {index} has an unknown endpoint")
+        relation.setdefault("sourceType", "hexagon" if source in hex_ids else "cluster")
+        relation.setdefault("targetType", "hexagon" if target in hex_ids else "cluster")
+        relation.setdefault("style", "curve")
+    result.setdefault("activeViewId", "main")
+    result.setdefault("views", [{"id": "main", "title": "Mapa principal", "mode": layout["mode"],
+                                  "showClusterHulls": layout["showClusterHulls"],
+                                  "layout": copy.deepcopy(layout)}])
     result["schemaVersion"] = CURRENT_SCHEMA_VERSION
     result.setdefault("workspaceVersion", CURRENT_SCHEMA_VERSION)
     result.setdefault("id", "hexmap-migrated")

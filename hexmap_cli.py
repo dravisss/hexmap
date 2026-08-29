@@ -26,7 +26,7 @@ from hexmap_platform import (
     HexMapError, PRESETS, VERSION, SCHEMA_VERSION, WORKSPACE_VERSION, assert_supported_version,
     audit_map as platform_audit, backup_workspace, envelope, export_bundle, import_bundle,
     init_workspace, install_skills, load_workspace, render_project, project_root, save_workspace,
-    scalable_compose, screenshot_project,
+    normalize_presentation, normalize_relations, scalable_compose, screenshot_project,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -60,7 +60,7 @@ def slugify(value: str) -> str:
 
 
 def initial_map(title: str = "Mapa hexagonal") -> dict[str, Any]:
-    return {
+    return normalize_presentation({
         "$schema": "./schemas/hexmap.schema.json",
         "schemaVersion": "1.0.0",
         "id": slugify(title),
@@ -80,7 +80,7 @@ def initial_map(title: str = "Mapa hexagonal") -> dict[str, Any]:
         "hexagons": [], "clusters": [], "relations": [], "annotations": [],
         "nextEntity": 1, "nextCluster": 1, "nextRelation": 1, "nextAnnotation": 1,
         "paletteCursor": 0,
-    }
+    })
 
 
 def normalize_map(raw: dict[str, Any]) -> dict[str, Any]:
@@ -157,6 +157,8 @@ def normalize_map(raw: dict[str, Any]) -> dict[str, Any]:
         note.setdefault("title", "Anotação")
         note.setdefault("bodyMarkdown", "")
         note.setdefault("style", {"variant": "editorial", "fontSize": 17, "align": "left"})
+    data = normalize_presentation(data)
+    data["relations"] = normalize_relations(data)
     return data
 
 
@@ -202,11 +204,13 @@ def structural_audit(data: dict[str, Any]) -> list[dict[str, str]]:
         if visual.get("mode") in {"icon", "cover", "image"} and not visual.get("image", {}).get("src"):
             issues.append({"severity": "warning", "code": "missing-image", "message": f"{item.get('id')} usa modo visual com imagem, mas src está vazio"})
 
+    try:
+        normalize_relations(data)
+    except HexMapError as error:
+        issues.append({"severity": "error", "code": error.code.lower().replace("hexmap_", "").replace("_", "-"), "message": str(error)})
     for relation in relations:
-        if relation.get("source") not in cluster_ids or relation.get("target") not in cluster_ids:
-            issues.append({"severity": "error", "code": "orphan-relation", "message": f"Relação {relation.get('id')} possui endpoint inexistente"})
         if relation.get("source") == relation.get("target"):
-            issues.append({"severity": "warning", "code": "self-relation", "message": f"Relação {relation.get('id')} conecta cluster a si mesmo"})
+            issues.append({"severity": "warning", "code": "self-relation", "message": f"Relação {relation.get('id')} conecta um endpoint a si mesmo"})
 
     positions: dict[tuple[int, int], list[str]] = {}
     if data.get("layout", {}).get("type") == "free":
@@ -438,7 +442,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
     metadata = {key: value for key, value in (("author", args.author), ("license", args.license), ("source", args.source)) if value}
     formats = [item.strip().lower() for item in args.formats.split(",") if item.strip()]
     if not formats: raise HexMapError("HEXMAP_INPUT_INVALID", "At least one export format is required")
-    try: artifacts = publish_project(args.input, args.output, formats=formats, metadata=metadata)
+    try: artifacts = publish_project(args.input, args.output, formats=formats, metadata=metadata, view_id=args.view)
     except ExportError as error: raise HexMapError(error.code, str(error), error.details) from error
     emit(envelope("publish", data={"readOnly": True, "formats": formats}, artifacts=artifacts), args.json); return 0
 
@@ -451,7 +455,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     kind = args.format.strip().lower().lstrip(".")
     try:
         if Path(args.input).expanduser().is_dir():
-            artifacts = publish_project(args.input, args.output, formats=(kind,))
+            artifacts = publish_project(args.input, args.output, formats=(kind,), view_id=args.view)
         else:
             data, _ = map_from_input(args.input)
             artifacts = [export_visual(data, args.output, kind)]
@@ -487,8 +491,8 @@ def parser() -> argparse.ArgumentParser:
     screenshot = sub.add_parser("screenshot"); screenshot.add_argument("input"); screenshot.add_argument("-o", "--output", required=True); screenshot.add_argument("--viewports", default="desktop,tablet,mobile"); screenshot.add_argument("--json", action="store_true"); screenshot.set_defaults(func=cmd_screenshot_project)
     visual = sub.add_parser("visual-audit"); visual.add_argument("input"); visual.add_argument("-o", "--output", required=True); visual.add_argument("--viewports", default="desktop,tablet,mobile"); visual.add_argument("--no-screenshots", action="store_true"); visual.add_argument("--json", action="store_true"); visual.set_defaults(func=cmd_visual_audit)
     migrate = sub.add_parser("migrate"); migrate.add_argument("input"); migrate.add_argument("-o", "--output"); migrate.add_argument("--dry-run", action="store_true"); migrate.add_argument("--no-backup", action="store_true"); migrate.add_argument("--json", action="store_true"); migrate.set_defaults(func=cmd_migrate)
-    publish = sub.add_parser("publish", help="Create a read-only standalone publication"); publish.add_argument("input"); publish.add_argument("-o", "--output", required=True); publish.add_argument("--formats", default="html,svg", help="Comma-separated: html,svg,png,pdf"); publish.add_argument("--author"); publish.add_argument("--license"); publish.add_argument("--source"); publish.add_argument("--json", action="store_true"); publish.set_defaults(func=cmd_publish)
-    export_cmd = sub.add_parser("export", help="Export one read-only visual artifact"); export_cmd.add_argument("input"); export_cmd.add_argument("-o", "--output", required=True); export_cmd.add_argument("--format", choices=["html", "svg", "png", "pdf"], default="svg"); export_cmd.add_argument("--json", action="store_true"); export_cmd.set_defaults(func=cmd_export)
+    publish = sub.add_parser("publish", help="Create a read-only standalone publication"); publish.add_argument("input"); publish.add_argument("-o", "--output", required=True); publish.add_argument("--formats", default="html,svg", help="Comma-separated: html,svg,png,pdf"); publish.add_argument("--view", help="Named view ID to publish"); publish.add_argument("--author"); publish.add_argument("--license"); publish.add_argument("--source"); publish.add_argument("--json", action="store_true"); publish.set_defaults(func=cmd_publish)
+    export_cmd = sub.add_parser("export", help="Export one read-only visual artifact"); export_cmd.add_argument("input"); export_cmd.add_argument("-o", "--output", required=True); export_cmd.add_argument("--format", choices=["html", "svg", "png", "pdf"], default="svg"); export_cmd.add_argument("--view", help="Named view ID when input is a workspace"); export_cmd.add_argument("--json", action="store_true"); export_cmd.set_defaults(func=cmd_export)
     skills = sub.add_parser("skills"); skills_sub = skills.add_subparsers(dest="skills_command", required=True)
     install = skills_sub.add_parser("install"); install.add_argument("--target", required=True); install.add_argument("--force", action="store_true"); install.add_argument("--json", action="store_true"); install.set_defaults(func=cmd_skills_install)
     return p
