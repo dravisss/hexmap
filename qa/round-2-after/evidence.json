@@ -1,0 +1,147 @@
+{
+  "url": "http://127.0.0.1:8123/preview-inline.html",
+  "states": {
+    "desktop_drawer": {
+      "markdown_mode": "Ler",
+      "preview": 1,
+      "textarea": 0
+    },
+    "tablet_drawer": {
+      "markdown_mode": "Ler",
+      "preview": 1,
+      "textarea": 0
+    },
+    "mobile_drawer": {
+      "markdown_mode": "Ler",
+      "preview": 1,
+      "textarea": 0
+    },
+    "cluster_drag": {
+      "routing_before": [
+        {
+          "id": "r1",
+          "score": 0.8625344598397947,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r2",
+          "score": 0.9300827495454911,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r3",
+          "score": 1.3524689641840186,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r4",
+          "score": 0.9278531283719834,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r5",
+          "score": 2.3214737271304955,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r6",
+          "score": 0.6481780136737736,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        }
+      ],
+      "routing_after": [
+        {
+          "id": "r1",
+          "score": 5.389291673968323,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r2",
+          "score": 0.9300827495454911,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r3",
+          "score": 1.3524689641840186,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r4",
+          "score": 0.9278531283719834,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r5",
+          "score": 2.3214737271304955,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        },
+        {
+          "id": "r6",
+          "score": 20.486580286610884,
+          "hardCollisions": 0,
+          "crossings": 0,
+          "offset": {
+            "along": 0,
+            "perpendicular": -0.42
+          }
+        }
+      ]
+    }
+  },
+  "errors": []
+}

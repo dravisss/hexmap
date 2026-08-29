@@ -148,11 +148,11 @@ function mapInteriorPenalty(start, control, end, mapCenter) {
   return Math.max(0, directDistance - controlDistance) * 1.65;
 }
 
-function curveScore({ start, control, end, samples, obstacles, labelRects, existingRoutes, sourceCenter, targetCenter, mapCenter, preference }) {
+function curveScore({ start, control, end, samples, obstacles, labelRects, existingRoutes, sourceCenter, targetCenter, mapCenter, preference, continuityOffset }) {
   let score = 0;
   const directLength = Math.hypot(end.x - start.x, end.y - start.y) || 1;
   score += (approximateLength(samples) - directLength) * 0.16;
-  score += outwardPenalty({ start, control, end, sourceCenter, targetCenter });
+  if (directLength >= 300) score += outwardPenalty({ start, control, end, sourceCenter, targetCenter });
   score += mapInteriorPenalty(start, control, end, mapCenter);
 
   let hardCollisions = 0;
@@ -187,10 +187,15 @@ function curveScore({ start, control, end, samples, obstacles, labelRects, exist
     score += Math.abs(offset.along - (preference.along || 0)) * 145;
     score += Math.abs(offset.perpendicular - (preference.perpendicular || 0)) * 220;
   }
+  if (continuityOffset) {
+    const offset = offsetFromControl(start, end, control);
+    score += Math.abs(offset.along - continuityOffset.along) * 110;
+    score += Math.abs(offset.perpendicular - continuityOffset.perpendicular) * 170;
+  }
   return { score, hardCollisions, crossings };
 }
 
-function candidatesFor(relation) {
+function candidatesFor(relation, previousOffset = null) {
   const routing = relation.routing || {};
   if (routing.mode === 'manual' || routing.mode === 'assisted') {
     const preferred = routing.offset || { along: 0, perpendicular: 0.22 };
@@ -204,13 +209,37 @@ function candidatesFor(relation) {
   }
   const perps = [0.08, -0.08, 0.14, -0.14, 0.21, -0.21, 0.30, -0.30, 0.42, -0.42, 0.56, -0.56, 0.72, -0.72, 0.88, -0.88];
   const alongs = [0, -0.08, 0.08, -0.17, 0.17, -0.30, 0.30];
-  return perps.flatMap((perpendicular) => alongs.map((along) => ({ along, perpendicular })));
+  const candidates = perps.flatMap((perpendicular) => alongs.map((along) => ({ along, perpendicular })));
+  if (previousOffset) {
+    candidates.unshift(
+      previousOffset,
+      { along: previousOffset.along, perpendicular: clamp(previousOffset.perpendicular - .035, -.95, .95) },
+      { along: previousOffset.along, perpendicular: clamp(previousOffset.perpendicular + .035, -.95, .95) },
+    );
+  }
+  return candidates.filter((candidate, index, list) => index === list.findIndex((other) => (
+    Math.abs(other.along - candidate.along) < 1e-6 && Math.abs(other.perpendicular - candidate.perpendicular) < 1e-6
+  )));
 }
 
-export function routeRelation({ relation, start, end, sourceCenter, targetCenter, mapCenter, obstacles = [], labelRects = [], existingRoutes = [] }) {
+function structurallyBetter(candidate, incumbent) {
+  if (!incumbent) return true;
+  if (candidate.hardCollisions !== incumbent.hardCollisions) return candidate.hardCollisions < incumbent.hardCollisions;
+  if (candidate.crossings !== incumbent.crossings) return candidate.crossings < incumbent.crossings;
+  return candidate.score < incumbent.score;
+}
+
+export function routeRelation({ relation, start, end, sourceCenter, targetCenter, mapCenter, obstacles = [], labelRects = [], existingRoutes = [], previousOffset = null, hysteresis = 220 }) {
   const routing = relation.routing || { mode: 'auto' };
-  const candidates = candidatesFor(relation);
+  let candidates = candidatesFor(relation, routing.mode === 'auto' ? previousOffset : null);
+  const directDistance = Math.hypot(end.x - start.x, end.y - start.y);
+  if (routing.mode === 'auto' && directDistance < 300) {
+    const shortCandidates = [-.56, -.42, .42, .56].map((perpendicular) => ({ along: 0, perpendicular }));
+    if (previousOffset && Math.abs(previousOffset.along) <= .08 && Math.abs(previousOffset.perpendicular) <= .56) shortCandidates.unshift(previousOffset);
+    candidates = shortCandidates;
+  }
   let best = null;
+  let previous = null;
   for (const offset of candidates) {
     const control = controlFromOffset(start, end, offset);
     const samples = sampleQuadratic(start, control, end);
@@ -218,10 +247,13 @@ export function routeRelation({ relation, start, end, sourceCenter, targetCenter
       start, control, end, samples, obstacles, labelRects, existingRoutes,
       sourceCenter, targetCenter, mapCenter,
       preference: routing.mode === 'assisted' ? routing.offset : null,
+      continuityOffset: routing.mode === 'auto' ? previousOffset : null,
     });
     const candidate = { ...metrics, control, samples, offset };
-    if (!best || candidate.score < best.score) best = candidate;
+    if (previousOffset && Math.abs(offset.along - previousOffset.along) < 1e-6 && Math.abs(offset.perpendicular - previousOffset.perpendicular) < 1e-6) previous = candidate;
+    if (structurallyBetter(candidate, best)) best = candidate;
   }
+  if (previous && best && previous.hardCollisions === best.hardCollisions && previous.crossings === best.crossings && previous.score <= best.score + hysteresis) best = previous;
   const control = best?.control || controlFromOffset(start, end, { along: 0, perpendicular: 0.2 });
   const samples = best?.samples || sampleQuadratic(start, control, end);
   return {

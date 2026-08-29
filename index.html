@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f4efe5" />
   <meta name="description" content="HexaMap Studio V10 — mapas hexagonais local-first baseados em Markdown, frontmatter YAML e arquivos portáteis." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⬢</text></svg>">
   <title>HexaMap Studio V10</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -57,8 +58,16 @@
         <button id="exportBtn" title="Exportar JSON">⇩</button>
         <button id="resetBtn" title="Restaurar demonstração">↺</button>
         <button id="helpBtn" title="Ajuda">?</button>
+        <button id="moreBtn" title="Mais ações" aria-label="Mais ações" aria-expanded="false">•••</button>
       </div>
     </header>
+
+    <div class="mobile-actions" id="mobileActions" hidden>
+      <button data-action="undoBtn">↶ Desfazer</button><button data-action="redoBtn">↷ Refazer</button>
+      <button data-action="fitBtn">⌗ Ajustar mapa</button><button data-action="importBtn">⇧ Importar JSON</button>
+      <button data-action="exportBtn">⇩ Exportar JSON</button><button data-action="resetBtn">↺ Restaurar demonstração</button>
+      <button data-action="helpBtn">? Ajuda</button>
+    </div>
 
     <div class="tool-hint" id="toolHint">
       Arraste hexágonos para separar, juntar ou recombinar clusters. Arraste o título ou o contorno para mover o cluster inteiro.
@@ -89,13 +98,13 @@
         <button id="closeSearch" aria-label="Fechar busca">×</button>
       </div>
       <input id="mapSearch" type="search" placeholder="Título, conteúdo, tag ou campo…" autocomplete="off" />
-      <div class="search-summary" id="searchSummary">Digite para localizar hexágonos.</div>
-      <div class="search-results" id="searchResults"></div>
+      <div class="search-summary" id="searchSummary" aria-live="polite">Digite para localizar hexágonos.</div>
+      <div class="search-results" id="searchResults" role="listbox"></div>
     </section>
 
-    <aside class="drawer" id="drawer" aria-live="polite">
+    <aside class="drawer" id="drawer" role="dialog" aria-label="Detalhes do mapa" aria-live="polite">
       <div class="drawer-top-actions">
-        <button id="drawerExpand" title="Expandir leitura">⤢</button>
+        <button id="drawerExpand" title="Expandir leitura" aria-label="Expandir leitura" aria-expanded="false">⤢</button>
         <button class="drawer-close" id="drawerClose" aria-label="Fechar">×</button>
       </div>
       <div id="drawerContent"></div>

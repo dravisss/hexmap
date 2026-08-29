@@ -75,7 +75,7 @@ const state = {
   settingsOpen: false,
   drawerTab: 'content',
   drawerMode: 'peek',
-  markdownMode: 'split',
+  markdownMode: 'preview',
   multiSelection: new Set(),
   connectSource: null,
   scale: 1,
@@ -529,14 +529,14 @@ function reconcileClusterMove(clusterId) {
   const touched = clustersTouchedByMembers(memberIds, clusterId);
   let resultId = clusterId;
   let merged = false;
-  if (touched.length) {
+  if (touched.length === 1) {
     resultId = mergeClusters([clusterId, ...touched], null, { createNew: true });
     merged = true;
   }
   splitDisconnectedClusters();
   groupConnectedUngrouped();
   removeEmptyClusters();
-  return { clusterId: resultId, merged };
+  return { clusterId: resultId, merged, ambiguous: touched.length > 1 };
 }
 
 function clusterGeometry(clusterId) {
@@ -733,6 +733,9 @@ function renderClusters() {
       const label = document.createElement('div');
       label.className = `cluster-label editorial axis-key${state.selectedClusterId === cluster.id ? ' selected' : ''}`;
       label.dataset.clusterLabel = cluster.id;
+      label.tabIndex = 0;
+      label.setAttribute('role', 'button');
+      label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`);
       label.style.left = `${rect.minX}px`;
       label.style.top = `${rect.minY}px`;
       label.style.width = `${rect.width}px`;
@@ -744,6 +747,7 @@ function renderClusters() {
       const clusterId = label.dataset.clusterLabel;
       label.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
       label.addEventListener('click', (event) => handleClusterClick(event, clusterId));
+      label.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleClusterClick(event, clusterId); } });
     });
     return;
   }
@@ -786,6 +790,9 @@ function renderClusters() {
     const label = document.createElement('div');
     label.className = `cluster-label editorial${selected ? ' selected' : ''}${connectSource ? ' connect-source' : ''}${dropTarget ? ' drop-target' : ''}`;
     label.dataset.clusterLabel = cluster.id;
+    label.tabIndex = 0;
+    label.setAttribute('role', 'button');
+    label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`);
     label.style.left = `${rect.minX}px`;
     label.style.top = `${rect.minY}px`;
     label.style.width = `${rect.width}px`;
@@ -803,6 +810,7 @@ function renderClusters() {
     const clusterId = label.dataset.clusterLabel;
     label.addEventListener('pointerdown', (event) => handleClusterPointerDown(event, clusterId));
     label.addEventListener('click', (event) => handleClusterClick(event, clusterId));
+    label.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleClusterClick(event, clusterId); } });
   });
 }
 
@@ -854,6 +862,7 @@ function relationLabelPlacement(curve, width, height, obstacles, occupiedRects) 
 }
 
 function renderRelations() {
+  const previousGeometry = new Map(state.relationGeometry);
   state.relationGeometry.clear();
   relationLayer.innerHTML = `
     <defs>
@@ -866,7 +875,7 @@ function renderRelations() {
     </defs>`;
 
   const existingRoutes = [];
-  const labelRects = [...state.labelGeometry.values()];
+  const clusterLabelRects = [...state.labelGeometry.entries()].map(([clusterId, rect]) => ({ ...rect, clusterId }));
   const relationLabelRects = [];
   const mapCenter = mapClusterCenter();
   for (const relation of state.map.relations) {
@@ -877,6 +886,8 @@ function renderRelations() {
     const end = clusterPort(relation.target, sourceGeometry.center);
     if (!start || !end) continue;
     const obstacles = routeObstacles(relation);
+    const labelRects = clusterLabelRects.filter(({ clusterId }) => clusterId !== relation.source && clusterId !== relation.target);
+    const previousOffset = previousGeometry.get(relation.id)?.offset || null;
     const curve = routeRelation({
       relation,
       start,
@@ -887,6 +898,8 @@ function renderRelations() {
       obstacles,
       labelRects: [...labelRects, ...relationLabelRects],
       existingRoutes,
+      previousOffset,
+      hysteresis: state.drag?.type === 'cluster' ? 360 : 220,
     });
     existingRoutes.push(curve.samples);
     const selected = state.selectedRelationId === relation.id;
@@ -898,7 +911,7 @@ function renderRelations() {
     relationLayer.insertAdjacentHTML('beforeend', `
       <g class="relation-group${selected ? ' selected' : ''}" data-relation="${relation.id}">
         <path class="relation-path" d="${curve.d}" marker-end="url(#${selected ? 'arrowStrong' : 'arrow'})"></path>
-        <path class="relation-hit" d="${curve.d}" data-relation-hit="${relation.id}"></path>
+        <path class="relation-hit" d="${curve.d}" data-relation-hit="${relation.id}" tabindex="0" role="button" aria-label="Abrir relação ${escapeAttr(relation.label)}"></path>
         <g class="relation-label" transform="translate(${labelPoint.x} ${labelPoint.y})">
           <rect x="${-labelWidth/2}" y="-12" width="${labelWidth}" height="24" rx="12"></rect>
           <text text-anchor="middle" y="3.5">${escapeHtml(relation.label)}</text>
@@ -908,15 +921,18 @@ function renderRelations() {
   }
 
   relationLayer.querySelectorAll('[data-relation-hit]').forEach((path) => {
-    path.addEventListener('click', (event) => {
+    const openRelation = (event) => {
       event.stopPropagation();
       hideTooltip();
       if (state.tool === 'connect') return;
       clearSelection();
       state.selectedRelationId = path.dataset.relationHit;
       state.drawerTab = 'routing';
+      state.markdownMode = 'preview';
       render();
-    });
+    };
+    path.addEventListener('click', openRelation);
+    path.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRelation(event); } });
   });
   relationLayer.querySelectorAll('[data-relation-handle]').forEach((handle) => {
     handle.addEventListener('pointerdown', (event) => {
@@ -938,6 +954,9 @@ function renderAnnotations() {
     const el = document.createElement('article');
     el.className = `canvas-annotation ${annotation.style?.variant || 'editorial'}${state.selectedAnnotationId === annotation.id ? ' selected' : ''}`;
     el.dataset.annotation = annotation.id;
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', `Abrir anotação ${annotation.title || 'sem título'}`);
     el.style.left = `${annotation.x}px`;
     el.style.top = `${annotation.y}px`;
     el.style.width = `${annotation.width || 320}px`;
@@ -956,8 +975,11 @@ function renderAnnotations() {
       clearSelection();
       state.selectedAnnotationId = id;
       state.drawerTab = 'content';
+      state.drawerMode = 'peek';
+      state.markdownMode = 'preview';
       render();
     });
+    el.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); el.click(); } });
   });
 }
 
@@ -1004,6 +1026,9 @@ function renderNodes() {
     node.type = 'button';
     node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
     node.dataset.entity = entity.id;
+    node.tabIndex = 0;
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', `Abrir hexágono ${entity.title}`);
     node.dataset.cluster = entity.clusterId || '';
     node.style.left = `${position.x}px`;
     node.style.top = `${position.y}px`;
@@ -1028,6 +1053,7 @@ function renderNodes() {
     const entityId = node.dataset.entity;
     node.addEventListener('pointerdown', (event) => handleEntityPointerDown(event, entityId));
     node.addEventListener('click', (event) => handleEntityClick(event, entityId));
+    node.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleEntityClick(event, entityId); } });
     node.addEventListener('mouseenter', (event) => showTooltip(event, entityId));
     node.addEventListener('mousemove', moveTooltip);
     node.addEventListener('mouseleave', hideTooltip);
@@ -1046,7 +1072,7 @@ function renderStats() {
 }
 
 function drawerTabs(items) {
-  return `<div class="drawer-tabs">${items.map(([id, label]) => `<button class="drawer-tab${state.drawerTab === id ? ' active' : ''}" data-drawer-tab="${id}">${label}</button>`).join('')}</div>`;
+  return `<div class="drawer-tabs" role="tablist">${items.map(([id, label]) => `<button role="tab" aria-selected="${state.drawerTab === id}" class="drawer-tab${state.drawerTab === id ? ' active' : ''}" data-drawer-tab="${id}">${label}</button>`).join('')}</div>`;
 }
 
 function bindDrawerTabs() {
@@ -1189,8 +1215,8 @@ function renderEntityDrawer(entity) {
   const tabs = [['content','Conteúdo'],['fields','Campos'],['appearance','Aparência'],['relations','Relações']];
   let panel = '';
   if (state.drawerTab === 'content') {
-    panel = state.drawerMode === 'focus'
-      ? focusReadingHtml(entity, { title: entity.title, summary: entity.summary || entity.description || '', tags: entity.tags || [], fields: entity.fields || {} })
+    panel = state.drawerMode === 'focus' || state.markdownMode === 'preview'
+      ? `${focusReadingHtml(entity, { title: entity.title, summary: entity.summary || entity.description || '', tags: entity.tags || [], fields: entity.fields || {} })}${state.drawerMode === 'focus' ? '' : '<div class="drawer-actions"><button data-start-edit>Editar conteúdo</button></div>'}`
       : `<div class="drawer-section"><label class="field-label" for="entityTitle">Título</label><input class="field-input title-input" id="entityTitle" value="${escapeAttr(entity.title)}"></div>
       <div class="drawer-section"><label class="field-label" for="entitySummary">Resumo</label><textarea class="field-textarea summary" id="entitySummary">${escapeHtml(entity.summary || entity.description || '')}</textarea></div>
       ${markdownEditorHtml(entity, 'entity')}`;
@@ -1218,7 +1244,8 @@ function renderEntityDrawer(entity) {
   drawerContent.innerHTML = `<div class="drawer-kicker">HEXÁGONO${cluster ? ` · ${escapeHtml(cluster.title).toUpperCase()}` : ' · SEM CLUSTER'}</div><h2>${escapeHtml(entity.title)}</h2><p class="drawer-lede">${escapeHtml(entity.summary || entity.description || '')}</p>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') {
-    if (state.drawerMode !== 'focus') {
+    $('[data-start-edit]')?.addEventListener('click', () => { state.markdownMode = 'edit'; renderDrawer(); });
+    if (state.drawerMode !== 'focus' && state.markdownMode !== 'preview') {
       bindTextChange('#entityTitle', entity.title, (value) => { entity.title = value || 'Sem título'; });
       bindTextChange('#entitySummary', entity.summary || '', (value) => { entity.summary = value; entity.description = value; });
       bindMarkdownEditor(entity, 'entity');
@@ -1250,8 +1277,8 @@ function renderClusterDrawer(cluster) {
   const tabs = [['content','Conteúdo'],['fields','Campos'],['appearance','Aparência'],['relations','Relações']];
   let panel = '';
   if (state.drawerTab === 'content') {
-    panel = state.drawerMode === 'focus'
-      ? focusReadingHtml(cluster, { title: cluster.title, summary: cluster.description || '', tags: cluster.tags || [], fields: cluster.fields || {} })
+    panel = state.drawerMode === 'focus' || state.markdownMode === 'preview'
+      ? `${focusReadingHtml(cluster, { title: cluster.title, summary: cluster.description || '', tags: cluster.tags || [], fields: cluster.fields || {} })}${state.drawerMode === 'focus' ? '' : '<div class="drawer-actions"><button data-start-edit>Editar conteúdo</button></div>'}`
       : `<div class="drawer-section"><label class="field-label" for="clusterTitle">Título</label><input class="field-input title-input" id="clusterTitle" value="${escapeAttr(cluster.title)}"></div><div class="drawer-section"><label class="field-label" for="clusterDescription">Resumo</label><textarea class="field-textarea summary" id="clusterDescription">${escapeHtml(cluster.description || '')}</textarea></div>${markdownEditorHtml(cluster, 'cluster')}`;
   } else if (state.drawerTab === 'fields') {
     panel = `<div class="drawer-section"><label class="field-label" for="clusterTags">Tags</label><input class="field-input" id="clusterTags" value="${escapeAttr((cluster.tags || []).join(', '))}"></div><div class="custom-fields">${state.map.fieldDefinitions.map((definition) => fieldInputHtml(definition, cluster.fields?.[definition.key], 'cluster')).join('')}</div>${newFieldForm()}`;
@@ -1263,7 +1290,8 @@ function renderClusterDrawer(cluster) {
   drawerContent.innerHTML = `<div class="drawer-kicker">CLUSTER · ARRASTÁVEL</div><h2>${escapeHtml(cluster.title)}</h2><p class="drawer-lede">${escapeHtml(cluster.description || '')}</p>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') {
-    if (state.drawerMode !== 'focus') {
+    $('[data-start-edit]')?.addEventListener('click', () => { state.markdownMode = 'edit'; renderDrawer(); });
+    if (state.drawerMode !== 'focus' && state.markdownMode !== 'preview') {
       bindTextChange('#clusterTitle', cluster.title, (value) => { cluster.title = value || 'Cluster sem título'; });
       bindTextChange('#clusterDescription', cluster.description || '', (value) => { cluster.description = value; });
       bindMarkdownEditor(cluster, 'cluster');
@@ -1384,6 +1412,8 @@ function renderDrawer() {
   drawer.classList.toggle('wide', state.drawerMode === 'wide');
   drawer.classList.toggle('focus', state.drawerMode === 'focus');
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';
+  $('#drawerExpand').setAttribute('aria-expanded', String(state.drawerMode !== 'peek'));
+  $('#drawerExpand').setAttribute('aria-label', state.drawerMode === 'focus' ? 'Reduzir leitura' : 'Expandir leitura');
   if (!open) return;
   if (state.workspaceOpen) { renderWorkspaceDrawer(); return; }
   if (state.settingsOpen) { renderMapSettings(); return; }
@@ -1428,6 +1458,7 @@ function clearSelection({ keepSettings = false, keepWorkspace = false } = {}) {
   state.multiSelection.clear();
   state.drawerTab = 'content';
   state.drawerMode = 'peek';
+  state.markdownMode = 'preview';
 }
 
 function downloadJson(payload, filename) {
@@ -1481,6 +1512,10 @@ async function chooseWorkspaceFolder(attachCurrent) {
   try {
     const directoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
     const loaded = await openDirectoryWorkspace(directoryHandle);
+    if (attachCurrent && loaded.notes.length > 0) {
+      showToast('Para usar este mapa, escolha uma pasta vazia; para ler esta pasta, use “Abrir pasta”');
+      return;
+    }
     if (attachCurrent && loaded.notes.length === 0) {
       state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], lastSavedMap: '' };
       await saveCurrentWorkspace();
@@ -1589,6 +1624,7 @@ function handleEntityClick(event, entityId) {
   state.settingsOpen = false;
   state.drawerTab = 'content';
   state.drawerMode = 'peek';
+  state.markdownMode = 'preview';
   render();
 }
 
@@ -1809,7 +1845,7 @@ function onPointerUp() {
       const result = reconcileClusterMove(drag.id);
       remember(drag.before);
       if (state.selectedClusterId === drag.id) state.selectedClusterId = result.clusterId;
-      showToast(result.merged ? 'Clusters recombinados' : 'Cluster movido'); render();
+      showToast(result.ambiguous ? 'Cluster movido sem mesclar: encoste em apenas um cluster por vez' : result.merged ? 'Clusters recombinados' : 'Cluster movido'); render();
     }
   }
   state.panning = false;
@@ -1997,7 +2033,7 @@ function changeLayout(type) {
 }
 
 function showTooltip(event, entityId) {
-  if (state.drag || state.selectedEntityId === entityId) return;
+  if (state.drag || state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen) return;
   const entity = entityById(entityId);
   const cluster = entity.clusterId ? clusterById(entity.clusterId) : null;
   tooltip.hidden = false;
@@ -2161,8 +2197,11 @@ window.addEventListener('resize', () => fitMap(false));
 window.addEventListener('keydown', (event) => {
   const meta = event.ctrlKey || event.metaKey;
   if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
+  const active = document.activeElement;
+  const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable;
+  if (editing && event.key !== 'Escape') return;
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
-  if (event.key === 'Escape') { state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; render(); }
+  if (event.key === 'Escape') { state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; $('#mobileActions').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); render(); }
   if (event.key === '0') fitMap(true);
   if (event.key.toLowerCase() === 'v') setTool('move');
   if (event.key.toLowerCase() === 'c') setTool('connect');
@@ -2187,6 +2226,16 @@ $('#exportBtn').addEventListener('click', exportMap);
 $('#importBtn').addEventListener('click', () => importInput.click());
 $('#resetBtn').addEventListener('click', resetMap);
 $('#helpBtn').addEventListener('click', () => { helpPopover.hidden = !helpPopover.hidden; });
+$('#moreBtn').addEventListener('click', () => {
+  const menu = $('#mobileActions');
+  menu.hidden = !menu.hidden;
+  $('#moreBtn').setAttribute('aria-expanded', String(!menu.hidden));
+});
+$('#mobileActions').querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => {
+  $(`#${button.dataset.action}`)?.click();
+  $('#mobileActions').hidden = true;
+  $('#moreBtn').setAttribute('aria-expanded', 'false');
+}));
 $('#closeHelp').addEventListener('click', () => { helpPopover.hidden = true; });
 $('#cancelConnect').addEventListener('click', () => setTool('move'));
 $('#makeClusterBtn').addEventListener('click', formClusterFromSelection);
@@ -2194,7 +2243,8 @@ $('#clearSelectionBtn').addEventListener('click', () => { state.multiSelection.c
 $('#drawerClose').addEventListener('click', () => { clearSelection(); render(); });
 $('#drawerExpand').addEventListener('click', () => {
   hideTooltip();
-  state.drawerMode = state.drawerMode === 'peek' ? 'wide' : state.drawerMode === 'wide' ? 'focus' : 'peek';
+  const readingContent = state.selectedEntityId || state.selectedClusterId || state.selectedAnnotationId;
+  state.drawerMode = readingContent ? (state.drawerMode === 'focus' ? 'peek' : 'focus') : (state.drawerMode === 'peek' ? 'wide' : 'peek');
   renderDrawer(); applyTransform();
 });
 $('#mapSettingsBtn').addEventListener('click', () => { clearSelection(); state.settingsOpen = true; state.drawerTab = 'map'; state.drawerMode = 'wide'; render(); });
