@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f4efe5" />
+  <meta name="description" content="HexaMap Studio V9 — canvas funcional para mapas hexagonais, conhecimento em Markdown, campos customizados, imagens, eixos, relações e automação por skills." />
+  <title>HexaMap Studio V9</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <main class="workspace" id="workspace" aria-label="Canvas de mapa hexagonal">
+      <div class="paper"></div>
+      <div class="world" id="world">
+        <svg class="axis-layer" id="axisLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
+        <svg class="cluster-layer" id="clusterLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
+        <svg class="relation-layer" id="relationLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
+        <div class="cluster-label-layer" id="clusterLabelLayer"></div>
+        <div class="annotation-layer" id="annotationLayer"></div>
+        <div class="node-layer" id="nodeLayer"></div>
+      </div>
+    </main>
+
+    <header class="topbar">
+      <div class="identity">
+        <span class="brand-mark">⬢</span>
+        <div>
+          <span class="eyebrow">HEXAMAP STUDIO · V9</span>
+          <strong id="mapTitle">Sistema organizacional</strong>
+        </div>
+      </div>
+
+      <div class="tool-switch" role="group" aria-label="Ferramentas">
+        <button class="tool active" data-tool="move" title="Mover e reorganizar (V)"><span>↔</span>Mover</button>
+        <button class="tool" data-tool="connect" title="Criar relação entre clusters (C)"><span>↗</span>Conectar</button>
+        <button class="tool" data-tool="add" title="Adicionar hexágono (H)"><span>＋</span>Hexágono</button>
+        <button class="tool" data-tool="text" title="Adicionar texto livre (T)"><span>¶</span>Texto</button>
+      </div>
+
+      <div class="layout-control">
+        <label for="layoutSelect">Layout</label>
+        <select id="layoutSelect">
+          <option value="free">Livre</option>
+          <option value="axes">Eixos X/Y</option>
+        </select>
+        <button id="mapSettingsBtn" title="Campos, estilos e layout">⚙</button>
+      </div>
+
+      <div class="map-actions">
+        <button id="undoBtn" title="Desfazer (Ctrl/Cmd + Z)">↶</button>
+        <button id="redoBtn" title="Refazer (Ctrl/Cmd + Shift + Z)">↷</button>
+        <button id="fitBtn" title="Ajustar mapa (0)">⌗</button>
+        <button id="importBtn" title="Importar JSON">⇧</button>
+        <button id="exportBtn" title="Exportar JSON">⇩</button>
+        <button id="resetBtn" title="Restaurar demonstração">↺</button>
+        <button id="helpBtn" title="Ajuda">?</button>
+      </div>
+    </header>
+
+    <div class="tool-hint" id="toolHint">
+      Arraste hexágonos para separar, juntar ou recombinar clusters. Arraste o título ou o contorno para mover o cluster inteiro.
+    </div>
+
+    <div class="selection-toolbar" id="selectionToolbar" hidden>
+      <strong id="selectionCount">0 selecionados</strong>
+      <button id="makeClusterBtn">Formar cluster</button>
+      <button id="clearSelectionBtn">Limpar</button>
+    </div>
+
+    <div class="statusbar">
+      <span id="zoomPct">100%</span>
+      <span class="separator"></span>
+      <span id="mapStats">—</span>
+      <span class="separator"></span>
+      <span id="saveStatus"><i></i> salvo localmente</span>
+    </div>
+
+    <div class="connect-banner" id="connectBanner" hidden>
+      <span id="connectText">Selecione o cluster de origem</span>
+      <button id="cancelConnect">Cancelar</button>
+    </div>
+
+    <aside class="drawer" id="drawer" aria-live="polite">
+      <div class="drawer-top-actions">
+        <button id="drawerExpand" title="Expandir leitura">⤢</button>
+        <button class="drawer-close" id="drawerClose" aria-label="Fechar">×</button>
+      </div>
+      <div id="drawerContent"></div>
+    </aside>
+
+    <div class="help-popover" id="helpPopover" hidden>
+      <div class="popover-head"><strong>Como usar</strong><button id="closeHelp">×</button></div>
+      <div class="help-grid">
+        <div><kbd>Arrastar hex</kbd><span>move, separa ou junta automaticamente</span></div>
+        <div><kbd>Arrastar cluster</kbd><span>move todo o honeycomb</span></div>
+        <div><kbd>Shift + clique</kbd><span>seleção múltipla</span></div>
+        <div><kbd>Conectar</kbd><span>cria seta entre dois clusters</span></div>
+        <div><kbd>Arrastar handle</kbd><span>ajusta curva manualmente</span></div>
+        <div><kbd>Texto</kbd><span>insere anotação Markdown no canvas</span></div>
+        <div><kbd>Scroll</kbd><span>zoom</span></div>
+        <div><kbd>Ctrl/Cmd + Z</kbd><span>desfazer</span></div>
+      </div>
+    </div>
+
+    <div class="tooltip" id="tooltip" hidden></div>
+    <div class="toast" id="toast" hidden></div>
+    <input type="file" id="importInput" accept="application/json" hidden />
+    <input type="file" id="imageInput" accept="image/*" hidden />
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

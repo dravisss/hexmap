@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Deterministic helpers for HexaMap Studio JSON files.
+
+Commands:
+  init --title TITLE [-o OUTPUT]
+  validate MAP.json
+  normalize MAP.json [-o OUTPUT]
+  audit MAP.json [--json]
+  layout MAP.json --template free|axes [-o OUTPUT] [--x-field KEY --y-field KEY]
+  route MAP.json [-o OUTPUT]
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+SCHEMA_PATH = ROOT / "schemas" / "hexmap.schema.json"
+PALETTE = [
+    "#bf7448", "#6f85ac", "#5f9887", "#a18e37", "#8f78a8", "#5f9bad",
+    "#af6678", "#7a8b5f", "#aa7654", "#5d8d9a", "#8e6b9b", "#9d8150",
+]
+COMPACT = [
+    (0,0),(1,0),(0,1),(-1,1),(-1,0),(0,-1),(1,-1),(2,-1),(2,0),(1,1),(0,2),(-1,2),
+    (-2,2),(-2,1),(-2,0),(-1,-1),(0,-2),(1,-2),(2,-2),
+]
+
+
+def read_json(path: str | Path) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def write_json(data: dict[str, Any], path: str | Path | None) -> None:
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if path:
+        Path(path).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+
+def slugify(value: str) -> str:
+    value = value.lower().strip()
+    value = re.sub(r"[^a-z0-9]+", "-", value).strip("-")
+    return value or "item"
+
+
+def initial_map(title: str = "Mapa hexagonal") -> dict[str, Any]:
+    return {
+        "$schema": "./schemas/hexmap.schema.json",
+        "schemaVersion": "1.0.0",
+        "id": slugify(title),
+        "title": title,
+        "description": "",
+        "layout": {
+            "type": "free",
+            "viewport": {"x": 0, "y": 0, "zoom": 1},
+            "axes": {
+                "xLabel": "Eixo X", "xMin": 0, "xMax": 10,
+                "yLabel": "Eixo Y", "yMin": 0, "yMax": 100,
+                "frame": {"x": 250, "y": 170, "width": 1700, "height": 980},
+            },
+        },
+        "fieldDefinitions": [],
+        "styleRules": {"colorByField": None, "colorMap": {}},
+        "hexagons": [], "clusters": [], "relations": [], "annotations": [],
+        "nextEntity": 1, "nextCluster": 1, "nextRelation": 1, "nextAnnotation": 1,
+        "paletteCursor": 0,
+    }
+
+
+def normalize_map(raw: dict[str, Any]) -> dict[str, Any]:
+    data = copy.deepcopy(raw)
+    if "hexagons" not in data and isinstance(data.get("entities"), list):
+        data["hexagons"] = data.pop("entities")
+    data.setdefault("$schema", "./schemas/hexmap.schema.json")
+    data.setdefault("schemaVersion", "1.0.0")
+    data.setdefault("id", "hexmap-imported")
+    data.setdefault("title", "Mapa hexagonal")
+    data.setdefault("description", "")
+    data.setdefault("layout", {})
+    layout = data["layout"]
+    layout.setdefault("type", "free")
+    layout.setdefault("viewport", {"x": 0, "y": 0, "zoom": 1})
+    layout.setdefault("axes", {
+        "xLabel": "Eixo X", "xMin": 0, "xMax": 10,
+        "yLabel": "Eixo Y", "yMin": 0, "yMax": 100,
+        "frame": {"x": 250, "y": 170, "width": 1700, "height": 980},
+    })
+    data.setdefault("fieldDefinitions", [])
+    data.setdefault("styleRules", {"colorByField": None, "colorMap": {}})
+    data["styleRules"].setdefault("colorByField", None)
+    data["styleRules"].setdefault("colorMap", {})
+    data.setdefault("hexagons", [])
+    data.setdefault("clusters", [])
+    data.setdefault("relations", [])
+    data.setdefault("annotations", [])
+    data.setdefault("nextEntity", 1)
+    data.setdefault("nextCluster", 1)
+    data.setdefault("nextRelation", 1)
+    data.setdefault("nextAnnotation", 1)
+    data.setdefault("paletteCursor", 0)
+
+    for idx, item in enumerate(data["hexagons"], start=1):
+        item.setdefault("id", f"hex-{idx}")
+        item.setdefault("title", "Sem título")
+        item.setdefault("summary", item.get("description", ""))
+        item.setdefault("description", item.get("summary", ""))
+        item.setdefault("bodyMarkdown", item.get("description", ""))
+        item.setdefault("tags", [])
+        item.setdefault("fields", {})
+        item.setdefault("visual", {"mode": "text", "image": {"src": "", "fit": "cover", "position": "50% 50%", "overlay": 0.38}})
+        item["visual"].setdefault("mode", "text")
+        item["visual"].setdefault("image", {"src": "", "fit": "cover", "position": "50% 50%", "overlay": 0.38})
+        item.setdefault("q", 0)
+        item.setdefault("r", 0)
+        item.setdefault("clusterId", None)
+        item.setdefault("axisPosition", None)
+
+    for idx, cluster in enumerate(data["clusters"], start=1):
+        cluster.setdefault("id", f"cluster-{idx}")
+        cluster.setdefault("title", "Cluster sem título")
+        cluster.setdefault("description", "")
+        cluster.setdefault("bodyMarkdown", cluster.get("description", ""))
+        cluster.setdefault("tags", [])
+        cluster.setdefault("fields", {})
+        cluster.setdefault("color", PALETTE[(idx - 1) % len(PALETTE)])
+        cluster.setdefault("label", {"mode": "auto", "offsetX": 0, "offsetY": 0})
+
+    for idx, relation in enumerate(data["relations"], start=1):
+        relation.setdefault("id", f"relation-{idx}")
+        relation.setdefault("label", "relaciona-se")
+        relation.setdefault("routing", {"mode": "auto", "offset": {"along": 0, "perpendicular": 0.2}})
+        relation["routing"].setdefault("mode", "auto")
+        relation["routing"].setdefault("offset", {"along": 0, "perpendicular": 0.2})
+
+    for idx, note in enumerate(data["annotations"], start=1):
+        note.setdefault("id", f"annotation-{idx}")
+        note.setdefault("type", "text")
+        note.setdefault("x", 300)
+        note.setdefault("y", 200)
+        note.setdefault("width", 320)
+        note.setdefault("title", "Anotação")
+        note.setdefault("bodyMarkdown", "")
+        note.setdefault("style", {"variant": "editorial", "fontSize": 17, "align": "left"})
+    return data
+
+
+def schema_errors(data: dict[str, Any]) -> list[str]:
+    try:
+        import jsonschema
+    except ImportError:
+        return ["jsonschema não está instalado; rode apenas o audit estrutural"]
+    schema = read_json(SCHEMA_PATH)
+    validator = jsonschema.Draft202012Validator(schema)
+    errors = []
+    for error in sorted(validator.iter_errors(data), key=lambda e: list(e.path)):
+        path = ".".join(map(str, error.absolute_path)) or "$"
+        errors.append(f"{path}: {error.message}")
+    return errors
+
+
+def structural_audit(data: dict[str, Any]) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    hexagons = data.get("hexagons", [])
+    clusters = data.get("clusters", [])
+    relations = data.get("relations", [])
+    annotations = data.get("annotations", [])
+    field_defs = data.get("fieldDefinitions", [])
+
+    def duplicates(items: list[dict[str, Any]]) -> set[str]:
+        ids = [str(item.get("id", "")) for item in items]
+        return {item for item in ids if ids.count(item) > 1}
+
+    for kind, items in [("hexagon", hexagons), ("cluster", clusters), ("relation", relations), ("annotation", annotations)]:
+        for dup in duplicates(items):
+            issues.append({"severity": "error", "code": "duplicate-id", "message": f"ID duplicado em {kind}: {dup}"})
+
+    cluster_ids = {item.get("id") for item in clusters}
+    hex_ids = {item.get("id") for item in hexagons}
+    for item in hexagons:
+        cluster_id = item.get("clusterId")
+        if cluster_id and cluster_id not in cluster_ids:
+            issues.append({"severity": "error", "code": "orphan-cluster", "message": f"{item.get('id')} referencia cluster inexistente {cluster_id}"})
+        if not str(item.get("title", "")).strip():
+            issues.append({"severity": "warning", "code": "empty-title", "message": f"Hexágono {item.get('id')} sem título"})
+        visual = item.get("visual", {})
+        if visual.get("mode") in {"icon", "cover", "image"} and not visual.get("image", {}).get("src"):
+            issues.append({"severity": "warning", "code": "missing-image", "message": f"{item.get('id')} usa modo visual com imagem, mas src está vazio"})
+
+    for relation in relations:
+        if relation.get("source") not in cluster_ids or relation.get("target") not in cluster_ids:
+            issues.append({"severity": "error", "code": "orphan-relation", "message": f"Relação {relation.get('id')} possui endpoint inexistente"})
+        if relation.get("source") == relation.get("target"):
+            issues.append({"severity": "warning", "code": "self-relation", "message": f"Relação {relation.get('id')} conecta cluster a si mesmo"})
+
+    positions: dict[tuple[int, int], list[str]] = {}
+    if data.get("layout", {}).get("type") == "free":
+        for item in hexagons:
+            key = (int(item.get("q", 0)), int(item.get("r", 0)))
+            positions.setdefault(key, []).append(str(item.get("id")))
+        for key, ids in positions.items():
+            if len(ids) > 1:
+                issues.append({"severity": "error", "code": "overlap", "message": f"Hexágonos sobrepostos em {key}: {', '.join(ids)}"})
+
+    keys = [item.get("key") for item in field_defs]
+    for key in set(keys):
+        if keys.count(key) > 1:
+            issues.append({"severity": "error", "code": "duplicate-field", "message": f"Campo duplicado: {key}"})
+
+    for note in annotations:
+        if not note.get("title") and not note.get("bodyMarkdown"):
+            issues.append({"severity": "warning", "code": "empty-annotation", "message": f"Anotação {note.get('id')} vazia"})
+
+    # Detect clusters that exist in metadata but contain no members.
+    memberships = {cluster_id: 0 for cluster_id in cluster_ids}
+    for item in hexagons:
+        if item.get("clusterId") in memberships:
+            memberships[item["clusterId"]] += 1
+    for cluster_id, count in memberships.items():
+        if count == 0:
+            issues.append({"severity": "warning", "code": "empty-cluster", "message": f"Cluster {cluster_id} sem hexágonos"})
+    return issues
+
+
+def compact_layout(data: dict[str, Any]) -> None:
+    clusters = data.get("clusters", [])
+    hexagons = data.get("hexagons", [])
+    centers = [(-8,-4),(0,-5),(8,-4),(-9,4),(0,5),(9,3),(-4,10),(5,10)]
+    for index, cluster in enumerate(clusters):
+        members = [item for item in hexagons if item.get("clusterId") == cluster.get("id")]
+        center = centers[index] if index < len(centers) else ((index % 4) * 7 - 10, (index // 4) * 7 - 4)
+        for member_index, item in enumerate(members):
+            dq, dr = COMPACT[member_index % len(COMPACT)]
+            item["q"] = center[0] + dq
+            item["r"] = center[1] + dr
+    data["layout"]["type"] = "free"
+
+
+def axes_layout(data: dict[str, Any], x_field: str, y_field: str) -> None:
+    values_x = [float(item.get("fields", {}).get(x_field, 0) or 0) for item in data["hexagons"]]
+    values_y = [float(item.get("fields", {}).get(y_field, 0) or 0) for item in data["hexagons"]]
+    min_x, max_x = min(values_x, default=0), max(values_x, default=1)
+    min_y, max_y = min(values_y, default=0), max(values_y, default=1)
+    if math.isclose(min_x, max_x): max_x = min_x + 1
+    if math.isclose(min_y, max_y): max_y = min_y + 1
+    axes = data["layout"]["axes"]
+    axes.update({"xLabel": x_field, "xMin": min_x, "xMax": max_x, "yLabel": y_field, "yMin": min_y, "yMax": max_y})
+    for item, x, y in zip(data["hexagons"], values_x, values_y):
+        item["axisPosition"] = {"x": (x - min_x) / (max_x - min_x), "y": (y - min_y) / (max_y - min_y)}
+    data["layout"]["type"] = "axes"
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    write_json(initial_map(args.title), args.output)
+    return 0
+
+
+def cmd_route(args: argparse.Namespace) -> int:
+    data = normalize_map(read_json(args.map))
+    for relation in data.get("relations", []):
+        relation["routing"] = {"mode": "auto", "offset": {"along": 0, "perpendicular": 0.2}}
+    write_json(data, args.output)
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    data = normalize_map(read_json(args.map))
+    errors = schema_errors(data)
+    if errors:
+        for item in errors:
+            print(f"ERROR {item}")
+        return 1
+    print("PASS schema")
+    return 0
+
+
+def cmd_normalize(args: argparse.Namespace) -> int:
+    write_json(normalize_map(read_json(args.map)), args.output)
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    data = normalize_map(read_json(args.map))
+    issues = structural_audit(data)
+    payload = {"errors": sum(i["severity"] == "error" for i in issues), "warnings": sum(i["severity"] == "warning" for i in issues), "issues": issues}
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        for issue in issues:
+            print(f"{issue['severity'].upper()} {issue['code']}: {issue['message']}")
+        print(f"SUMMARY {payload['errors']} errors · {payload['warnings']} warnings")
+    return 1 if payload["errors"] else 0
+
+
+def cmd_layout(args: argparse.Namespace) -> int:
+    data = normalize_map(read_json(args.map))
+    if args.template == "free": compact_layout(data)
+    else:
+        if not args.x_field or not args.y_field:
+            raise SystemExit("--x-field e --y-field são obrigatórios para axes")
+        axes_layout(data, args.x_field, args.y_field)
+    write_json(data, args.output)
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="hexmap", description="Ferramentas determinísticas para HexaMap Studio")
+    sub = p.add_subparsers(dest="command", required=True)
+    init = sub.add_parser("init"); init.add_argument("--title", default="Mapa hexagonal"); init.add_argument("-o", "--output"); init.set_defaults(func=cmd_init)
+    validate = sub.add_parser("validate"); validate.add_argument("map"); validate.set_defaults(func=cmd_validate)
+    normalize = sub.add_parser("normalize"); normalize.add_argument("map"); normalize.add_argument("-o", "--output"); normalize.set_defaults(func=cmd_normalize)
+    audit = sub.add_parser("audit"); audit.add_argument("map"); audit.add_argument("--json", action="store_true"); audit.set_defaults(func=cmd_audit)
+    layout = sub.add_parser("layout"); layout.add_argument("map"); layout.add_argument("--template", choices=["free", "axes"], required=True); layout.add_argument("--x-field"); layout.add_argument("--y-field"); layout.add_argument("-o", "--output"); layout.set_defaults(func=cmd_layout)
+    route = sub.add_parser("route"); route.add_argument("map"); route.add_argument("-o", "--output"); route.set_defaults(func=cmd_route)
+    return p
+
+
+def main() -> int:
+    args = parser().parse_args()
+    return int(args.func(args))
+
+if __name__ == "__main__":
+    raise SystemExit(main())

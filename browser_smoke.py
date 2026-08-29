@@ -1,0 +1,259 @@
+from pathlib import Path
+import json
+import subprocess
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parent
+subprocess.run(['python3', str(root / 'build_inline.py')], check=True)
+html = (root / 'preview-inline.html').read_text(encoding='utf-8')
+previews = root / 'previews'
+audit = previews / 'audit'
+previews.mkdir(exist_ok=True)
+audit.mkdir(exist_ok=True)
+
+report = {}
+with sync_playwright() as p:
+    browser = p.chromium.launch(
+        headless=True,
+        executable_path='/usr/bin/chromium',
+        args=['--no-sandbox', '--disable-dev-shm-usage'],
+    )
+    page = browser.new_page(viewport={'width': 1536, 'height': 1008}, accept_downloads=True)
+    page.set_default_timeout(10000)
+    errors = []
+    page.on('console', lambda msg: errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    page.on('pageerror', lambda exc: errors.append(f'pageerror:{exc}'))
+    page.set_content(html, wait_until='load')
+    page.wait_for_timeout(850)
+
+    def reset():
+        page.locator('#resetBtn').evaluate('e => e.click()')
+        page.wait_for_timeout(420)
+
+    def close_drawer():
+        if 'open' in (page.locator('#drawer').get_attribute('class') or ''):
+            page.locator('#drawerClose').evaluate('e => e.click()')
+            page.wait_for_timeout(220)
+
+    print('STAGE initial', flush=True)
+    report['version'] = page.evaluate('HexMapStudio.version')
+    report['initial_nodes'] = page.locator('.hex-node').count()
+    report['initial_clusters'] = page.locator('.cluster-contour').count()
+    report['initial_relations'] = page.locator('.relation-path').count()
+    report['initial_annotations'] = page.locator('.canvas-annotation').count()
+    routing_report = page.evaluate('HexMapStudio.routingReport()')
+    report['auto_route_hard_collisions'] = sum(item['hardCollisions'] for item in routing_report)
+    report['auto_route_crossings'] = sum(item['crossings'] for item in routing_report)
+    page.screenshot(path=str(previews / 'default.png'))
+
+    print('STAGE markdown', flush=True)
+    # Tooltip and deep Markdown drawer.
+    autonomy = page.locator('[data-entity="autonomy"]')
+    autonomy.hover(); page.wait_for_timeout(120)
+    report['tooltip_visible'] = page.locator('#tooltip').is_visible()
+    autonomy.click(); page.wait_for_timeout(220)
+    report['entity_drawer'] = 'open' in (page.locator('#drawer').get_attribute('class') or '')
+    source = page.locator('#entityMarkdown')
+    source.fill('## Autonomia local\n\nTexto **Markdown** colado durante o teste.\n\n- decisão\n- responsabilidade')
+    source.dispatch_event('change')
+    page.wait_for_timeout(150)
+    report['markdown_preview'] = 'Autonomia local' in page.locator('.markdown-preview').inner_text()
+    page.locator('#drawerExpand').click(); page.locator('#drawerExpand').click(); page.wait_for_timeout(260)
+    report['focus_reading'] = 'focus' in (page.locator('#drawer').get_attribute('class') or '')
+    page.screenshot(path=str(previews / 'reading-focus.png'))
+    close_drawer()
+
+    print('STAGE fields', flush=True)
+    # Custom field, tags, and style-by-field.
+    page.evaluate('HexMapStudio.selectHexagon("autonomy")')
+    page.locator('[data-drawer-tab="fields"]').click()
+    page.locator('#entityTags').fill('trabalho, poder, decisão')
+    page.locator('#entityTags').dispatch_event('change')
+    page.locator('#newFieldLabel').fill('Prioridade')
+    page.locator('#newFieldType').select_option('select')
+    page.locator('#newFieldOptions').fill('baixa, média, alta')
+    page.locator('#createFieldDefinition').click(); page.wait_for_timeout(180)
+    page.locator('[data-custom-field="prioridade"]').select_option('alta')
+    page.locator('[data-custom-field="prioridade"]').dispatch_event('change')
+    report['custom_field_created'] = page.evaluate('HexMapStudio.getMap().fieldDefinitions.some(f => f.key === "prioridade")')
+    report['custom_field_value'] = page.evaluate('HexMapStudio.getMap().hexagons.find(h => h.id === "autonomy").fields.prioridade')
+    report['tags_updated'] = page.evaluate('HexMapStudio.getMap().hexagons.find(h => h.id === "autonomy").tags.includes("decisão")')
+    close_drawer()
+
+    page.locator('#mapSettingsBtn').click(); page.locator('[data-drawer-tab="style"]').click()
+    page.locator('#colorByField').select_option('status'); page.wait_for_timeout(220)
+    report['field_color_rule'] = page.evaluate('HexMapStudio.getMap().styleRules.colorByField')
+    report['style_color_inputs'] = page.locator('[data-style-color]').count()
+    if report['style_color_inputs']:
+        color_input = page.locator('[data-style-color]').first
+        color_input.evaluate("e => { e.value = '#d54f4f'; e.dispatchEvent(new Event('change',{bubbles:true})); }")
+    page.screenshot(path=str(previews / 'fields-and-style.png'))
+    close_drawer()
+
+    print('STAGE image', flush=True)
+    # Optional image/icon upload.
+    page.evaluate('HexMapStudio.selectHexagon("roles")')
+    page.locator('[data-drawer-tab="appearance"]').click()
+    page.locator('#visualMode').select_option('icon')
+    page.locator('#uploadImage').click()
+    page.locator('#imageInput').set_input_files(str(root / 'assets' / 'icons' / 'autonomy.svg'))
+    page.wait_for_timeout(300)
+    report['image_uploaded'] = page.evaluate('HexMapStudio.getMap().hexagons.find(h => h.id === "roles").visual.image.src.startsWith("data:image")')
+    report['image_mode'] = page.evaluate('HexMapStudio.getMap().hexagons.find(h => h.id === "roles").visual.mode')
+    close_drawer()
+    page.evaluate('document.querySelector("#toast").hidden = true')
+
+    print('STAGE routing', flush=True)
+    # Automatic relation routing and manual override.
+    page.locator('[data-relation-hit="r1"]').evaluate("e => e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))")
+    page.wait_for_timeout(220)
+    report['relation_drawer'] = page.locator('#routingBend').count() == 1
+    report['routing_handle'] = page.locator('[data-relation-handle="r1"]').count() == 1
+    path_before = page.locator('[data-relation="r1"] .relation-path').get_attribute('d')
+    page.locator('#flipRouting').click(); page.wait_for_timeout(200)
+    path_after = page.locator('[data-relation="r1"] .relation-path').get_attribute('d')
+    report['manual_curve_flip'] = path_before != path_after
+    report['routing_mode_after_flip'] = page.evaluate('HexMapStudio.getMap().relations.find(r => r.id === "r1").routing.mode')
+    page.screenshot(path=str(previews / 'relation-routing.png'))
+    page.locator('#resetRouting').click(); page.wait_for_timeout(160)
+    report['routing_reset_auto'] = page.evaluate('HexMapStudio.getMap().relations.find(r => r.id === "r1").routing.mode')
+    close_drawer()
+
+    print('STAGE cluster drag', flush=True)
+    # Move whole cluster.
+    reset()
+    before_positions = page.evaluate('HexMapStudio.getMap().hexagons.filter(h => h.clusterId === "res").map(h => [h.id,h.q,h.r])')
+    label = page.locator('[data-cluster-label="res"]')
+    box = label.bounding_box()
+    page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    page.mouse.down(); page.mouse.move(box['x'] + box['width'] / 2 + 72, box['y'] + box['height'] / 2 - 24, steps=8); page.mouse.up()
+    page.wait_for_timeout(360)
+    after_positions = page.evaluate('HexMapStudio.getMap().hexagons.filter(h => h.clusterId === "res").map(h => [h.id,h.q,h.r])')
+    report['cluster_drag_changed'] = before_positions != after_positions
+    report['cluster_drag_member_count'] = len(after_positions)
+
+    print('STAGE annotation', flush=True)
+    # Add free Markdown text on canvas.
+    page.locator('[data-tool="text"]').click()
+    blank = page.evaluate("""() => {
+      const blocked = (el) => el && (el.closest('.topbar,.statusbar,.drawer,.hex-node,.cluster-label,.cluster-hit,.relation-hit,.canvas-annotation') || !el.closest('#workspace'));
+      for (let y = 880; y >= 180; y -= 55) {
+        for (let x = 1180; x >= 240; x -= 65) {
+          const el = document.elementFromPoint(x, y);
+          if (!blocked(el)) return {x, y};
+        }
+      }
+      return {x: 760, y: 880};
+    }""")
+    page.mouse.click(blank['x'], blank['y']); page.wait_for_timeout(260)
+    report['annotation_created'] = page.locator('.canvas-annotation').count() == 1
+    page.locator('#annotationTitle').fill('Hipótese de trabalho'); page.locator('#annotationTitle').dispatch_event('change')
+    page.locator('#annotationMarkdown').fill('## Hipótese\n\nA coordenação depende de **feedback** e capacidade local.')
+    page.locator('#annotationMarkdown').dispatch_event('change')
+    page.wait_for_timeout(160)
+    page.screenshot(path=str(previews / 'canvas-text.png'))
+    close_drawer()
+    reset()
+
+    print('STAGE axes', flush=True)
+    # Axes template and semantic positions.
+    page.locator('#layoutSelect').select_option('axes'); page.wait_for_timeout(480)
+    report['axes_layout'] = page.locator('#layoutSelect').input_value()
+    report['axis_main'] = page.locator('.axis-main').count()
+    report['axes_cluster_keys'] = page.locator('.axis-key').count()
+    report['axes_hulls_hidden'] = page.locator('.cluster-contour').count()
+    close_drawer()
+    page.evaluate('document.querySelector("#toast").hidden = true')
+    page.screenshot(path=str(previews / 'axes.png'))
+
+    print('STAGE connect', flush=True)
+    # Switch back and create a relation using the simple tool.
+    page.locator('#layoutSelect').select_option('free'); page.wait_for_timeout(420)
+    close_drawer()
+    page.locator('[data-tool="connect"]').evaluate('e => e.click()')
+    page.locator('[data-cluster-label="work"]').evaluate('e => e.click()')
+    page.locator('[data-cluster-label="tech"]').evaluate('e => e.click()')
+    page.wait_for_timeout(240)
+    report['new_relation_count'] = page.locator('.relation-path').count()
+    close_drawer()
+
+    print('STAGE group', flush=True)
+    # Group by a field through settings; reset afterwards.
+    page.locator('#mapSettingsBtn').evaluate('e => e.click()'); page.wait_for_timeout(120)
+    page.locator('[data-drawer-tab="style"]').evaluate('e => e.click()'); page.wait_for_timeout(120)
+    page.locator('#groupByField').select_option('status')
+    page.locator('#applyGroupByField').evaluate('e => e.click()'); page.wait_for_timeout(380)
+    report['clusters_grouped_by_field'] = page.locator('.cluster-label').count()
+    reset()
+
+    print('STAGE export', flush=True)
+    # Export the exact model, including positions and layout.
+    with page.expect_download() as download_info:
+        page.locator('#exportBtn').click()
+    download = download_info.value
+    exported = json.loads(Path(download.path()).read_text(encoding='utf-8'))
+    report['export_schema_version'] = exported.get('schemaVersion')
+    report['export_has_positions'] = all('q' in item and 'r' in item for item in exported['hexagons'])
+    report['export_has_routing'] = all('routing' in item for item in exported['relations'])
+    report['export_has_fields'] = 'fieldDefinitions' in exported and 'styleRules' in exported
+    report['export_has_visuals'] = all('visual' in item for item in exported['hexagons'])
+    report['export_has_viewport'] = 'viewport' in exported['layout']
+
+    # Re-import a complete exported JSON through the actual file input.
+    import_fixture = previews / 'import-smoke.json'
+    imported_payload = json.loads(json.dumps(exported))
+    imported_payload['title'] = 'Mapa reimportado'
+    import_fixture.write_text(json.dumps(imported_payload, ensure_ascii=False), encoding='utf-8')
+    page.locator('#importInput').set_input_files(str(import_fixture))
+    page.wait_for_timeout(420)
+    report['import_roundtrip'] = page.evaluate('HexMapStudio.getMap().title') == 'Mapa reimportado'
+    import_fixture.unlink(missing_ok=True)
+
+    # localStorage is exercised by the application when served from a normal origin;
+    # navigation to local origins is blocked in this execution environment.
+
+    report['errors'] = errors
+    browser.close()
+
+(previews / 'browser-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+print(json.dumps(report, ensure_ascii=False, indent=2))
+
+assert report['version'] == '9.0.0'
+assert report['initial_nodes'] == 48
+assert report['initial_clusters'] == 6
+assert report['initial_relations'] == 6
+assert report['initial_annotations'] == 0
+assert report['auto_route_hard_collisions'] == 0
+assert report['tooltip_visible'] is True
+assert report['entity_drawer'] is True
+assert report['markdown_preview'] is True
+assert report['focus_reading'] is True
+assert report['custom_field_created'] is True
+assert report['custom_field_value'] == 'alta'
+assert report['tags_updated'] is True
+assert report['field_color_rule'] == 'status'
+assert report['style_color_inputs'] >= 1
+assert report['image_uploaded'] is True
+assert report['image_mode'] == 'icon'
+assert report['relation_drawer'] is True
+assert report['routing_handle'] is True
+assert report['manual_curve_flip'] is True
+assert report['routing_mode_after_flip'] == 'assisted'
+assert report['routing_reset_auto'] == 'auto'
+assert report['cluster_drag_changed'] is True
+assert report['cluster_drag_member_count'] == 7
+assert report['annotation_created'] is True
+assert report['axes_layout'] == 'axes'
+assert report['axis_main'] == 1
+assert report['axes_cluster_keys'] == 6
+assert report['axes_hulls_hidden'] == 0
+assert report['new_relation_count'] == 7
+assert report['clusters_grouped_by_field'] >= 2
+assert report['export_schema_version'] == '1.0.0'
+assert report['export_has_positions'] is True
+assert report['export_has_routing'] is True
+assert report['export_has_fields'] is True
+assert report['export_has_visuals'] is True
+assert report['export_has_viewport'] is True
+assert report['import_roundtrip'] is True
+assert report['errors'] == []
