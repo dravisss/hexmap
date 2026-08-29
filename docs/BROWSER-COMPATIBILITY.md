@@ -13,6 +13,13 @@ Browsers sem ES modules ou SVG moderno não são suportados. A experiência de
 pasta local depende da permissão e disponibilidade de File System Access API;
 exportar/importar um `hexmap-workspace` continua sendo o caminho portátil.
 
-A validação funcional cobre 390×844, 1024×768 e 1440×900. Teclado, touch,
-zoom do browser a 200%, leitor de tela completo, milhares de células e PDF não
-fazem parte da garantia de 10.1.0 e devem ser tratados como gates adicionais.
+A validação automatizada em Chromium cobre 320×720, 375×812, 768×1024 e
+1440×900, menu responsivo, ajuda por teclado, foco, drawer inerte quando
+fechado e apresentação somente leitura. O viewport de 320 px cobre um estresse
+de layout maior que 1440 px a 200%, embora não substitua uma auditoria manual do
+controle de zoom de cada navegador.
+
+Firefox e Safari fazem parte da matriz suportada por contrato e usam bundle
+JSON quando a API de diretório não existe, mas não rodam no CI atual. Uma
+auditoria manual completa com VoiceOver/NVDA também não é alegada como
+certificação WCAG; o gate 10.1 cobre semântica, nomes acessíveis, foco e teclado.
