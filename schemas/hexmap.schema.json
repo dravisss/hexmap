@@ -11,6 +11,7 @@
     "id": { "type": "string", "minLength": 1 },
     "title": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
+    "metadata": { "$ref": "#/$defs/metadata" },
     "createdAt": { "type": "string" },
     "updatedAt": { "type": "string" },
     "layout": { "$ref": "#/$defs/layout" },
@@ -29,6 +30,17 @@
   "patternProperties": { "^x-[a-z0-9-]+$": {} },
   "additionalProperties": false,
   "$defs": {
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "author": { "type": "string", "maxLength": 2000 },
+        "license": { "type": "string", "maxLength": 2000 },
+        "licenseUrl": { "type": "string", "maxLength": 2000 },
+        "source": { "type": "string", "maxLength": 2000 },
+        "generatedAt": { "type": "string", "maxLength": 100 }
+      },
+      "additionalProperties": false
+    },
     "layout": {
       "type": "object",
       "required": ["type", "viewport", "axes"],

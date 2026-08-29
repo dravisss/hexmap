@@ -4,13 +4,17 @@ from __future__ import annotations
 import copy
 import base64
 import datetime as dt
+import hashlib
 import json
 import math
 import mimetypes
 import os
+import posixpath
+import re
 import shutil
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -19,6 +23,11 @@ import yaml
 VERSION = "10.1.0"
 SCHEMA_VERSION = "1.0.0"
 WORKSPACE_VERSION = "1.0.0"
+MAX_WORKSPACE_FILES = 10_000
+MAX_WORKSPACE_FILE_BYTES = 5 * 1024 * 1024
+MAX_WORKSPACE_BYTES = 50 * 1024 * 1024
+MAX_WORKSPACE_NOTES = 10_000
+MAX_BUNDLE_BYTES = 50 * 1024 * 1024
 MANIFEST_PATH = Path(".hexmap/map.json")
 PROJECT_PATH = Path("hexmap.yaml")
 RESERVED = {"id", "title", "summary", "cluster", "tags", "visual", "hexmap"}
@@ -43,6 +52,53 @@ class HexMapError(RuntimeError):
         self.code, self.details = code, details
 
 
+def safe_relative_path(value: str | Path, *, field: str = "path") -> Path:
+    """Validate a workspace-relative path before resolving it.
+
+    Absolute paths, traversal, NUL bytes and Windows drive prefixes are
+    rejected even when running on POSIX.  This is used for source paths and
+    archive members, where a lexical check must happen before filesystem
+    resolution.
+    """
+    text = str(value)
+    if not text or "\x00" in text:
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Invalid {field}")
+    if text.startswith(("/", "\\")) or (len(text) > 1 and text[1] == ":"):
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Absolute {field} is not allowed: {text}")
+    normalized = posixpath.normpath(text.replace("\\", "/"))
+    if normalized in {".", ""} or normalized == ".." or normalized.startswith("../"):
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Unsafe {field}: {text}")
+    return Path(normalized)
+
+
+def safe_target(root: Path | str, relative: str | Path, *, field: str = "path") -> Path:
+    root_path = Path(root).expanduser().resolve()
+    rel = safe_relative_path(relative, field=field)
+    target = (root_path / rel).resolve()
+    if target != root_path and root_path not in target.parents:
+        raise HexMapError("HEXMAP_INPUT_INVALID", f"Unsafe {field}: {relative}")
+    return target
+
+
+def validate_path(value: str | Path, *, root: Path | str | None = None, field: str = "path") -> Path:
+    """Public path-validation helper used by integrations and MCP clients."""
+    return safe_target(root, value, field=field) if root is not None else safe_relative_path(value, field=field)
+
+
+def assert_supported_version(value: Any, *, kind: str = "schema") -> str:
+    """Fail closed for malformed, future or unknown major/minor versions."""
+    text = str(value or "")
+    try:
+        parser = lambda item: tuple(int(part) for part in re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", str(item)).groups())
+        parsed = parser(text)
+        expected = parser(SCHEMA_VERSION if kind == "schema" else WORKSPACE_VERSION)
+    except Exception as exc:
+        raise HexMapError("HEXMAP_VERSION_UNSUPPORTED", f"Unsupported {kind} version: {text!r}") from exc
+    if parsed != expected:
+        raise HexMapError("HEXMAP_VERSION_UNSUPPORTED", f"Unsupported {kind} version: {text}; expected {SCHEMA_VERSION if kind == 'schema' else WORKSPACE_VERSION}")
+    return text
+
+
 def project_root() -> Path:
     env = os.environ.get("HEXMAP_HOME")
     candidates = [Path(env)] if env else []
@@ -65,6 +121,20 @@ def atomic_text(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    finally:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
+def atomic_bytes(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, path)
@@ -142,11 +212,27 @@ def load_workspace(directory: Path | str) -> tuple[dict[str, Any], dict[str, Any
     if (root / PROJECT_PATH).exists():
         try: project = yaml.safe_load((root / PROJECT_PATH).read_text(encoding="utf-8")) or {}
         except yaml.YAMLError as exc: raise HexMapError("HEXMAP_INPUT_INVALID", f"Invalid hexmap.yaml: {exc}") from exc
+        if not isinstance(project, dict): raise HexMapError("HEXMAP_INPUT_INVALID", "hexmap.yaml must contain an object")
+        if project.get("version") is not None: assert_supported_version(project["version"], kind="workspace")
     manifest: dict[str, Any] = {}
     if (root / MANIFEST_PATH).exists():
         try: manifest = json.loads((root / MANIFEST_PATH).read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc: raise HexMapError("HEXMAP_INPUT_INVALID", f"Invalid manifest: {exc}") from exc
-    paths = sorted(path for path in root.rglob("*.md") if ".hexmap" not in path.parts and ".git" not in path.parts)
+        if not isinstance(manifest, dict): raise HexMapError("HEXMAP_INPUT_INVALID", "Manifest must contain an object")
+        if manifest.get("schemaVersion") is not None: assert_supported_version(manifest["schemaVersion"], kind="schema")
+        if manifest.get("workspaceVersion") is not None: assert_supported_version(manifest["workspaceVersion"], kind="workspace")
+    paths = []
+    for path in sorted(root.rglob("*.md")):
+        if ".hexmap" in path.parts or ".git" in path.parts: continue
+        if path.is_symlink() and root not in path.resolve().parents:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"Source symlink escapes workspace: {path.name}")
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"Cannot stat source: {path}") from exc
+        if size > MAX_WORKSPACE_FILE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", f"Source note exceeds {MAX_WORKSPACE_FILE_BYTES} bytes: {path.name}")
+        paths.append(path)
+    if len(paths) > MAX_WORKSPACE_NOTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", f"Workspace exceeds {MAX_WORKSPACE_NOTES} Markdown notes")
     notes = [parse_note(path, root) for path in paths]
     duplicate_ids = sorted({note["id"] for note in notes if sum(other["id"] == note["id"] for other in notes) > 1})
     if duplicate_ids: raise HexMapError("HEXMAP_DUPLICATE_ID", f"Duplicate note IDs: {', '.join(duplicate_ids)}")
@@ -166,13 +252,13 @@ def load_workspace(directory: Path | str) -> tuple[dict[str, Any], dict[str, Any
         visual = default_visual(); visual.update(previous.get("visual", {})); visual.update(note["visual"] or {})
         hexagons.append({"id": note["id"], "title": note["title"], "summary": note["summary"], "description": note["summary"], "bodyMarkdown": note["bodyMarkdown"], "tags": note["tags"], "fields": note["fields"], "visual": visual, "q": int(q), "r": int(r), "clusterId": note["cluster"] or previous.get("clusterId"), "axisPosition": previous.get("axisPosition"), "sourcePath": note["sourcePath"]})
     now = dt.datetime.now(dt.timezone.utc).isoformat()
-    result = {"$schema": "./schemas/hexmap.schema.json", "schemaVersion": manifest.get("schemaVersion", SCHEMA_VERSION), "workspaceVersion": WORKSPACE_VERSION, "id": project.get("id", manifest.get("id", slugify(root.name))), "title": project.get("title", manifest.get("title", root.name)), "description": project.get("description", manifest.get("description", "")), "createdAt": manifest.get("createdAt", now), "updatedAt": now, "layout": manifest.get("layout", default_layout()), "fieldDefinitions": manifest.get("fieldDefinitions") or infer_fields(notes), "styleRules": manifest.get("styleRules", {"colorByField": None, "colorMap": {}}), "hexagons": hexagons, "clusters": clusters, "relations": [rel for rel in manifest.get("relations", []) if rel.get("source") in cluster_ids and rel.get("target") in cluster_ids], "annotations": manifest.get("annotations", []), "nextEntity": len(hexagons)+1, "nextCluster": len(clusters)+1, "nextRelation": len(manifest.get("relations", []))+1, "nextAnnotation": len(manifest.get("annotations", []))+1, "paletteCursor": len(clusters)}
+    result = {"$schema": "./schemas/hexmap.schema.json", "schemaVersion": manifest.get("schemaVersion", SCHEMA_VERSION), "workspaceVersion": manifest.get("workspaceVersion", WORKSPACE_VERSION), "id": project.get("id", manifest.get("id", slugify(root.name))), "title": project.get("title", manifest.get("title", root.name)), "description": project.get("description", manifest.get("description", "")), "metadata": copy.deepcopy(project.get("metadata", manifest.get("metadata", {}))) if isinstance(project.get("metadata", manifest.get("metadata", {})), dict) else {}, "createdAt": manifest.get("createdAt", now), "updatedAt": now, "layout": manifest.get("layout", default_layout()), "fieldDefinitions": manifest.get("fieldDefinitions") or infer_fields(notes), "styleRules": manifest.get("styleRules", {"colorByField": None, "colorMap": {}}), "hexagons": hexagons, "clusters": clusters, "relations": [rel for rel in manifest.get("relations", []) if rel.get("source") in cluster_ids and rel.get("target") in cluster_ids], "annotations": manifest.get("annotations", []), "nextEntity": len(hexagons)+1, "nextCluster": len(clusters)+1, "nextRelation": len(manifest.get("relations", []))+1, "nextAnnotation": len(manifest.get("annotations", []))+1, "paletteCursor": len(clusters)}
     diagnostics = [{"severity": "warning", "code": "HEXMAP_SOURCE_MISSING", "message": f"Source missing for {item.get('id')}"} for item in manifest.get("hexagons", []) if item.get("id") not in {n["id"] for n in notes}]
     return result, {"root": root, "project": project, "manifest": manifest, "notes": notes, "diagnostics": diagnostics}
 
 
 def layout_manifest(map_data: dict[str, Any]) -> dict[str, Any]:
-    return {key: copy.deepcopy(map_data[key]) for key in ("workspaceVersion", "schemaVersion", "id", "title", "description", "createdAt", "updatedAt", "layout", "fieldDefinitions", "styleRules", "clusters", "relations", "annotations") if key in map_data} | {"hexagons": [{key: copy.deepcopy(item.get(key)) for key in ("id", "sourcePath", "q", "r", "clusterId", "axisPosition", "visual")} for item in map_data["hexagons"]]}
+    return {key: copy.deepcopy(map_data[key]) for key in ("workspaceVersion", "schemaVersion", "id", "title", "description", "metadata", "createdAt", "updatedAt", "layout", "fieldDefinitions", "styleRules", "clusters", "relations", "annotations") if key in map_data} | {"hexagons": [{key: copy.deepcopy(item.get(key)) for key in ("id", "sourcePath", "q", "r", "clusterId", "axisPosition", "visual")} for item in map_data["hexagons"]]}
 
 
 def serialize_note(item: dict[str, Any]) -> str:
@@ -186,14 +272,18 @@ def serialize_note(item: dict[str, Any]) -> str:
 
 
 def save_workspace(directory: Path | str, map_data: dict[str, Any], *, dry_run: bool = False) -> list[Path]:
-    root = Path(directory).resolve(); artifacts = [root / MANIFEST_PATH, root / PROJECT_PATH]
-    project = {"version": WORKSPACE_VERSION, "id": map_data["id"], "title": map_data["title"], "description": map_data.get("description", ""), "notes": ["**/*.md"], "manifest": MANIFEST_PATH.as_posix(), "preset": map_data.get("styleRules", {}).get("preset", "editorial")}
+    root = Path(directory).expanduser().resolve()
+    if not isinstance(map_data, dict): raise HexMapError("HEXMAP_INPUT_INVALID", "Map must be an object")
+    assert_supported_version(map_data.get("schemaVersion", SCHEMA_VERSION), kind="schema")
+    assert_supported_version(map_data.get("workspaceVersion", WORKSPACE_VERSION), kind="workspace")
+    if len(map_data.get("hexagons", [])) > MAX_WORKSPACE_NOTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Workspace exceeds note limit")
+    artifacts = [root / MANIFEST_PATH, root / PROJECT_PATH]
+    project = {"version": WORKSPACE_VERSION, "id": map_data["id"], "title": map_data["title"], "description": map_data.get("description", ""), "metadata": copy.deepcopy(map_data.get("metadata", {})), "notes": ["**/*.md"], "manifest": MANIFEST_PATH.as_posix(), "preset": map_data.get("styleRules", {}).get("preset", "editorial")}
     if not dry_run:
         atomic_json(root / MANIFEST_PATH, layout_manifest(map_data))
         atomic_text(root / PROJECT_PATH, yaml.safe_dump(project, allow_unicode=True, sort_keys=False))
     for item in map_data.get("hexagons", []):
-        relative = Path(item.get("sourcePath") or f"notas/{slugify(item['title'])}.md"); item["sourcePath"] = relative.as_posix(); target = (root / relative).resolve()
-        if root not in target.parents: raise HexMapError("HEXMAP_INPUT_INVALID", f"Unsafe source path: {relative}")
+        relative = safe_relative_path(item.get("sourcePath") or f"notas/{slugify(item['title'])}.md", field="sourcePath"); item["sourcePath"] = relative.as_posix(); target = safe_target(root, relative, field="sourcePath")
         artifacts.append(target)
         if not dry_run: atomic_text(target, serialize_note(item))
     return artifacts
@@ -301,23 +391,143 @@ def audit_map(map_data: dict[str, Any]) -> dict[str, Any]:
     return {"verdict": "REJECT" if any(item["severity"] == "error" for item in diagnostics) else "ACCEPT_WITH_GAPS" if diagnostics else "PASS", "metrics": {"hexagons": count, "clusters": len(cluster_ids), "occupiedCells": len(occupied), "preset": map_data.get("styleRules", {}).get("preset")}, "diagnostics": diagnostics}
 
 
-def export_bundle(directory: Path | str, output: Path | str) -> Path:
-    root = Path(directory).resolve(); files = {}
+def _file_digest(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def _workspace_files(root: Path) -> list[tuple[Path, bytes]]:
+    if not root.is_dir(): raise HexMapError("HEXMAP_WORKSPACE_INVALID", f"Not a directory: {root}")
+    members: list[tuple[Path, bytes]] = []
+    total = 0
     for path in sorted(root.rglob("*")):
-        if path.is_file() and ".git" not in path.parts and (path.suffix.lower() == ".md" or path.relative_to(root) in (PROJECT_PATH, MANIFEST_PATH)):
-            files[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
-    target = Path(output).resolve(); atomic_json(target, {"format": "hexmap-workspace", "version": WORKSPACE_VERSION, "files": files}); return target
+        if not path.is_file() or ".git" in path.parts or ".hexmap/backups" in path.as_posix(): continue
+        relative = path.relative_to(root)
+        if relative != PROJECT_PATH and relative != MANIFEST_PATH and relative.suffix.lower() not in {".md", ".yaml", ".yml", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}:
+            continue
+        if path.is_symlink() and root not in path.resolve().parents:
+            raise HexMapError("HEXMAP_INPUT_INVALID", f"Workspace file escapes root: {relative}")
+        safe_relative_path(relative, field="bundle path")
+        size = path.stat().st_size
+        if size > MAX_WORKSPACE_FILE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", f"File exceeds {MAX_WORKSPACE_FILE_BYTES} bytes: {relative}")
+        content = path.read_bytes(); total += len(content)
+        if total > MAX_WORKSPACE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", f"Workspace exceeds {MAX_WORKSPACE_BYTES} bytes")
+        members.append((relative, content))
+    if len(members) > MAX_WORKSPACE_FILES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", f"Workspace exceeds {MAX_WORKSPACE_FILES} files")
+    return members
 
 
-def import_bundle(bundle_path: Path | str, directory: Path | str, *, dry_run: bool = False) -> list[Path]:
-    bundle = json.loads(Path(bundle_path).read_text(encoding="utf-8"))
-    if bundle.get("format") != "hexmap-workspace" or not isinstance(bundle.get("files"), dict): raise HexMapError("HEXMAP_INPUT_INVALID", "Invalid workspace bundle")
-    root = Path(directory).resolve(); artifacts = []
-    for relative, content in bundle["files"].items():
-        target = (root / relative).resolve()
-        if root not in target.parents and target != root: raise HexMapError("HEXMAP_INPUT_INVALID", f"Unsafe bundle path: {relative}")
-        artifacts.append(target)
-        if not dry_run: atomic_text(target, content)
+def export_bundle(directory: Path | str, output: Path | str) -> Path:
+    """Create a checksummed JSON or ZIP workspace bundle.
+
+    JSON remains the default for compatibility with 10.1.0.  A ``.zip``
+    target preserves binary assets and carries the same manifest/checksums.
+    """
+    root = Path(directory).expanduser().resolve(); members = _workspace_files(root)
+    target = Path(output).expanduser().resolve(); target.parent.mkdir(parents=True, exist_ok=True)
+    manifest = {"format": "hexmap-workspace", "version": "2.0.0", "files": [{"path": relative.as_posix(), "bytes": len(content), "sha256": _file_digest(content)} for relative, content in members]}
+    if target.suffix.lower() == ".zip":
+        fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent); os.close(fd)
+        try:
+            with zipfile.ZipFile(temp_name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+                info = zipfile.ZipInfo("bundle.json", date_time=(1980, 1, 1, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+                for relative, content in members:
+                    info = zipfile.ZipInfo(relative.as_posix(), date_time=(1980, 1, 1, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+                    archive.writestr(info, content)
+            os.replace(temp_name, target)
+        finally:
+            if os.path.exists(temp_name): os.unlink(temp_name)
+    else:
+        # Keep the historical ``files`` mapping for clients that consume JSON
+        # bundles, while adding a strict checksum manifest for new clients.
+        text_files = {}
+        for relative, content in members:
+            try: text_files[relative.as_posix()] = content.decode("utf-8")
+            except UnicodeDecodeError: continue
+        payload = {**manifest, "files": text_files, "checksums": {relative.as_posix(): _file_digest(content) for relative, content in members}}
+        atomic_json(target, payload)
+    if target.stat().st_size > MAX_BUNDLE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Bundle exceeds maximum size")
+    return target
+
+
+def _read_bundle(bundle_path: Path) -> list[tuple[Path, bytes]]:
+    if not bundle_path.is_file(): raise HexMapError("HEXMAP_INPUT_INVALID", f"Bundle not found: {bundle_path}")
+    if bundle_path.stat().st_size > MAX_BUNDLE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Bundle exceeds maximum size")
+    entries: list[tuple[str, bytes, str | None]] = []
+    if bundle_path.suffix.lower() == ".zip":
+        try:
+            with zipfile.ZipFile(bundle_path) as archive:
+                infos = archive.infolist()
+                if len(infos) > MAX_WORKSPACE_FILES + 1: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Bundle contains too many files")
+                manifest_info = archive.getinfo("bundle.json")
+                manifest = json.loads(archive.read(manifest_info).decode("utf-8"))
+                declared_items = manifest.get("files")
+                if not isinstance(declared_items, list): raise HexMapError("HEXMAP_INPUT_INVALID", "ZIP bundle manifest files must be an array")
+                declared = {item.get("path"): item for item in declared_items if isinstance(item, dict) and isinstance(item.get("path"), str)}
+                if len(declared) != len(declared_items): raise HexMapError("HEXMAP_INPUT_INVALID", "ZIP bundle manifest contains invalid or duplicate paths")
+                actual_names = {info.filename for info in infos if info.filename != "bundle.json" and not info.is_dir()}
+                if actual_names != set(declared): raise HexMapError("HEXMAP_INPUT_INVALID", "ZIP bundle files do not match its manifest")
+                uncompressed_total = 0
+                for info in infos:
+                    if info.filename == "bundle.json": continue
+                    if info.is_dir() or (info.external_attr >> 16) & 0o170000 == 0o120000:
+                        raise HexMapError("HEXMAP_INPUT_INVALID", f"Archive member is not a regular file: {info.filename}")
+                    if info.file_size > MAX_WORKSPACE_FILE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", f"Archive member exceeds size limit: {info.filename}")
+                    uncompressed_total += info.file_size
+                    if uncompressed_total > MAX_WORKSPACE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Bundle contents exceed size limit")
+                    entries.append((info.filename, archive.read(info), declared.get(info.filename, {}).get("sha256")))
+                if manifest.get("format") != "hexmap-workspace" or manifest.get("version") not in {"1.0.0", "2.0.0"}: raise HexMapError("HEXMAP_INPUT_INVALID", "Unsupported workspace bundle version")
+        except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HexMapError("HEXMAP_INPUT_INVALID", "Invalid ZIP workspace bundle") from exc
+    else:
+        try: bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc: raise HexMapError("HEXMAP_INPUT_INVALID", "Invalid JSON workspace bundle") from exc
+        if bundle.get("format") != "hexmap-workspace" or bundle.get("version", "1.0.0") not in {"1.0.0", "2.0.0"} or not isinstance(bundle.get("files"), dict): raise HexMapError("HEXMAP_INPUT_INVALID", "Invalid workspace bundle")
+        checksums = bundle.get("checksums", {}) if isinstance(bundle.get("checksums", {}), dict) else {}
+        for relative, content in bundle["files"].items():
+            if not isinstance(content, str): raise HexMapError("HEXMAP_INPUT_INVALID", f"Bundle content must be text: {relative}")
+            encoded = content.encode("utf-8")
+            entries.append((str(relative), encoded, checksums.get(relative)))
+    if len(entries) > MAX_WORKSPACE_FILES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Bundle contains too many files")
+    total = 0; result: list[tuple[Path, bytes]] = []; seen: set[str] = set()
+    for relative, content, expected in entries:
+        path = safe_relative_path(relative, field="bundle path")
+        key = path.as_posix()
+        if key in seen: raise HexMapError("HEXMAP_INPUT_INVALID", f"Duplicate bundle path: {relative}")
+        seen.add(key); total += len(content)
+        if total > MAX_WORKSPACE_BYTES: raise HexMapError("HEXMAP_LIMIT_EXCEEDED", "Bundle contents exceed size limit")
+        if expected and expected != _file_digest(content): raise HexMapError("HEXMAP_INPUT_INVALID", f"Checksum mismatch: {relative}")
+        result.append((path, content))
+    return result
+
+
+def backup_workspace(directory: Path | str, paths: Iterable[Path] | None = None) -> list[Path]:
+    root = Path(directory).expanduser().resolve()
+    existing = [path for path in (paths or sorted(root.rglob("*"))) if path.is_file() and ".hexmap/backups" not in path.as_posix()]
+    if not existing: return []
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_root = root / ".hexmap" / "backups" / stamp
+    suffix = 0
+    while backup_root.exists(): suffix += 1; backup_root = root / ".hexmap" / "backups" / f"{stamp}-{suffix}"
+    artifacts: list[Path] = []
+    for source in existing:
+        try: relative = source.resolve().relative_to(root)
+        except ValueError: continue
+        target = backup_root / relative; target.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(source, target); artifacts.append(target)
+    return artifacts
+
+
+def import_bundle(bundle_path: Path | str, directory: Path | str, *, dry_run: bool = False, backup: bool = True) -> list[Path]:
+    members = _read_bundle(Path(bundle_path).expanduser().resolve())
+    root = Path(directory).expanduser().resolve()
+    if not dry_run: root.mkdir(parents=True, exist_ok=True)
+    targets = [safe_target(root, relative, field="bundle path") for relative, _ in members]
+    existing = [target for target in targets if target.exists()]
+    artifacts: list[Path] = []
+    if not dry_run and backup: artifacts.extend(backup_workspace(root, existing))
+    artifacts.extend(targets)
+    if not dry_run:
+        for target, (_, content) in zip(targets, members): atomic_bytes(target, content)
     return artifacts
 
 

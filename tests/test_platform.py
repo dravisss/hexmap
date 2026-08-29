@@ -5,8 +5,10 @@ import unittest
 from pathlib import Path
 
 from hexmap_cli import initial_map
+from hexmap_export import ExportError, export_visual, publish_project, render_svg
 from hexmap_mcp import dispatch
-from hexmap_platform import audit_map, export_bundle, import_bundle, init_workspace, load_workspace, render_project, save_workspace, scalable_compose
+from hexmap_platform import HexMapError, audit_map, export_bundle, import_bundle, init_workspace, load_workspace, render_project, save_workspace, scalable_compose
+from migrations.registry import migrate_map
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,6 +72,61 @@ class PlatformTests(unittest.TestCase):
         called = dispatch({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "inspect_project", "arguments": {"project": str(ROOT / "examples/workspace")}}})
         self.assertFalse(called["result"]["isError"])
         self.assertEqual(called["result"]["structuredContent"]["data"]["map"]["id"], "exemplo-local-first")
+
+    def test_mcp_publish_tool_is_read_only(self):
+        called = dispatch({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "publish_project", "arguments": {"project": str(ROOT / "examples/workspace"), "output": "/tmp/hexmap-mcp-test", "formats": ["svg"]}}})
+        self.assertFalse(called["result"]["isError"])
+        self.assertTrue(called["result"]["structuredContent"]["data"]["readOnly"])
+
+    def test_standalone_publication_preserves_metadata_and_is_read_only(self):
+        data, _ = load_workspace(ROOT / "examples/workspace")
+        data["metadata"] = {"author": "Ravi", "license": "MIT", "source": "local"}
+        with tempfile.TemporaryDirectory() as temp:
+            artifacts = publish_project(ROOT / "examples/workspace", Path(temp) / "publication", formats=("html", "svg"), metadata=data["metadata"])
+            self.assertEqual({path.suffix for path in artifacts}, {".html", ".svg"})
+            html = artifacts[0].read_text(encoding="utf-8")
+            self.assertIn('meta name="author" content="Ravi"', html)
+            self.assertIn("somente leitura", html)
+            self.assertNotIn("showDirectoryPicker", html)
+            svg = artifacts[1].read_text(encoding="utf-8")
+            self.assertIn('role="img"', svg)
+            self.assertIn("Ravi", svg)
+
+    def test_zip_bundle_roundtrip_and_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = export_bundle(ROOT / "examples/workspace", Path(temp) / "project.zip")
+            destination = Path(temp) / "imported"
+            first = import_bundle(bundle, destination)
+            self.assertTrue(any(path.name == "map.json" for path in first))
+            (destination / "hexmap.yaml").write_text("changed\n", encoding="utf-8")
+            second = import_bundle(bundle, destination)
+            self.assertTrue(any("backups" in path.as_posix() for path in second))
+            imported, _ = load_workspace(destination)
+            self.assertEqual(imported["id"], "exemplo-local-first")
+
+    def test_adversarial_bundle_paths_and_checksum_are_rejected_before_write(self):
+        with tempfile.TemporaryDirectory() as temp:
+            traversal = Path(temp) / "bad.json"
+            traversal.write_text(json.dumps({"format": "hexmap-workspace", "version": "2.0.0", "files": {"../../escape.md": "x"}}), encoding="utf-8")
+            with self.assertRaises(HexMapError): import_bundle(traversal, Path(temp) / "target")
+            valid = Path(temp) / "valid.json"
+            valid.write_text(json.dumps({"format": "hexmap-workspace", "version": "2.0.0", "files": {"note.md": "hello"}, "checksums": {"note.md": "0" * 64}}), encoding="utf-8")
+            with self.assertRaises(HexMapError): import_bundle(valid, Path(temp) / "target")
+
+    def test_migration_is_real_ordered_and_idempotent(self):
+        legacy = {"schemaVersion": "0.9.0", "id": "legacy", "title": "Legacy", "entities": [{"id": "n1", "name": "Nota", "cluster": "c1"}], "edges": []}
+        migrated, applied = migrate_map(legacy)
+        self.assertEqual(applied, ["0.9.0->1.0.0"])
+        self.assertEqual(migrated["schemaVersion"], "1.0.0")
+        self.assertEqual(migrated["hexagons"][0]["title"], "Nota")
+        again, no_steps = migrate_map(migrated)
+        self.assertEqual(no_steps, [])
+        self.assertEqual(again, migrated)
+
+    def test_future_versions_fail_closed(self):
+        with self.assertRaises(HexMapError) as context:
+            save_workspace(Path(tempfile.mkdtemp()), {**initial_map("Future"), "schemaVersion": "9.0.0"})
+        self.assertEqual(context.exception.code, "HEXMAP_VERSION_UNSUPPORTED")
 
 
 if __name__ == "__main__": unittest.main()
