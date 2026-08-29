@@ -1,4 +1,5 @@
 import { createEmptyMap, createInitialMap, createTemplateMap, PALETTE } from './data.js';
+import { HexMapThreeView } from './three-view.bundle.js';
 import { renderMarkdown, markdownExcerpt } from './markdown.js';
 import { routeRelation, offsetFromControl } from './router.js';
 import {
@@ -70,6 +71,14 @@ const searchSummary = $('#searchSummary');
 const workspaceBundleInput = $('#workspaceBundleInput');
 const welcomeOverlay = $('#welcomeOverlay');
 const recoveryBanner = $('#recoveryBanner');
+const threeViewport = $('#threeViewport');
+const threeCanvas = $('#threeCanvas');
+const threeLabels = $('#threeLabels');
+let threeView = null;
+
+function loadViewMode() {
+  try { return localStorage.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; } catch { return '2d'; }
+}
 
 const state = {
   map: loadMap(),
@@ -108,6 +117,7 @@ const state = {
   recoveryCandidate: null,
   recoveryOpen: false,
   conflict: null,
+  viewMode: loadViewMode(),
 };
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
@@ -614,6 +624,27 @@ function render() {
   applyTransform();
   saveMap();
   lockEditorControls();
+  renderViewMode();
+}
+
+function renderViewMode() {
+  const active = state.viewMode === '3d';
+  document.documentElement.dataset.viewMode = state.viewMode;
+  threeViewport.hidden = !active;
+  const button = $('#viewModeBtn');
+  button.textContent = active ? '2D' : '3D';
+  button.setAttribute('aria-pressed', String(active));
+  button.setAttribute('aria-label', active ? 'Ativar visualização 2D' : 'Ativar visualização 3D');
+  if (!threeView) return;
+  threeView.setActive(active);
+  if (active) threeView.update(state.map, state.selectedEntityId);
+}
+
+function toggleViewMode() {
+  state.viewMode = state.viewMode === '3d' ? '2d' : '3d';
+  try { localStorage.setItem('hexmap-view-mode', state.viewMode); } catch {}
+  renderViewMode();
+  showToast(state.viewMode === '3d' ? 'Visualização 3D ativada — o mapa canônico não mudou' : 'Visualização 2D ativada');
 }
 
 function renderControls() {
@@ -2430,7 +2461,7 @@ function resetMap() {
 
 workspace.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
-  if (event.target.closest('.hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
+  if (event.target.closest('.three-viewport, .hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add' || state.tool === 'text') return;
   state.panning = true;
   state.moved = false;
@@ -2440,7 +2471,7 @@ workspace.addEventListener('pointerdown', (event) => {
 
 workspace.addEventListener('click', (event) => {
   if (state.moved) return;
-  if (event.target.closest('.hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
+  if (event.target.closest('.three-viewport, .hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add') { addHexAt(event); return; }
   if (state.tool === 'text') { addTextAt(event); return; }
   clearSelection(); render();
@@ -2494,6 +2525,7 @@ window.addEventListener('keydown', (event) => {
 
 $$('.tool').forEach((button) => button.addEventListener('click', () => setTool(button.dataset.tool)));
 $('#undoBtn').addEventListener('click', undo);
+$('#viewModeBtn').addEventListener('click', toggleViewMode);
 $('#redoBtn').addEventListener('click', redo);
 $('#projectBtn').addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
 $('#searchBtn').addEventListener('click', () => toggleSearch());
@@ -2600,6 +2632,25 @@ window.HexMapStudio = Object.freeze({
   workspace: () => ({ connected: Boolean(state.workspace), name: state.workspace?.name || null, diagnostics: clone(state.workspace?.diagnostics || []) }),
   search: (query) => matchingEntities(String(query || '')).map((entity) => entity.id),
 });
+
+try {
+  threeView = new HexMapThreeView({
+    canvas: threeCanvas,
+    labels: threeLabels,
+    onSelect: (id) => {
+      if (!entityById(id)) return;
+      clearSelection();
+      state.selectedEntityId = id;
+      state.drawerTab = 'content';
+      state.drawerMode = 'peek';
+      render();
+    },
+  });
+} catch (error) {
+  console.warn('Visualização 3D indisponível; mantendo o renderer 2D.', error);
+  state.viewMode = '2d';
+  $('#viewModeBtn').hidden = true;
+}
 
 render();
 requestAnimationFrame(() => fitMap(false));

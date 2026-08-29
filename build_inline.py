@@ -37,7 +37,12 @@ for asset in (root / 'assets').rglob('*'):
         relative = './' + asset.relative_to(root).as_posix()
         data = data.replace(relative, data_uri(asset))
 app = clean_module((root / 'app.js').read_text(encoding='utf-8'))
+three = (root / 'three-view.inline.js').read_text(encoding='utf-8')
+for asset in (root / 'assets').rglob('*'):
+    if asset.is_file():
+        relative = './' + asset.relative_to(root).as_posix()
+        three = three.replace(relative, data_uri(asset))
 html = html.replace('<link rel="stylesheet" href="./styles.css" />', f'<style>{css}</style>')
-html = html.replace('<script type="module" src="./app.js"></script>', f'<script>\n{hexjs}\n{router}\n{markdown}\n{frontmatter}\n{workspace}\n{data}\n{app}\n</script>')
+html = html.replace('<script type="module" src="./app.js"></script>', f'<script>\n{hexjs}\n{router}\n{markdown}\n{frontmatter}\n{workspace}\n{data}\n{three}\nconst {{ HexMapThreeView }} = HexMapThree;\n{app}\n</script>')
 (root / 'preview-inline.html').write_text(html, encoding='utf-8')
 print('built preview-inline.html')

@@ -24,7 +24,7 @@ def require(paths: list[str]) -> None:
 
 
 require([
-    'index.html', 'preview-inline.html', 'styles.css', 'app.js', 'data.js', 'hex.js',
+    'index.html', 'preview-inline.html', 'styles.css', 'app.js', 'data.js', 'hex.js', 'renderers/three-view.js', 'three-view.bundle.js', 'three-view.inline.js',
     'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js', 'README.md', 'WORKSPACE.md', 'ARCHITECTURE.md', 'ROUTING.md',
     'LLM_INTEGRATION.md', 'AUDIT_LOOP.md', 'VALIDATION.md', 'package.json',
     'SECURITY.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'CHANGELOG.md', 'MANIFEST.in',
@@ -39,7 +39,7 @@ require([
 ])
 print('PASS package structure')
 
-for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js']:
+for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js', 'renderers/three-view.js']:
     run('node', '--check', str(ROOT / script))
 print('PASS JavaScript syntax')
 
@@ -135,7 +135,7 @@ if os.environ.get('HEXMAP_RUN_BROWSER') == '1':
     subprocess.run([sys.executable, str(ROOT / 'browser_smoke.py')], cwd=ROOT, check=True, timeout=240)
 if not browser_report_path.exists():
     raise SystemExit('FAIL missing browser report; run python3 browser_smoke.py')
-core_mtime = max((ROOT / name).stat().st_mtime for name in ['app.js', 'styles.css', 'router.js', 'markdown.js', 'data.js'])
+core_mtime = max((ROOT / name).stat().st_mtime for name in ['app.js', 'styles.css', 'router.js', 'markdown.js', 'data.js', 'renderers/three-view.js', 'three-view.bundle.js'])
 if browser_report_path.stat().st_mtime < core_mtime:
     raise SystemExit('FAIL browser report is stale; run python3 browser_smoke.py')
 report = json.loads(browser_report_path.read_text(encoding='utf-8'))
