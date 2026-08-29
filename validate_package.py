@@ -29,6 +29,9 @@ require([
     'LLM_INTEGRATION.md', 'AUDIT_LOOP.md', 'VALIDATION.md', 'package.json',
     'server.py', 'start.sh', 'start.command', 'build_inline.py', 'browser_smoke.py',
     'hexmap_cli.py', 'schemas/hexmap.schema.json',
+    'hexmap_platform.py', 'hexmap_mcp.py', 'pyproject.toml', 'LICENSE',
+    'schemas/project.schema.json', 'schemas/bundle.schema.json', 'schemas/operation-result.schema.json',
+    'contracts/CONTRACT.md', 'contracts/ERRORS.md', 'UNIVERSAL-AGENT-PLATFORM.md',
     'examples/organizational-system.json', 'examples/minimal-map.json', 'examples/axes-map.json',
 ])
 print('PASS package structure')
@@ -37,11 +40,12 @@ for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js', 'front
     run('node', '--check', str(ROOT / script))
 print('PASS JavaScript syntax')
 
-for script in ['hexmap_cli.py', 'build_inline.py', 'browser_smoke.py', 'server.py']:
+for script in ['hexmap_cli.py', 'hexmap_platform.py', 'hexmap_mcp.py', 'certify_harnesses.py', 'build_inline.py', 'browser_smoke.py', 'server.py']:
     py_compile.compile(str(ROOT / script), doraise=True)
 print('PASS Python compilation')
 
 run('npm', 'test')
+run(sys.executable, '-m', 'unittest', 'tests/test_platform.py', '-v')
 print('PASS unit tests')
 
 for example in sorted((ROOT / 'examples').glob('*.json')):
@@ -57,6 +61,7 @@ skill_expectations = {
     'build-hexmap': ['references/schema-reference.md', 'references/modeling-guide.md', 'scripts/new_map.py', 'scripts/validate_map.py'],
     'compose-hexmap': ['references/layout-grammar.md', 'references/routing-guide.md', 'scripts/layout_map.py', 'scripts/reset_routes.py'],
     'audit-hexmap': ['references/quality-gates.md', 'references/roast-checklist.md', 'scripts/audit_map.py', 'scripts/quick_validate.py'],
+    'orchestrate-hexmap': ['references/handoff-contract.md', 'scripts/run_pipeline.py'],
 }
 for skill_name, children in skill_expectations.items():
     skill_root = ROOT / 'skills' / skill_name
@@ -85,6 +90,27 @@ with tempfile.TemporaryDirectory() as temp:
     run(sys.executable, str(ROOT / 'skills/compose-hexmap/scripts/reset_routes.py'), str(laid_out), '-o', str(routed))
     run(sys.executable, str(ROOT / 'skills/audit-hexmap/scripts/quick_validate.py'), str(routed))
 print('PASS Agent Skills scripts')
+
+for skill_script in (ROOT / 'skills').glob('*/scripts/*.py'):
+    source = skill_script.read_text(encoding='utf-8')
+    assert '/Users/' not in source and '.hermes/profiles' not in source and '.codex/' not in source, f'non-portable skill path: {skill_script}'
+print('PASS harness-agnostic skill paths')
+
+with tempfile.TemporaryDirectory() as temp:
+    temp_root = Path(temp)
+    site = temp_root / 'site'
+    run(sys.executable, '-m', 'pip', 'install', '--no-deps', '--target', str(site), str(ROOT), cwd=temp_root)
+    env = {**os.environ, 'PYTHONPATH': str(site)}
+    subprocess.run([sys.executable, '-m', 'hexmap_cli', 'doctor', '--json'], cwd=temp_root, env=env, check=True)
+    rendered = temp_root / 'installed-preview.html'
+    subprocess.run([sys.executable, '-m', 'hexmap_cli', 'render', str(ROOT / 'examples/workspace'), '-o', str(rendered), '--json'], cwd=temp_root, env=env, check=True)
+    assert rendered.stat().st_size > 100_000
+print('PASS clean package installation')
+
+run(sys.executable, str(ROOT / 'certify_harnesses.py'))
+certification = json.loads((ROOT / 'harnesses/certification.json').read_text(encoding='utf-8'))
+assert certification['verdict'] == 'PASS' and len(certification['protocol']['tools']) >= 9
+print('PASS MCP and harness protocol certification')
 
 run(sys.executable, str(ROOT / 'build_inline.py'))
 inline = (ROOT / 'preview-inline.html').read_text(encoding='utf-8')

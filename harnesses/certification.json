@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "1.0.0",
+  "surface": "stdio-mcp+skills+cli",
+  "harnesses": {
+    "codex": {
+      "installed": true,
+      "executable": "/Users/Ravi/.local/bin/codex",
+      "versionProbe": [
+        "codex-cli 0.144.6"
+      ],
+      "exitCode": 0
+    },
+    "claude-code": {
+      "installed": true,
+      "executable": "/Users/Ravi/.local/bin/claude",
+      "versionProbe": [
+        "2.1.86 (Claude Code)"
+      ],
+      "exitCode": 0
+    },
+    "hermes": {
+      "installed": true,
+      "executable": "/Users/Ravi/.local/bin/hermes",
+      "versionProbe": [
+        "Hermes Agent v0.20.6 (2026.8.27) · upstream 4209d371",
+        "Install directory: /Users/Ravi/.hermes/hermes-agent"
+      ],
+      "exitCode": 0
+    },
+    "opencode": {
+      "installed": true,
+      "executable": "/Users/Ravi/.opencode/bin/opencode",
+      "versionProbe": [
+        "1.17.18"
+      ],
+      "exitCode": 0
+    },
+    "gemini-cli": {
+      "installed": true,
+      "executable": "/opt/homebrew/bin/gemini",
+      "versionProbe": [
+        "0.40.1"
+      ],
+      "exitCode": 0
+    }
+  },
+  "protocol": {
+    "exitCode": 0,
+    "initialize": {
+      "name": "hexmap-studio",
+      "version": "10.1.0"
+    },
+    "tools": [
+      "create_project",
+      "inspect_project",
+      "validate_project",
+      "compose_project",
+      "render_project",
+      "capture_project",
+      "audit_project",
+      "export_project",
+      "import_project"
+    ],
+    "readOnlyCall": true,
+    "stderr": ""
+  },
+  "verdict": "PASS",
+  "limits": [
+    "Protocol certification does not guarantee identical editorial judgment across models."
+  ]
+}
