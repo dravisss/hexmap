@@ -212,9 +212,10 @@ body.presentation-mode .topbar { left: 24px; transform: none; width: auto; min-h
 body.presentation-mode .topbar .tool-switch, body.presentation-mode .topbar .layout-control { display: none; }
 body.presentation-mode .topbar .map-actions button { display: none; }
 body.presentation-mode .topbar .map-actions #presentationBtn { display: grid !important; place-items: center; background: #302b27; color: #fff; }
+body.presentation-mode .topbar .map-actions #moreBtn { display: none !important; }
 body.presentation-mode .topbar .identity strong, body.presentation-mode .topbar .identity .eyebrow { display: block; }
 body.presentation-mode .topbar::after { content: 'APRESENTAÇÃO · somente leitura'; margin-left: 10px; color: #8b7e73; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
-body.presentation-mode .tool-hint, body.presentation-mode .statusbar { opacity: .32; }
+body.presentation-mode .tool-hint, body.presentation-mode .statusbar { display: none; }
 body.presentation-mode .drawer { background: #fbf8f1; }
 body.read-only-mode .drawer-actions, body.read-only-mode .drawer-tabs { pointer-events: none; }
 .publish-hero { display: flex; align-items: flex-start; gap: 13px; padding: 16px; border: 1px solid rgba(73,59,48,.1); border-radius: 16px; background: rgba(255,255,255,.56); }
@@ -389,6 +390,7 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
   .layout-control { display: none; }
   .topbar { grid-template-columns: auto minmax(0,1fr) auto; }
   .map-actions button:nth-child(8), .map-actions button:nth-child(9) { display: none; }
+  .map-actions #moreBtn { display: grid; place-items: center; }
 }
 @media (max-width: 900px) {
   .layout-control { display: none; }
@@ -425,7 +427,7 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
 }
 
 @media (max-width: 390px) {
-  .topbar { left: 6px; right: 6px; width: calc(100vw - 12px); padding-left: 8px; padding-right: 7px; border-radius: 16px; }
+  .topbar { left: 6px; right: 6px; width: calc(100vw - 12px); transform: none; padding-left: 8px; padding-right: 7px; border-radius: 16px; }
   .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
   .identity { gap: 7px; }
   .identity strong { max-width: 145px; font-size: 12px; }

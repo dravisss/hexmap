@@ -47,5 +47,34 @@
   "workspace_bundle_connected": true,
   "workspace_export_format": "hexmap-workspace",
   "workspace_export_markdown": true,
+  "responsive_viewports": {
+    "320": {
+      "topbar_inside_viewport": true,
+      "project_visible": true,
+      "search_visible": true
+    },
+    "375": {
+      "topbar_inside_viewport": true,
+      "project_visible": true,
+      "search_visible": true
+    },
+    "768": {
+      "topbar_inside_viewport": true,
+      "project_visible": true,
+      "search_visible": true
+    },
+    "1440": {
+      "topbar_inside_viewport": true,
+      "project_visible": true,
+      "search_visible": true
+    }
+  },
+  "responsive_all_inside": true,
+  "zoom_200_layout_equivalent": true,
+  "keyboard_help": true,
+  "closed_drawer_hidden": true,
+  "tablet_overflow_menu": true,
+  "presentation_read_only": true,
+  "presentation_chrome_clean": true,
   "errors": []
 }

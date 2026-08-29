@@ -185,7 +185,82 @@ html[data-hexmap-preset="causal"] .relation-path { stroke-width: 3.6; }
 .statusbar .separator { width: 1px; height: 13px; background: rgba(76,62,51,.13); }
 #saveStatus i { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #718f6a; }
 #saveStatus i.dirty { background: #bf7448; }
+#saveStatus i.conflict { background: #a84e53; }
 .map-actions button.active-context { background: #322d29; color: #fff; }
+
+/* First-run and empty canvas: the product should explain itself before the
+   first click, while retaining the same quiet editorial material language. */
+.skip-link { position: fixed; z-index: 100; left: 12px; top: -48px; padding: 10px 14px; border-radius: 10px; background: #302b27; color: #fff; font-size: 12px; text-decoration: none; transition: top .18s ease; }
+.skip-link:focus { top: 12px; }
+.canvas-empty-state { position: absolute; z-index: 12; top: 50%; left: 50%; width: min(460px, calc(100vw - 36px)); transform: translate(-50%, -45%); padding: 34px; border: 1px solid rgba(73,59,48,.13); border-radius: 24px; background: rgba(251,248,241,.88); backdrop-filter: blur(16px); box-shadow: 0 25px 80px rgba(64,47,31,.12); text-align: center; }
+.canvas-empty-state[hidden] { display: none; }
+.empty-state-mark { width: 50px; height: 50px; display: grid; place-items: center; margin: 0 auto 18px; border-radius: 16px; background: #302b27; color: #fffaf3; font-size: 20px; box-shadow: 0 10px 20px rgba(48,42,37,.18); }
+.canvas-empty-state .eyebrow { color: #897d72; font-size: 9px; letter-spacing: .17em; }
+.canvas-empty-state h1 { margin: 10px 0 8px; font-family: Georgia, serif; font-size: 32px; line-height: 1.02; letter-spacing: -.035em; }
+.canvas-empty-state p:not(.eyebrow) { margin: 0 auto; max-width: 340px; color: #70655c; font-size: 13px; line-height: 1.55; }
+.empty-state-actions { display: flex; justify-content: center; gap: 8px; margin-top: 24px; }
+.empty-state-actions button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 11px; background: rgba(73,59,48,.08); cursor: pointer; font-size: 11px; font-weight: 760; }
+.empty-state-actions button.primary { background: #302b27; color: #fff; }
+.empty-state-hint { display: block; margin-top: 16px; color: #988c80; font-size: 10px; }
+.recovery-banner { position: fixed; z-index: 72; left: 50%; bottom: 68px; display: flex; align-items: center; gap: 22px; width: min(620px, calc(100vw - 28px)); padding: 13px 15px 13px 17px; transform: translateX(-50%); border: 1px solid rgba(133,92,49,.23); border-radius: 16px; background: rgba(255,249,235,.98); box-shadow: 0 20px 55px rgba(64,47,31,.16); }
+.recovery-banner[hidden] { display: none; }
+.recovery-banner > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.recovery-banner strong { font-size: 11px; }
+.recovery-banner span { color: #796d61; font-size: 10px; line-height: 1.4; }
+.recovery-actions { display: flex; flex: none; gap: 6px; }
+.recovery-actions button { min-height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: rgba(73,59,48,.08); cursor: pointer; font-size: 10px; font-weight: 760; }
+.recovery-actions button.primary { background: #302b27; color: #fff; }
+.workspace-state small { color: #83776d; font-size: 10px; line-height: 1.4; }
+.workspace-conflict { display: grid; gap: 5px; margin-top: 14px; padding: 12px 13px; border-left: 3px solid #a84e53; border-radius: 11px; background: rgba(168,78,83,.08); }
+.workspace-conflict strong { color: #873c40; font-size: 11px; }
+.workspace-conflict span { color: #765f5b; font-size: 10px; line-height: 1.4; }
+
+/* Presentation is an intentional public/read-only surface, not an accidental
+   editor screenshot. Escape or the same control returns to editing. */
+body.presentation-mode .topbar { left: 24px; transform: none; width: auto; min-height: 50px; padding: 6px 8px; border-color: transparent; background: rgba(251,248,241,.68); box-shadow: 0 12px 30px rgba(62,47,32,.06); }
+body.presentation-mode .topbar .tool-switch, body.presentation-mode .topbar .layout-control { display: none; }
+body.presentation-mode .topbar .map-actions button { display: none; }
+body.presentation-mode .topbar .map-actions #presentationBtn { display: grid !important; place-items: center; background: #302b27; color: #fff; }
+body.presentation-mode .topbar .map-actions #moreBtn { display: none !important; }
+body.presentation-mode .topbar .identity strong, body.presentation-mode .topbar .identity .eyebrow { display: block; }
+body.presentation-mode .topbar::after { content: 'APRESENTAÇÃO · somente leitura'; margin-left: 10px; color: #8b7e73; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+body.presentation-mode .tool-hint, body.presentation-mode .statusbar { display: none; }
+body.presentation-mode .drawer { background: #fbf8f1; }
+body.read-only-mode .drawer-actions, body.read-only-mode .drawer-tabs { pointer-events: none; }
+.publish-hero { display: flex; align-items: flex-start; gap: 13px; padding: 16px; border: 1px solid rgba(73,59,48,.1); border-radius: 16px; background: rgba(255,255,255,.56); }
+.publish-icon { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: 11px; background: #302b27; color: #fff; font-size: 15px; }
+.publish-hero h3 { margin: 0 0 5px; color: #3b342e; font-family: Georgia, serif; font-size: 19px; }
+.publish-hero p { margin: 0; color: #70655c; font-size: 11px; line-height: 1.5; }
+.publish-actions { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; margin-top: 18px; }
+.publish-actions button { min-height: 43px; border: 0; border-radius: 11px; background: rgba(73,59,48,.08); cursor: pointer; font-size: 10px; font-weight: 760; }
+.publish-actions button.primary { background: #302b27; color: #fff; }
+.help-intro { margin: -3px 0 14px; color: #766a60; font-size: 11px; line-height: 1.45; }
+.welcome-overlay { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(39,32,27,.26); backdrop-filter: blur(7px); }
+.welcome-overlay[hidden] { display: none; }
+.welcome-card { width: min(680px, calc(100vw - 32px)); max-height: min(760px, calc(100vh - 32px)); overflow: auto; padding: 29px 30px 19px; border: 1px solid rgba(73,59,48,.14); border-radius: 26px; background: #fbf8f1; box-shadow: 0 35px 120px rgba(39,29,22,.23); }
+.welcome-brand { display: flex; align-items: center; gap: 8px; color: #70645b; font-size: 9px; font-weight: 850; letter-spacing: .17em; }
+.welcome-brand .brand-mark { width: 32px; height: 32px; border-radius: 10px; font-size: 13px; }
+.welcome-version { color: #a39588; }
+.welcome-copy { margin: 34px 0 24px; }
+.welcome-copy .eyebrow { color: #8e8175; font-size: 9px; }
+.welcome-copy h1 { max-width: 500px; margin: 9px 0 10px; font-family: Georgia, serif; font-size: clamp(34px, 6vw, 50px); line-height: .98; letter-spacing: -.045em; }
+.welcome-copy > p:not(.eyebrow) { max-width: 550px; margin: 0; color: #6d6259; font-size: 13px; line-height: 1.6; }
+.welcome-title-field { display: grid; gap: 6px; max-width: 360px; margin-top: 18px; color: #85786d; font-size: 9px; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
+.welcome-title-field em { color: #a89a8c; font-style: normal; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.welcome-title-field input { width: 100%; height: 43px; padding: 0 12px; border: 1px solid rgba(73,59,48,.13); border-radius: 11px; outline: 0; background: rgba(255,255,255,.72); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.welcome-title-field input:focus { border-color: rgba(48,42,37,.45); box-shadow: 0 0 0 3px rgba(48,42,37,.07); }
+.welcome-options { display: grid; gap: 8px; }
+.welcome-option { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 12px; min-height: 66px; padding: 11px 13px; border: 1px solid rgba(73,59,48,.1); border-radius: 14px; background: rgba(255,255,255,.46); color: #302b27; cursor: pointer; text-align: left; transition: border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease; }
+.welcome-option:hover, .welcome-option:focus-visible { border-color: rgba(73,59,48,.28); background: #fffdf8; box-shadow: 0 7px 20px rgba(63,47,32,.08); transform: translateY(-1px); }
+.welcome-option.featured { border-color: rgba(92,129,103,.34); background: rgba(225,237,224,.39); }
+.option-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: #eee6d8; color: #5d5148; font-size: 17px; }
+.welcome-option.featured .option-icon { background: #557962; color: #fff; }
+.welcome-option strong, .welcome-option small { display: block; }
+.welcome-option strong { font-size: 12px; }
+.welcome-option small { margin-top: 4px; color: #83776d; font-size: 10.5px; line-height: 1.35; }
+.option-arrow { color: #95887c; font-size: 18px; }
+.welcome-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 17px; padding-top: 15px; border-top: 1px solid rgba(73,59,48,.1); color: #95897e; font-size: 10px; }
+.welcome-foot button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: #65584e; cursor: pointer; font-size: 10px; font-weight: 760; }
 
 /* Project workspace and search */
 .search-panel { position: fixed; z-index: 44; top: 88px; left: 20px; width: min(390px, calc(100vw - 40px)); max-height: calc(100vh - 125px); padding: 15px; border: 1px solid rgba(73,59,48,.12); border-radius: 18px; background: rgba(251,248,241,.98); box-shadow: var(--shadow); backdrop-filter: blur(18px); overflow: hidden; }
@@ -324,6 +399,7 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
   .layout-control { display: none; }
   .topbar { grid-template-columns: auto minmax(0,1fr) auto; }
   .map-actions button:nth-child(8), .map-actions button:nth-child(9) { display: none; }
+  .map-actions #moreBtn { display: grid; place-items: center; }
 }
 @media (max-width: 900px) {
   .layout-control { display: none; }
@@ -348,6 +424,36 @@ kbd { padding: 5px 7px; border: 1px solid rgba(73,59,48,.1); border-bottom-width
   .statusbar { max-width: calc(100vw - 24px); }
   #mapStats, .statusbar .separator { display: none; }
   .drawer { top: 8px; right: 8px; bottom: 8px; width: calc(100vw - 16px); }
+  .welcome-card { width: calc(100vw - 20px); max-height: calc(100vh - 20px); padding: 22px 16px 16px; border-radius: 20px; overflow: auto; }
+  .welcome-options { gap: 6px; }
+  .welcome-option { min-height: 62px; padding: 9px 10px; }
+  .welcome-option small { font-size: 10px; }
+  .welcome-foot { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .welcome-foot button { width: 100%; }
+  .publish-actions { grid-template-columns: 1fr; }
+  .recovery-banner { align-items: stretch; flex-direction: column; gap: 11px; }
+  .recovery-actions { justify-content: flex-end; }
+}
+
+@media (max-width: 390px) {
+  .topbar { left: 6px; right: 6px; width: calc(100vw - 12px); transform: none; padding-left: 8px; padding-right: 7px; border-radius: 16px; }
+  .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+  .identity { gap: 7px; }
+  .identity strong { max-width: 145px; font-size: 12px; }
+  .tool { font-size: 10px; }
+  .statusbar { bottom: 8px; }
+  .canvas-empty-state { padding: 26px 18px; }
+  .canvas-empty-state h1 { font-size: 28px; }
+}
+
+@media (min-width: 601px) and (max-width: 820px) {
+  .topbar { width: calc(100vw - 20px); }
+  .tool { padding: 0 8px; }
+  .drawer { width: min(540px, calc(100vw - 20px)); }
+}
+
+@media (min-resolution: 1.5dppx) {
+  .topbar, .drawer, .welcome-card { border-width: 1px; }
 }
 
 button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:focus-visible { outline: 3px solid #326ca8; outline-offset: 3px; }
@@ -419,8 +525,10 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
 </head>
 <body>
   <div class="app">
+    <a class="skip-link" href="#workspace">Pular para o canvas</a>
     <main class="workspace" id="workspace" aria-label="Canvas de mapa hexagonal">
       <div class="paper"></div>
+      <section class="canvas-empty-state" id="canvasEmptyState" hidden aria-live="polite"></section>
       <div class="world" id="world">
         <svg class="axis-layer" id="axisLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
         <svg class="cluster-layer" id="clusterLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
@@ -464,6 +572,7 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
         <button id="fitBtn" title="Ajustar mapa (0)">⌗</button>
         <button id="importBtn" title="Importar JSON">⇧</button>
         <button id="exportBtn" title="Exportar JSON">⇩</button>
+        <button id="presentationBtn" title="Abrir apresentação (P)" aria-label="Abrir apresentação">◉</button>
         <button id="resetBtn" title="Restaurar demonstração">↺</button>
         <button id="helpBtn" title="Ajuda">?</button>
         <button id="moreBtn" title="Mais ações" aria-label="Mais ações" aria-expanded="false">•••</button>
@@ -474,6 +583,7 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
       <button data-action="undoBtn">↶ Desfazer</button><button data-action="redoBtn">↷ Refazer</button>
       <button data-action="fitBtn">⌗ Ajustar mapa</button><button data-action="importBtn">⇧ Importar JSON</button>
       <button data-action="exportBtn">⇩ Exportar JSON</button><button data-action="resetBtn">↺ Restaurar demonstração</button>
+      <button data-action="presentationBtn">◉ Abrir apresentação</button>
       <button data-action="helpBtn">? Ajuda</button>
     </div>
 
@@ -510,7 +620,7 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
       <div class="search-results" id="searchResults" role="listbox"></div>
     </section>
 
-    <aside class="drawer" id="drawer" role="dialog" aria-label="Detalhes do mapa" aria-live="polite">
+    <aside class="drawer" id="drawer" role="dialog" aria-label="Detalhes do mapa" aria-live="polite" aria-hidden="true" inert hidden>
       <div class="drawer-top-actions">
         <button id="drawerExpand" title="Expandir leitura" aria-label="Expandir leitura" aria-expanded="false">⤢</button>
         <button class="drawer-close" id="drawerClose" aria-label="Fechar">×</button>
@@ -518,8 +628,9 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
       <div id="drawerContent"></div>
     </aside>
 
-    <div class="help-popover" id="helpPopover" hidden>
-      <div class="popover-head"><strong>Como usar</strong><button id="closeHelp">×</button></div>
+    <div class="help-popover" id="helpPopover" hidden role="dialog" aria-label="Ajuda e atalhos">
+      <div class="popover-head"><strong>Como usar</strong><button id="closeHelp" aria-label="Fechar ajuda">×</button></div>
+      <p class="help-intro">O mapa é seu: arraste para organizar, abra um hexágono para ler e salve a fonte quando estiver pronto.</p>
       <div class="help-grid">
         <div><kbd>Arrastar hex</kbd><span>move, separa ou junta automaticamente</span></div>
         <div><kbd>Arrastar cluster</kbd><span>move todo o honeycomb</span></div>
@@ -529,7 +640,26 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
         <div><kbd>Texto</kbd><span>insere anotação Markdown no canvas</span></div>
         <div><kbd>Scroll</kbd><span>zoom</span></div>
         <div><kbd>Ctrl/Cmd + Z</kbd><span>desfazer</span></div>
+        <div><kbd>?</kbd><span>abrir esta ajuda</span></div>
+        <div><kbd>P</kbd><span>modo apresentação</span></div>
       </div>
+    </div>
+
+    <div class="recovery-banner" id="recoveryBanner" hidden role="status" aria-live="polite"></div>
+
+    <div class="welcome-overlay" id="welcomeOverlay" hidden>
+      <section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle" aria-describedby="welcomeDescription">
+        <div class="welcome-brand"><span class="brand-mark">⬢</span><span>HEXAMAP STUDIO</span><span class="welcome-version">V10</span></div>
+        <div class="welcome-copy"><p class="eyebrow">UM ESPAÇO PARA PENSAR COM FORMA</p><h1 id="welcomeTitle">O que você quer mapear?</h1><p id="welcomeDescription">Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.</p><label class="welcome-title-field" for="welcomeProjectTitle"><span>Nome do projeto <em>(opcional)</em></span><input id="welcomeProjectTitle" value="Meu primeiro mapa" autocomplete="off" /></label></div>
+        <div class="welcome-options" role="list">
+          <button class="welcome-option featured" data-start-mode="empty"><span class="option-icon">＋</span><span><strong>Projeto vazio</strong><small>Para começar do zero, no seu ritmo.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Usar um template</strong><small>Pergunta, sinais e próximos movimentos.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="demo"><span class="option-icon">◌</span><span><strong>Explorar demonstração</strong><small>Veja um mapa completo antes de criar o seu.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="folder"><span class="option-icon">▣</span><span><strong>Abrir projeto da pasta</strong><small>Leia notas Markdown que já existem no seu computador.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="bundle"><span class="option-icon">⇧</span><span><strong>Importar bundle</strong><small>Abra um pacote portátil, sem servidor ou conta.</small></span><span class="option-arrow">→</span></button>
+        </div>
+        <div class="welcome-foot"><span>Você poderá mudar de ideia depois.</span><button id="welcomeClose">Continuar com a demonstração</button></div>
+      </section>
     </div>
 
     <div class="tooltip" id="tooltip" hidden></div>
@@ -1223,12 +1353,48 @@ const MANIFEST_PATH = '.hexmap/map.json';
 const PROJECT_PATH = 'hexmap.yaml';
 const RESERVED = new Set(['id', 'title', 'summary', 'cluster', 'tags', 'visual', 'hexmap']);
 
+/**
+ * Only portable, relative Markdown paths may be persisted in a workspace.
+ * This guard is intentionally browser-side as well as server-side: a selected
+ * directory is still untrusted input, and File System Access must never be
+ * allowed to escape its root.
+ */
+function validateSourcePath(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('sourcePath vazio');
+  const path = value.trim().replaceAll('\\', '/');
+  if (path.length > 240 || path.startsWith('/') || /^[A-Za-z]:\//.test(path)) throw new Error(`sourcePath inseguro: ${value}`);
+  const parts = path.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.'))) throw new Error(`sourcePath inseguro: ${value}`);
+  if (!/\.md$/i.test(path) || parts.some((part) => part === '.hexmap' || part === '.git')) throw new Error(`sourcePath deve apontar para uma nota Markdown: ${value}`);
+  return path;
+}
+
+function fingerprintText(value) {
+  const text = String(value ?? '');
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${text.length}:${(hash >>> 0).toString(16)}`;
+}
+
+class WorkspaceConflictError extends Error {
+  constructor(path) {
+    super(`Arquivo alterado fora do HexMap: ${path}`);
+    this.name = 'WorkspaceConflictError';
+    this.code = 'WORKSPACE_CONFLICT';
+    this.path = path;
+  }
+}
+
 function slugifyFile(value) {
   return String(value || 'nota').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'nota';
 }
 
 function parseNote(text, path = '') {
+  if (path) path = validateSourcePath(path);
   const document = parseMarkdownDocument(text);
   const metadata = document.frontmatter;
   const fileName = path.split('/').pop()?.replace(/\.md$/i, '') || 'Nota';
@@ -1265,7 +1431,7 @@ function defaultVisual() {
 }
 
 function createWorkspaceMap(notes, manifest = {}, project = {}) {
-  const saved = new Map((manifest.hexagons || []).map((item) => [item.id, item]));
+  const saved = new Map((manifest.hexagons || []).map((item) => [item.id, { ...item, sourcePath: item.sourcePath ? validateSourcePath(item.sourcePath) : undefined }]));
   const clusterIds = [...new Set(notes.map((note) => note.cluster).filter(Boolean))];
   const savedClusters = new Map((manifest.clusters || []).map((cluster) => [cluster.id, cluster]));
   const clusters = clusterIds.map((id, index) => ({
@@ -1324,7 +1490,7 @@ function createLayoutManifest(map) {
     workspaceVersion: WORKSPACE_VERSION, schemaVersion: map.schemaVersion, id: map.id, title: map.title,
     description: map.description || '', createdAt: map.createdAt, updatedAt: new Date().toISOString(),
     layout: map.layout, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
-    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath, q, r, clusterId, axisPosition, visual })),
+    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition, visual })),
     clusters: map.clusters, relations: map.relations, annotations: map.annotations,
   };
 }
@@ -1337,7 +1503,12 @@ function workspaceDiagnostics(notes, manifest = {}) {
     ids.set(note.id, note.sourcePath);
     if (!note.title) issues.push({ severity: 'warning', code: 'missing-title', message: `Nota sem título: ${note.sourcePath}`, paths: [note.sourcePath] });
   }
-  for (const item of manifest.hexagons || []) if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  for (const item of manifest.hexagons || []) {
+    if (item.sourcePath) {
+      try { validateSourcePath(item.sourcePath); } catch (error) { issues.push({ severity: 'error', code: 'unsafe-source-path', message: error.message, paths: [String(item.sourcePath)] }); }
+    }
+    if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  }
   return issues;
 }
 
@@ -1347,6 +1518,10 @@ async function readTextFile(root, path) {
   for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
   const handle = await directory.getFileHandle(parts.at(-1));
   return (await handle.getFile()).text();
+}
+
+async function tryReadTextFile(root, path) {
+  try { return await readTextFile(root, path); } catch { return null; }
 }
 
 async function writeTextFile(root, path, text) {
@@ -1377,22 +1552,46 @@ async function openDirectoryWorkspace(directoryHandle) {
   let project = {};
   try { project = parseMarkdownDocument(`---\n${await readTextFile(directoryHandle, PROJECT_PATH)}\n---\n`).frontmatter; } catch {}
   const notes = rawFiles.map((file) => parseNote(file.text, file.path));
-  return { name: directoryHandle.name, directoryHandle, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project) };
+  return {
+    name: directoryHandle.name,
+    directoryHandle,
+    notes,
+    originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])),
+    fingerprints: new Map(rawFiles.map((file) => [file.path, fingerprintText(file.text)])),
+    manifest,
+    project,
+    diagnostics: workspaceDiagnostics(notes, manifest),
+    map: createWorkspaceMap(notes, manifest, project),
+  };
 }
 
 async function saveDirectoryWorkspace(workspace, map) {
+  const nextFingerprints = new Map(workspace.fingerprints || []);
+  const pendingNotes = [];
   for (const entity of map.hexagons) {
-    const path = entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`;
+    const path = validateSourcePath(entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`);
     entity.sourcePath = path;
-    await writeTextFile(workspace.directoryHandle, path, serializeNote(entity, workspace.originals.get(entity.id) || {}));
+    const current = await tryReadTextFile(workspace.directoryHandle, path);
+    const expected = workspace.fingerprints?.get(path);
+    if (expected && fingerprintText(current) !== expected) throw new WorkspaceConflictError(path);
+    const serialized = serializeNote(entity, workspace.originals.get(entity.id) || {});
+    pendingNotes.push({ path, serialized });
+    nextFingerprints.set(path, fingerprintText(serialized));
   }
-  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`);
-  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`);
+  for (const { path, serialized } of pendingNotes) await writeTextFile(workspace.directoryHandle, path, serialized);
+  const manifestText = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
+  const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
+  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, manifestText);
+  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, projectText);
+  workspace.fingerprints = nextFingerprints;
   return { savedAt: new Date().toISOString(), files: map.hexagons.length + 1 };
 }
 
 function createPortableBundle(map, originals = new Map()) {
-  const files = Object.fromEntries(map.hexagons.map((entity) => [entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`, serializeNote(entity, originals.get(entity.id) || {})]));
+  const files = Object.fromEntries(map.hexagons.map((entity) => {
+    const path = validateSourcePath(entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`);
+    return [path, serializeNote(entity, originals.get(entity.id) || {})];
+  }));
   files[MANIFEST_PATH] = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
   files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
   return { format: 'hexmap-workspace', version: WORKSPACE_VERSION, files };
@@ -1400,6 +1599,10 @@ function createPortableBundle(map, originals = new Map()) {
 
 function openPortableBundle(bundle) {
   if (bundle?.format !== 'hexmap-workspace' || !bundle.files) throw new Error('Bundle de workspace inválido');
+  for (const path of Object.keys(bundle.files)) {
+    if (path !== MANIFEST_PATH && path !== PROJECT_PATH) validateSourcePath(path);
+    if (typeof bundle.files[path] !== 'string') throw new Error(`Conteúdo inválido no bundle: ${path}`);
+  }
   const notes = Object.entries(bundle.files).filter(([path]) => /\.md$/i.test(path)).map(([path, text]) => parseNote(text, path));
   const manifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
   return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project: {}, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, {}) };
@@ -1599,12 +1802,93 @@ function createInitialMap() {
   };
 }
 
+/**
+ * A deliberately small starter map for a first project. Content stays in the
+ * same canonical shape as the demonstration map, but starts with no notes so
+ * the first decision is the user's rather than ours.
+ */
+function createEmptyMap(title = 'Meu primeiro mapa') {
+  const now = new Date().toISOString();
+  return {
+    $schema: './schemas/hexmap.schema.json',
+    schemaVersion: '1.0.0',
+    id: String(title || 'Meu primeiro mapa').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'meu-primeiro-mapa',
+    title: title || 'Meu primeiro mapa',
+    description: 'Um espaço para organizar ideias, evidências e relações.',
+    createdAt: now,
+    updatedAt: now,
+    layout: {
+      type: 'free',
+      viewport: { x: 0, y: 0, zoom: 1 },
+      axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } },
+    },
+    fieldDefinitions: [],
+    styleRules: { colorByField: null, colorMap: {} },
+    hexagons: [],
+    clusters: [],
+    relations: [],
+    annotations: [],
+    nextEntity: 1,
+    nextCluster: 1,
+    nextRelation: 1,
+    nextAnnotation: 1,
+    paletteCursor: 0,
+  };
+}
+
+/**
+ * A tiny editorial template gives a new project useful structure without
+ * importing the full demo subject matter.
+ */
+function createTemplateMap(title = 'Mapa de projeto') {
+  const map = createEmptyMap(title);
+  map.description = 'Template editorial para uma pergunta, seus sinais e próximos movimentos.';
+  map.fieldDefinitions = [
+    { key: 'status', label: 'Status', type: 'select', options: ['rascunho', 'em-analise', 'validado'] },
+    { key: 'evidence', label: 'Evidência', type: 'select', options: ['exploratoria', 'moderada', 'forte'] },
+  ];
+  const colors = [PALETTE[0], PALETTE[1], PALETTE[2]];
+  const groups = [
+    ['pergunta', 'Pergunta', 'O que queremos compreender ou tornar visível?', -2, 0, 'rascunho'],
+    ['sinais', 'Sinais', 'Que observações, relatos ou dados sustentam a leitura?', 0, 0, 'em-analise'],
+    ['movimentos', 'Movimentos', 'Que hipótese, decisão ou experimento vem a seguir?', 2, 0, 'rascunho'],
+  ];
+  map.clusters = groups.map(([id, clusterTitle, description], index) => ({
+    id,
+    title: clusterTitle,
+    description,
+    bodyMarkdown: `## ${clusterTitle}\n\n${description}`,
+    color: colors[index], tags: [], fields: {}, label: { mode: 'auto', offsetX: 0, offsetY: 0 },
+  }));
+  map.hexagons = groups.map(([id, nodeTitle, description, q, r, status], index) => ({
+    id,
+    title: nodeTitle,
+    summary: description,
+    description,
+    bodyMarkdown: `## ${nodeTitle}\n\n${description}\n\n### Notas\n\nAdicione conteúdo em Markdown aqui.`,
+    tags: ['começo'],
+    fields: { status, evidence: 'exploratoria' },
+    visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } },
+    q, r, clusterId: id, axisPosition: null,
+  }));
+  map.relations = [
+    { id: 'r1', source: 'pergunta', target: 'sinais', label: 'investiga', routing: { mode: 'auto', offset: { along: 0, perpendicular: .2 } } },
+    { id: 'r2', source: 'sinais', target: 'movimentos', label: 'informa', routing: { mode: 'auto', offset: { along: 0, perpendicular: .2 } } },
+  ];
+  map.nextEntity = 4;
+  map.nextRelation = 3;
+  map.paletteCursor = 3;
+  return map;
+}
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };
 // Kept stable so V9 browser sessions migrate into V10 without data loss.
 const STORAGE_KEY = 'hexmap-studio-v9';
+const ONBOARDING_KEY = 'hexmap-studio-onboarding-v1';
+const RECOVERY_KEY = 'hexmap-studio-recovery-v1';
 const COMPACT_SLOTS = [
   {q:0,r:0},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1},
   {q:2,r:-1},{q:2,r:0},{q:1,r:1},{q:0,r:2},{q:-1,r:2},{q:-2,r:2},{q:-2,r:1},{q:-2,r:0},
@@ -1641,6 +1925,8 @@ const mapSearch = $('#mapSearch');
 const searchResults = $('#searchResults');
 const searchSummary = $('#searchSummary');
 const workspaceBundleInput = $('#workspaceBundleInput');
+const welcomeOverlay = $('#welcomeOverlay');
+const recoveryBanner = $('#recoveryBanner');
 
 const state = {
   map: loadMap(),
@@ -1673,10 +1959,51 @@ const state = {
   workspaceBusy: false,
   searchOpen: false,
   searchQuery: '',
+  presentation: false,
+  readOnly: false,
+  onboardingOpen: false,
+  recoveryCandidate: null,
+  recoveryOpen: false,
+  conflict: null,
 };
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
 state.ty = Number(state.map.layout?.viewport?.y) || 0;
+state.recoveryCandidate = loadRecoveryCandidate();
+state.recoveryOpen = Boolean(state.recoveryCandidate && workspaceSnapshot() !== state.recoveryCandidate.snapshot);
+
+function loadRecoveryCandidate() {
+  try {
+    const raw = sessionStorage.getItem(RECOVERY_KEY);
+    if (!raw) return null;
+    const candidate = JSON.parse(raw);
+    if (!candidate?.map || typeof candidate.map !== 'object' || !candidate.snapshot) return null;
+    return candidate;
+  } catch { return null; }
+}
+
+function hasStorageKey(key) {
+  try { return Boolean(window.localStorage?.getItem(key)); } catch { return false; }
+}
+
+function isFirstRun() {
+  return !hasStorageKey(ONBOARDING_KEY) && ['http:', 'https:', 'file:'].includes(window.location.protocol);
+}
+
+function markOnboardingSeen() {
+  try { localStorage.setItem(ONBOARDING_KEY, 'seen'); } catch {}
+}
+
+function hasUnsavedWork() {
+  return Boolean(state.workspace?.directoryHandle && state.workspace.lastSavedMap !== workspaceSnapshot());
+}
+
+function persistRecovery() {
+  if (!hasUnsavedWork()) return;
+  try {
+    sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ map: state.map, snapshot: workspaceSnapshot(), savedAt: new Date().toISOString(), workspaceName: state.workspace?.name || null }));
+  } catch {}
+}
 
 function clone(value) {
   return structuredClone(value);
@@ -1770,7 +2097,7 @@ function workspaceSnapshot() {
 
 function restoreSnapshot(snapshot) {
   state.map = JSON.parse(snapshot);
-  clearSelection();
+  clearSelection({ keepWorkspace: Boolean(state.workspace) });
   render();
   saveMap();
 }
@@ -1816,11 +2143,14 @@ function saveMap() {
       const dirty = state.workspace.lastSavedMap !== workspaceSnapshot();
       const cleanLabel = state.workspace.directoryHandle ? 'pasta sincronizada' : 'bundle carregado';
       const dirtyLabel = state.workspace.directoryHandle ? 'alterações não gravadas' : 'exporte o bundle para salvar';
-      saveStatus.innerHTML = dirty ? `<i class="dirty"></i> ${dirtyLabel}` : `<i></i> ${cleanLabel}`;
+      saveStatus.innerHTML = state.conflict
+        ? '<i class="conflict"></i> conflito externo'
+        : dirty ? `<i class="dirty"></i> ${dirtyLabel}` : `<i></i> ${cleanLabel}`;
     } else saveStatus.innerHTML = '<i></i> salvo localmente';
   } catch {
     saveStatus.innerHTML = '<i></i> sessão temporária';
   }
+  persistRecovery();
 }
 
 function entityById(id) {
@@ -2122,6 +2452,8 @@ function clusterGeometry(clusterId) {
 
 function render() {
   document.documentElement.dataset.hexmapPreset = state.map.styleRules?.preset || 'editorial';
+  document.body.classList.toggle('presentation-mode', state.presentation);
+  document.body.classList.toggle('read-only-mode', state.readOnly);
   mapTitle.textContent = state.map.title;
   layoutSelect.value = state.map.layout.type;
   renderControls();
@@ -2133,9 +2465,12 @@ function render() {
   renderDrawer();
   renderSelectionToolbar();
   renderStats();
+  renderEmptyState();
+  renderRecoveryBanner();
   applySearchFilter();
   applyTransform();
   saveMap();
+  lockEditorControls();
 }
 
 function renderControls() {
@@ -2148,6 +2483,9 @@ function renderControls() {
   $('#redoBtn').disabled = state.future.length === 0;
   $('#projectBtn').classList.toggle('active-context', Boolean(state.workspace));
   $('#searchBtn').classList.toggle('active-context', state.searchOpen);
+  $('#presentationBtn')?.classList.toggle('active-context', state.presentation);
+  $('#presentationBtn')?.setAttribute('aria-label', state.presentation ? 'Sair da apresentação' : 'Abrir apresentação');
+  $('#presentationBtn')?.setAttribute('title', state.presentation ? 'Sair da apresentação (Esc)' : 'Abrir apresentação (P)');
 
   connectBanner.hidden = state.tool !== 'connect';
   if (state.tool === 'connect') {
@@ -2318,7 +2656,7 @@ function renderClusters() {
       label.style.top = `${rect.minY}px`;
       label.style.width = `${rect.width}px`;
       label.style.setProperty('--cluster-color', cluster.color);
-      label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} hexágonos</small><span class="grip" aria-hidden="true">⠿</span>`;
+      label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} ${members.length === 1 ? 'hexágono' : 'hexágonos'}</small><span class="grip" aria-hidden="true">⠿</span>`;
       clusterLabelLayer.appendChild(label);
     });
     clusterLabelLayer.querySelectorAll('[data-cluster-label]').forEach((label) => {
@@ -2375,7 +2713,7 @@ function renderClusters() {
     label.style.top = `${rect.minY}px`;
     label.style.width = `${rect.width}px`;
     label.style.setProperty('--cluster-color', cluster.color);
-    label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} hexágonos</small><span class="grip" aria-hidden="true">⠿</span>`;
+    label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} ${members.length === 1 ? 'hexágono' : 'hexágonos'}</small><span class="grip" aria-hidden="true">⠿</span>`;
     clusterLabelLayer.appendChild(label);
   }
 
@@ -2683,6 +3021,60 @@ function renderStats() {
   mapStats.textContent = `${state.map.hexagons.length} hexágonos · ${state.map.clusters.length} clusters · ${state.map.relations.length} relações · ${state.map.annotations.length} textos · ${clustered} agrupados`;
 }
 
+function renderEmptyState() {
+  const empty = $('#canvasEmptyState');
+  if (!empty) return;
+  const isEmpty = state.map.hexagons.length === 0 && state.map.annotations.length === 0;
+  empty.hidden = !isEmpty || state.presentation;
+  if (!isEmpty) return;
+  const connected = state.workspace?.directoryHandle;
+  empty.innerHTML = `<div class="empty-state-mark" aria-hidden="true">⬢</div>
+    <p class="eyebrow">${connected ? 'PASTA CONECTADA' : 'PROJETO NOVO'}</p>
+    <h1>Seu mapa começa aqui.</h1>
+    <p>Adicione o primeiro conceito no canvas ou abra a pasta onde suas notas já vivem.</p>
+    <div class="empty-state-actions"><button class="primary" id="emptyAddHex">Adicionar conceito</button><button id="emptyOpenProject">Abrir projeto</button></div>
+    <span class="empty-state-hint">Dica: pressione H para adicionar um hexágono.</span>`;
+  $('#emptyAddHex')?.addEventListener('click', () => { setTool('add'); showToast('Clique no canvas para posicionar o primeiro conceito'); });
+  $('#emptyOpenProject')?.addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); });
+}
+
+function renderRecoveryBanner() {
+  if (!recoveryBanner) return;
+  recoveryBanner.hidden = !state.recoveryOpen;
+  if (!state.recoveryOpen) return;
+  const when = state.recoveryCandidate?.savedAt ? new Date(state.recoveryCandidate.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  recoveryBanner.innerHTML = `<div><strong>Encontramos uma sessão não gravada${when ? ` das ${when}` : ''}.</strong><span>Seu trabalho continua local e não foi enviado para lugar nenhum.</span></div><div class="recovery-actions"><button class="primary" id="restoreRecovery">Restaurar</button><button id="dismissRecovery">Descartar</button></div>`;
+  $('#restoreRecovery')?.addEventListener('click', () => {
+    const candidate = state.recoveryCandidate;
+    if (!candidate?.map) return;
+    state.map = normalizeMap(candidate.map);
+    state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
+    state.tx = Number(state.map.layout?.viewport?.x) || 0;
+    state.ty = Number(state.map.layout?.viewport?.y) || 0;
+    state.recoveryOpen = false;
+    state.recoveryCandidate = null;
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch {}
+    clearSelection({ keepWorkspace: Boolean(state.workspace) });
+    render(); fitMap(true);
+    showToast('Sessão restaurada');
+  });
+  $('#dismissRecovery')?.addEventListener('click', () => {
+    state.recoveryOpen = false;
+    state.recoveryCandidate = null;
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch {}
+    renderRecoveryBanner();
+    showToast('Recuperação descartada');
+  });
+}
+
+function lockEditorControls() {
+  if (!state.readOnly) return;
+  drawerContent?.querySelectorAll('input, textarea, select, [data-start-edit], .drawer-actions button, [data-custom-field], #createFieldDefinition').forEach((element) => {
+    element.setAttribute('disabled', 'disabled');
+    element.setAttribute('aria-disabled', 'true');
+  });
+}
+
 function drawerTabs(items) {
   return `<div class="drawer-tabs" role="tablist">${items.map(([id, label]) => `<button role="tab" aria-selected="${state.drawerTab === id}" class="drawer-tab${state.drawerTab === id ? ' active' : ''}" data-drawer-tab="${id}">${label}</button>`).join('')}</div>`;
 }
@@ -2988,7 +3380,7 @@ function renderAnnotationDrawer(annotation) {
 
 function renderMapSettings() {
   const axes = state.map.layout.axes;
-  const tabs = [['map','Mapa'],['fields','Campos'],['style','Estilo'],['layout','Layout']];
+  const tabs = [['map','Mapa'],['fields','Campos'],['style','Estilo'],['layout','Layout'],['publish','Publicar']];
   let panel = '';
   if (state.drawerTab === 'map') {
     panel = `<div class="drawer-section"><label class="field-label" for="mapTitleInput">Título do mapa</label><input class="field-input title-input" id="mapTitleInput" value="${escapeAttr(state.map.title)}"></div><div class="drawer-section"><label class="field-label" for="mapDescriptionInput">Descrição</label><textarea class="field-textarea" id="mapDescriptionInput">${escapeHtml(state.map.description || '')}</textarea></div><div class="metric-grid"><div><span>Hexágonos</span><strong>${state.map.hexagons.length}</strong></div><div><span>Clusters</span><strong>${state.map.clusters.length}</strong></div><div><span>Schema</span><strong>${state.map.schemaVersion}</strong></div></div>`;
@@ -2997,6 +3389,8 @@ function renderMapSettings() {
   } else if (state.drawerTab === 'style') {
     const fieldOptions = `<option value="__tags__" ${state.map.styleRules.colorByField === '__tags__' ? 'selected' : ''}>Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}" ${state.map.styleRules.colorByField === field.key ? 'selected' : ''}>${escapeHtml(field.label)}</option>`).join('')}`;
     panel = `<div class="drawer-section"><label class="field-label" for="colorByField">Colorir hexágonos por campo</label><select class="field-input" id="colorByField"><option value="">Cor do cluster</option>${fieldOptions}</select></div>${state.map.styleRules.colorByField ? `<div class="style-legend">${Object.entries(state.map.styleRules.colorMap).map(([value,color]) => `<label><input type="color" data-style-color="${escapeAttr(value)}" value="${escapeAttr(color)}"><strong>${escapeHtml(value)}</strong></label>`).join('')}</div>` : ''}<div class="drawer-section"><label class="field-label" for="groupByField">Formar clusters por campo</label><div class="inline-actions"><select class="field-input" id="groupByField"><option value="">Escolha um campo</option><option value="__tags__">Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}">${escapeHtml(field.label)}</option>`).join('')}</select><button id="applyGroupByField">Aplicar</button></div><p class="drawer-note">Reorganiza o mapa a partir do campo escolhido. Para campos múltiplos e tags, o primeiro valor preenchido funciona como chave principal.</p></div>`;
+  } else if (state.drawerTab === 'publish') {
+    panel = `<div class="publish-hero"><span class="publish-icon">◉</span><div><h3>Uma leitura pronta para compartilhar</h3><p>Abra o mapa em modo apresentação para mostrar relações sem ferramentas de edição. O conteúdo permanece local.</p></div></div><div class="publish-actions"><button id="openPresentationFromPublish" class="primary">Abrir modo apresentação</button><button id="exportMapFromPublish">Exportar JSON</button><button id="exportBundleFromPublish">Exportar bundle portátil</button></div><div class="drawer-section"><h3>O que será publicado</h3><p class="drawer-note">A apresentação é somente leitura: títulos, Markdown, relações e posição visual aparecem; nenhum arquivo é enviado e nada é gravado automaticamente.</p></div>`;
   } else {
     panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Template</label><select class="field-input" id="settingsLayoutType"><option value="free" ${state.map.layout.type === 'free' ? 'selected' : ''}>Canvas livre</option><option value="axes" ${state.map.layout.type === 'axes' ? 'selected' : ''}>Eixos X/Y</option></select></div><div class="axes-settings"><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div><p class="drawer-note">No template de eixos, arrastar um hexágono atualiza seus valores X/Y e essas posições são persistidas no JSON.</p></div>`;
   }
@@ -3010,17 +3404,24 @@ function renderMapSettings() {
     $('#colorByField').addEventListener('change', () => { const before = mapSnapshot(); state.map.styleRules.colorByField = $('#colorByField').value || null; state.map.styleRules.colorMap = {}; remember(before); render(); });
     drawerContent.querySelectorAll('[data-style-color]').forEach((input) => input.addEventListener('change', () => { const before = mapSnapshot(); state.map.styleRules.colorMap[input.dataset.styleColor] = input.value; remember(before); render(); }));
     $('#applyGroupByField').addEventListener('click', () => { const key = $('#groupByField').value; if (!key) { showToast('Escolha um campo'); return; } groupByField(key); });
-  } else {
+  } else if (state.drawerTab === 'layout') {
     $('#settingsLayoutType').addEventListener('change', () => changeLayout($('#settingsLayoutType').value));
     bindTextChange('#xAxisLabel', axes.xLabel, (value) => { axes.xLabel = value || 'Eixo X'; });
     bindTextChange('#yAxisLabel', axes.yLabel, (value) => { axes.yLabel = value || 'Eixo Y'; });
     ['xMin','xMax','yMin','yMax'].forEach((id) => $(`#${id}`).addEventListener('change', () => { const before = mapSnapshot(); axes[id] = Number($(`#${id}`).value); remember(before); render(); }));
+  } else {
+    $('#openPresentationFromPublish')?.addEventListener('click', () => { state.settingsOpen = false; state.presentation = true; state.readOnly = true; state.drawerMode = 'focus'; clearSelection(); render(); fitMap(true); showToast('Modo apresentação — somente leitura'); });
+    $('#exportMapFromPublish')?.addEventListener('click', exportMap);
+    $('#exportBundleFromPublish')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
   }
 }
 
 function renderDrawer() {
   const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen);
+  drawer.hidden = !open;
   drawer.classList.toggle('open', open);
+  drawer.toggleAttribute('inert', !open);
+  drawer.setAttribute('aria-hidden', String(!open));
   drawer.classList.toggle('wide', state.drawerMode === 'wide');
   drawer.classList.toggle('focus', state.drawerMode === 'focus');
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';
@@ -3085,36 +3486,113 @@ function workspaceIssueHtml(issue) {
   return `<li class="workspace-issue ${escapeAttr(issue.severity)}"><strong>${escapeHtml(issue.code)}</strong><span>${escapeHtml(issue.message)}</span></li>`;
 }
 
+function openWelcome(mode = 'first') {
+  if (!welcomeOverlay) return;
+  if (mode === 'new' && hasUnsavedWork()) { showToast('Salve o projeto atual antes de começar outro'); return; }
+  state.onboardingOpen = true;
+  welcomeOverlay.hidden = false;
+  welcomeOverlay.dataset.mode = mode;
+  const title = $('#welcomeTitle');
+  const description = $('#welcomeDescription');
+  const titleInput = $('#welcomeProjectTitle');
+  if (mode === 'new') {
+    title.textContent = 'Comece um projeto novo';
+    description.textContent = 'Escolha uma base para começar. Você poderá editar tudo depois, mantendo seus textos como arquivos Markdown.';
+    titleInput.value = 'Meu novo mapa';
+  } else {
+    title.textContent = 'O que você quer mapear?';
+    description.textContent = 'Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.';
+  }
+  requestAnimationFrame(() => titleInput.focus());
+}
+
+function closeWelcome() {
+  if (!welcomeOverlay) return;
+  state.onboardingOpen = false;
+  welcomeOverlay.hidden = true;
+  markOnboardingSeen();
+}
+
+function startProject(mode) {
+  const title = ($('#welcomeProjectTitle')?.value || '').trim() || (mode === 'demo' ? 'Sistema organizacional' : 'Meu primeiro mapa');
+  if (mode === 'folder') {
+    closeWelcome();
+    clearSelection({ keepWorkspace: true });
+    state.workspaceOpen = true;
+    state.drawerMode = 'peek';
+    render();
+    if (typeof window.showDirectoryPicker !== 'function') showToast('Use Importar bundle neste navegador para abrir um projeto portátil');
+    else chooseWorkspaceFolder(false);
+    return;
+  }
+  if (mode === 'bundle') {
+    closeWelcome();
+    workspaceBundleInput?.click();
+    return;
+  }
+  const before = mapSnapshot();
+  state.map = normalizeMap(mode === 'template' ? createTemplateMap(title) : mode === 'demo' ? createInitialMap() : createEmptyMap(title));
+  state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
+  state.tx = Number(state.map.layout?.viewport?.x) || 0;
+  state.ty = Number(state.map.layout?.viewport?.y) || 0;
+  state.workspace = null;
+  state.conflict = null;
+  state.history = [];
+  state.future = [];
+  remember(before);
+  clearSelection();
+  closeWelcome();
+  render();
+  fitMap(true);
+  showToast(mode === 'demo' ? 'Demonstração carregada' : mode === 'template' ? 'Template criado — personalize o primeiro conceito' : 'Projeto vazio criado');
+}
+
+function openPublishPanel() {
+  clearSelection({ keepSettings: true });
+  state.settingsOpen = true;
+  state.drawerTab = 'publish';
+  state.drawerMode = 'wide';
+  render();
+}
+
 function renderWorkspaceDrawer() {
   const workspaceState = state.workspace;
   const directorySupported = typeof window.showDirectoryPicker === 'function';
   const issues = workspaceState?.diagnostics || [];
   const sourceCount = state.map.hexagons.filter((entity) => entity.sourcePath).length;
+  const dirty = hasUnsavedWork();
   drawerContent.innerHTML = `<div class="drawer-kicker">PROJETO LOCAL-FIRST</div>
     <h2>${escapeHtml(workspaceState?.name || 'Arquivos Markdown')}</h2>
-    <p class="drawer-lede">A pasta é a fonte canônica. Markdown e YAML guardam conteúdo; <code>.hexmap/map.json</code> guarda layout e relações.</p>
+    <p class="drawer-lede">Seus textos continuam em arquivos comuns. O HexMap lê e organiza esses arquivos; nada é enviado para a nuvem.</p>
     <div class="workspace-state ${workspaceState ? 'connected' : ''}">
-      <span>${workspaceState?.directoryHandle ? 'Pasta conectada' : workspaceState ? 'Bundle portátil' : 'Sessão localStorage'}</span>
+      <span>${workspaceState?.directoryHandle ? 'Pasta conectada' : workspaceState ? 'Bundle portátil' : 'Rascunho local'}</span>
       <strong>${sourceCount} de ${state.map.hexagons.length} hexágonos com arquivo</strong>
+      <small>${dirty ? 'Há mudanças no mapa esperando para serem gravadas.' : 'Tudo em dia com a fonte canônica.'}</small>
     </div>
     <div class="workspace-actions">
-      <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir pasta</button>
-      <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Usar pasta para este mapa</button>
+      <button id="openWorkspaceFolder" class="primary" ${directorySupported ? '' : 'disabled'}>Abrir projeto da pasta</button>
+      <button id="attachWorkspaceFolder" ${directorySupported ? '' : 'disabled'}>Conectar este mapa</button>
+      <button id="newProjectBtn">Novo projeto</button>
       <button id="saveWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Salvar Markdown</button>
       <button id="refreshWorkspace" ${workspaceState?.directoryHandle ? '' : 'disabled'}>Reler pasta</button>
+      <button id="backupWorkspace">Fazer backup</button>
       <button id="importWorkspaceBundle">Importar bundle</button>
       <button id="exportWorkspaceBundle">Exportar bundle</button>
     </div>
-    ${!directorySupported ? '<p class="drawer-note">Este navegador não oferece acesso direto a pastas. Use o bundle portátil; nenhum servidor ou banco é necessário.</p>' : ''}
-    <div class="drawer-section"><h3>Contrato de arquivos</h3><div class="file-contract"><code>notas/*.md</code><span>conteúdo + frontmatter</span><code>.hexmap/map.json</code><span>layout + relações</span><code>assets/</code><span>imagens relativas</span></div></div>
+    ${state.conflict ? '<div class="workspace-conflict" role="alert"><strong>Uma nota mudou fora do HexMap.</strong><span>Faça um backup, releia a pasta e confira a diferença antes de salvar novamente.</span></div>' : ''}
+    ${!directorySupported ? '<p class="drawer-note">Este navegador não abre pastas diretamente. Use um bundle portátil — o formato contém as mesmas notas e pode voltar para qualquer computador.</p>' : ''}
+    <div class="drawer-section"><h3>Como os arquivos funcionam</h3><div class="file-contract"><code>notas/*.md</code><span>onde vivem suas ideias e o frontmatter</span><code>hexmap.yaml</code><span>nome e descrição do projeto</span><code>.hexmap/map.json</code><span>posições, relações e aparência</span></div><p class="drawer-note">Abrir projeto da pasta lê uma fonte existente. Conectar este mapa usa uma pasta vazia para começar a gravar este mapa nela.</p></div>
     <div class="drawer-section"><h3>Diagnóstico</h3>${issues.length ? `<ul class="workspace-issues">${issues.map(workspaceIssueHtml).join('')}</ul>` : '<p class="empty-note">Nenhum conflito estrutural detectado.</p>'}</div>
-    ${workspaceState ? '<div class="drawer-actions"><button id="detachWorkspace">Desconectar projeto sem apagar arquivos</button></div>' : ''}`;
+    <div class="drawer-actions"><button id="publishWorkspace" class="primary">Abrir publicação</button>${workspaceState ? '<button id="detachWorkspace">Desconectar sem apagar arquivos</button>' : ''}</div>`;
   $('#openWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(false));
   $('#attachWorkspaceFolder')?.addEventListener('click', () => chooseWorkspaceFolder(true));
+  $('#newProjectBtn')?.addEventListener('click', () => openWelcome('new'));
   $('#saveWorkspace')?.addEventListener('click', saveCurrentWorkspace);
   $('#refreshWorkspace')?.addEventListener('click', refreshCurrentWorkspace);
+  $('#backupWorkspace')?.addEventListener('click', () => { downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}-backup.hexmap-workspace.json`); showToast('Backup portátil baixado'); });
   $('#importWorkspaceBundle')?.addEventListener('click', () => workspaceBundleInput.click());
   $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
+  $('#publishWorkspace')?.addEventListener('click', openPublishPanel);
   $('#detachWorkspace')?.addEventListener('click', () => { state.workspace = null; state.workspaceOpen = false; render(); showToast('Pasta desconectada; arquivos preservados'); });
 }
 
@@ -3129,13 +3607,15 @@ async function chooseWorkspaceFolder(attachCurrent) {
       return;
     }
     if (attachCurrent && loaded.notes.length === 0) {
-      state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], lastSavedMap: '' };
+      state.workspace = { ...loaded, map: state.map, originals: new Map(), diagnostics: [], fingerprints: new Map(), lastSavedMap: '' };
+      state.conflict = null;
       await saveCurrentWorkspace();
     } else {
       const before = mapSnapshot();
       state.workspace = loaded;
       state.map = normalizeMap(loaded.map);
       state.workspace.lastSavedMap = workspaceSnapshot();
+      state.conflict = null;
       remember(before); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true);
       showToast(`${loaded.notes.length} notas Markdown carregadas`);
     }
@@ -3148,11 +3628,20 @@ async function saveCurrentWorkspace() {
   if (!state.workspace?.directoryHandle || state.workspaceBusy) return;
   state.workspaceBusy = true;
   try {
+    for (const entity of state.map.hexagons) if (entity.sourcePath) validateSourcePath(entity.sourcePath);
     const result = await saveDirectoryWorkspace(state.workspace, state.map);
     state.workspace.lastSavedMap = workspaceSnapshot();
+    state.conflict = null;
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch {}
     saveMap(); renderWorkspaceDrawer();
     showToast(`${result.files} arquivos gravados com segurança`);
-  } catch (error) { showToast(`Falha ao salvar workspace: ${error.message}`); }
+  } catch (error) {
+    if (error instanceof WorkspaceConflictError || error?.code === 'WORKSPACE_CONFLICT') {
+      state.conflict = { path: error.path };
+      renderWorkspaceDrawer();
+      showToast(`Conflito em ${error.path}; nada foi sobrescrito`);
+    } else showToast(`Falha ao salvar workspace: ${error.message}`);
+  }
   finally { state.workspaceBusy = false; }
 }
 
@@ -3162,7 +3651,7 @@ async function refreshCurrentWorkspace() {
   state.workspaceBusy = true;
   try {
     const loaded = await openDirectoryWorkspace(state.workspace.directoryHandle);
-    state.workspace = loaded; state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot();
+    state.workspace = loaded; state.map = normalizeMap(loaded.map); state.workspace.lastSavedMap = workspaceSnapshot(); state.conflict = null;
     clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); fitMap(true); showToast('Pasta relida');
   } catch (error) { showToast(`Falha ao reler: ${error.message}`); }
   finally { state.workspaceBusy = false; }
@@ -3206,9 +3695,28 @@ function toggleSearch(force) {
 }
 
 function setTool(tool) {
+  if (state.readOnly) return;
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+}
+
+function togglePresentation(force) {
+  state.presentation = typeof force === 'boolean' ? force : !state.presentation;
+  state.readOnly = state.presentation;
+  if (state.presentation) {
+    state.tool = 'move';
+    state.connectSource = null;
+    clearSelection();
+    state.drawerMode = 'focus';
+    hideTooltip();
+    showToast('Modo apresentação — somente leitura');
+  } else {
+    state.drawerMode = 'peek';
+    showToast('Modo edição reativado');
+  }
+  render();
+  if (state.presentation) fitMap(true);
 }
 
 function handleEntityClick(event, entityId) {
@@ -3287,6 +3795,7 @@ function handleConnectCluster(clusterId) {
 }
 
 function handleEntityPointerDown(event, entityId) {
+  if (state.readOnly) return;
   if (event.button !== 0 || state.tool !== 'move' || event.shiftKey) return;
   event.stopPropagation();
   state.moved = false;
@@ -3299,6 +3808,7 @@ function handleEntityPointerDown(event, entityId) {
 }
 
 function handleClusterPointerDown(event, clusterId) {
+  if (state.readOnly) return;
   if (event.button !== 0 || state.tool !== 'move') return;
   event.stopPropagation();
   state.moved = false;
@@ -3313,6 +3823,7 @@ function handleClusterPointerDown(event, clusterId) {
 }
 
 function handleAnnotationPointerDown(event, annotationId) {
+  if (state.readOnly) return;
   if (event.button !== 0 || state.tool !== 'move') return;
   if (event.target.closest('a,button,input,textarea')) return;
   event.stopPropagation();
@@ -3807,6 +4318,12 @@ workspace.addEventListener('wheel', (event) => {
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('resize', () => fitMap(false));
+window.addEventListener('beforeunload', (event) => {
+  if (!hasUnsavedWork()) return;
+  persistRecovery();
+  event.preventDefault();
+  event.returnValue = 'Há alterações ainda não gravadas na pasta conectada.';
+});
 window.addEventListener('keydown', (event) => {
   const meta = event.ctrlKey || event.metaKey;
   if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
@@ -3814,8 +4331,13 @@ window.addEventListener('keydown', (event) => {
   const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable;
   if (editing && event.key !== 'Escape') return;
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
-  if (event.key === 'Escape') { state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; $('#mobileActions').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); render(); }
+  if (event.key === 'Escape') {
+    if (state.presentation) { togglePresentation(false); return; }
+    state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; $('#mobileActions').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); render();
+  }
+  if (event.key === '?' || (event.key === '/' && event.shiftKey)) { event.preventDefault(); helpPopover.hidden = !helpPopover.hidden; if (!helpPopover.hidden) $('#closeHelp')?.focus(); }
   if (event.key === '0') fitMap(true);
+  if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePresentation(); return; }
   if (event.key.toLowerCase() === 'v') setTool('move');
   if (event.key.toLowerCase() === 'c') setTool('connect');
   if (event.key.toLowerCase() === 'h') setTool('add');
@@ -3836,6 +4358,7 @@ $('#closeSearch').addEventListener('click', () => toggleSearch(false));
 mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
 $('#fitBtn').addEventListener('click', () => fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
+$('#presentationBtn')?.addEventListener('click', () => togglePresentation());
 $('#importBtn').addEventListener('click', () => importInput.click());
 $('#resetBtn').addEventListener('click', resetMap);
 $('#helpBtn').addEventListener('click', () => { helpPopover.hidden = !helpPopover.hidden; });
@@ -3849,6 +4372,8 @@ $('#mobileActions').querySelectorAll('[data-action]').forEach((button) => button
   $('#mobileActions').hidden = true;
   $('#moreBtn').setAttribute('aria-expanded', 'false');
 }));
+welcomeOverlay?.querySelectorAll('[data-start-mode]').forEach((button) => button.addEventListener('click', () => startProject(button.dataset.startMode)));
+$('#welcomeClose')?.addEventListener('click', () => startProject('demo'));
 $('#closeHelp').addEventListener('click', () => { helpPopover.hidden = true; });
 $('#cancelConnect').addEventListener('click', () => setTool('move'));
 $('#makeClusterBtn').addEventListener('click', formClusterFromSelection);
@@ -3935,6 +4460,7 @@ window.HexMapStudio = Object.freeze({
 
 render();
 requestAnimationFrame(() => fitMap(false));
+if (!state.recoveryOpen && isFirstRun()) requestAnimationFrame(() => openWelcome('first'));
 </script>
 </body>
 </html>

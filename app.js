@@ -799,7 +799,7 @@ function renderClusters() {
       label.style.top = `${rect.minY}px`;
       label.style.width = `${rect.width}px`;
       label.style.setProperty('--cluster-color', cluster.color);
-      label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} hexágonos</small><span class="grip" aria-hidden="true">⠿</span>`;
+      label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} ${members.length === 1 ? 'hexágono' : 'hexágonos'}</small><span class="grip" aria-hidden="true">⠿</span>`;
       clusterLabelLayer.appendChild(label);
     });
     clusterLabelLayer.querySelectorAll('[data-cluster-label]').forEach((label) => {
@@ -856,7 +856,7 @@ function renderClusters() {
     label.style.top = `${rect.minY}px`;
     label.style.width = `${rect.width}px`;
     label.style.setProperty('--cluster-color', cluster.color);
-    label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} hexágonos</small><span class="grip" aria-hidden="true">⠿</span>`;
+    label.innerHTML = `<span class="cluster-kicker">CLUSTER</span><strong>${escapeHtml(cluster.title)}</strong><small>${members.length} ${members.length === 1 ? 'hexágono' : 'hexágonos'}</small><span class="grip" aria-hidden="true">⠿</span>`;
     clusterLabelLayer.appendChild(label);
   }
 
@@ -1561,7 +1561,10 @@ function renderMapSettings() {
 
 function renderDrawer() {
   const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen);
+  drawer.hidden = !open;
   drawer.classList.toggle('open', open);
+  drawer.toggleAttribute('inert', !open);
+  drawer.setAttribute('aria-hidden', String(!open));
   drawer.classList.toggle('wide', state.drawerMode === 'wide');
   drawer.classList.toggle('focus', state.drawerMode === 'focus');
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';

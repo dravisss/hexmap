@@ -59,7 +59,8 @@
       "capture_project",
       "audit_project",
       "export_project",
-      "import_project"
+      "import_project",
+      "publish_project"
     ],
     "readOnlyCall": true,
     "stderr": ""

@@ -185,6 +185,13 @@ expected = {
     'workspace_bundle_connected': True,
     'workspace_export_format': 'hexmap-workspace',
     'workspace_export_markdown': True,
+    'responsive_all_inside': True,
+    'zoom_200_layout_equivalent': True,
+    'keyboard_help': True,
+    'closed_drawer_hidden': True,
+    'tablet_overflow_menu': True,
+    'presentation_read_only': True,
+    'presentation_chrome_clean': True,
     'errors': [],
 }
 for key, value in expected.items():
@@ -202,6 +209,9 @@ if missing_previews:
     raise SystemExit(f'FAIL missing previews: {missing_previews}')
 for name in preview_names:
     assert (ROOT / 'previews' / name).stat().st_size > 10_000, f'preview too small: {name}'
+for name in ['viewport-320.png', 'viewport-375.png', 'viewport-768.png', 'viewport-1440.png', 'presentation-tablet.png']:
+    path = ROOT / 'previews' / 'audit' / name
+    assert path.exists() and path.stat().st_size > 10_000, f'audit preview missing or too small: {name}'
 print('PASS preview evidence')
 
 html = (ROOT / 'index.html').read_text(encoding='utf-8')

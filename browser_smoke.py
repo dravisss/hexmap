@@ -240,6 +240,47 @@ with sync_playwright() as p:
     report['workspace_export_format'] = workspace_export.get('format')
     report['workspace_export_markdown'] = any(path.endswith('.md') for path in workspace_export.get('files', {}))
 
+    print('STAGE responsive and accessibility', flush=True)
+    # Responsive chrome, keyboard discovery and presentation mode. The 320 px
+    # viewport is also stricter than a 1440 px browser zoomed to 200%.
+    close_drawer()
+    page.locator('#resetBtn').evaluate('e => e.click()')
+    page.wait_for_timeout(320)
+    page.evaluate('document.querySelector("#toast").hidden = true')
+    responsive = {}
+    for width, height in ((320, 720), (375, 812), (768, 1024), (1440, 900)):
+        page.set_viewport_size({'width': width, 'height': height})
+        page.wait_for_timeout(220)
+        page.locator('#fitBtn').evaluate('e => e.click()')
+        page.wait_for_timeout(220)
+        topbar = page.locator('.topbar').bounding_box()
+        inside = bool(topbar and topbar['x'] >= -0.5 and topbar['x'] + topbar['width'] <= width + 0.5)
+        responsive[str(width)] = {
+            'topbar_inside_viewport': inside,
+            'project_visible': page.locator('#projectBtn').is_visible(),
+            'search_visible': page.locator('#searchBtn').is_visible(),
+        }
+        page.screenshot(path=str(audit / f'viewport-{width}.png'))
+    report['responsive_viewports'] = responsive
+    report['responsive_all_inside'] = all(item['topbar_inside_viewport'] for item in responsive.values())
+    report['zoom_200_layout_equivalent'] = responsive['320']['topbar_inside_viewport']
+
+    page.set_viewport_size({'width': 768, 'height': 1024})
+    page.keyboard.press('?')
+    page.wait_for_timeout(120)
+    report['keyboard_help'] = page.locator('#helpPopover').is_visible() and page.locator('#closeHelp').evaluate('e => document.activeElement === e')
+    page.keyboard.press('Escape')
+    report['closed_drawer_hidden'] = page.locator('#drawer').is_hidden() and page.locator('#drawer').get_attribute('aria-hidden') == 'true'
+    page.locator('#moreBtn').click()
+    report['tablet_overflow_menu'] = page.locator('[data-action="presentationBtn"]').is_visible()
+    page.locator('[data-action="presentationBtn"]').click()
+    page.wait_for_timeout(260)
+    page.evaluate('document.querySelector("#toast").hidden = true')
+    report['presentation_read_only'] = page.locator('body').evaluate('e => e.classList.contains("presentation-mode") && e.classList.contains("read-only-mode")')
+    report['presentation_chrome_clean'] = page.locator('#toolHint').is_hidden() and page.locator('.statusbar').is_hidden() and page.locator('#moreBtn').is_hidden()
+    page.screenshot(path=str(audit / 'presentation-tablet.png'))
+    page.locator('#presentationBtn').click()
+
     # localStorage is exercised by the application when served from a normal origin;
     # navigation to local origins is blocked in this execution environment.
 
@@ -295,4 +336,11 @@ assert report['workspace_bundle_title'] == 'Exemplo Local-first'
 assert report['workspace_bundle_connected'] is True
 assert report['workspace_export_format'] == 'hexmap-workspace'
 assert report['workspace_export_markdown'] is True
+assert report['responsive_all_inside'] is True
+assert report['zoom_200_layout_equivalent'] is True
+assert report['keyboard_help'] is True
+assert report['closed_drawer_hidden'] is True
+assert report['tablet_overflow_menu'] is True
+assert report['presentation_read_only'] is True
+assert report['presentation_chrome_clean'] is True
 assert report['errors'] == []
