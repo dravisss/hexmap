@@ -125,7 +125,9 @@ button { color: inherit; }
 .hex-image-overlay { z-index: 3; inset: 5px 6px; opacity: 0; background: rgba(34,29,25,var(--image-overlay)); pointer-events: none; }
 .visual-cover .hex-image-overlay { opacity: 1; }
 .visual-image .hex-image-overlay { opacity: .03; }
-.hex-label { position: absolute; z-index: 5; inset: 13px 14px; display: grid; place-items: center; text-align: center; font-size: 12px; line-height: 1.14; font-weight: 720; letter-spacing: -.01em; text-wrap: balance; text-shadow: 0 1px 0 rgba(255,255,255,.9); }
+.hex-label { position: absolute; z-index: 5; inset: 13px 14px; display: grid; place-items: center; overflow: hidden; text-align: center; font-size: 12px; line-height: 1.14; font-weight: 720; letter-spacing: -.01em; text-wrap: balance; text-shadow: 0 1px 0 rgba(255,255,255,.9); }
+.hex-label.compact { letter-spacing: -.025em; }
+.hex-label.truncated { text-wrap: wrap; }
 .visual-icon .hex-label { inset: 57px 13px 10px; font-size: 9.5px; }
 .visual-cover .hex-label { color: white; text-shadow: 0 1px 4px rgba(0,0,0,.75); }
 .hex-node.ungrouped { --cluster-color: #978a7f; }
@@ -149,14 +151,12 @@ button { color: inherit; }
 .routing-control circle:active { cursor: grabbing; }
 
 /* Semantic level of detail: reduce density progressively without erasing meaning. */
-html[data-hexmap-lod="overview"] .hex-label { opacity: .5; font-size: 12px; transform: scale(1.08); transition: opacity .16s ease, transform .16s ease; }
-html[data-hexmap-lod="overview"] .hex-node.lod-anchor .hex-label { opacity: 1; font-size: 14px; font-weight: 820; transform: scale(1.28); }
+html[data-hexmap-lod="overview"] .hex-label { opacity: .72; transition: opacity .16s ease; }
 html[data-hexmap-lod="overview"] .hex-node { filter: saturate(.94); }
 html[data-hexmap-lod="overview"] .cluster-label strong { font-size: 29px; }
 html[data-hexmap-lod="overview"] .relation-path { stroke-width: 3.35; }
 html[data-hexmap-lod="overview"] .relation-label text { font-size: 13px; }
-html[data-hexmap-lod="medium"] .hex-label { opacity: .88; font-size: 12.8px; }
-html[data-hexmap-lod="medium"] .hex-node.lod-anchor .hex-label { opacity: 1; font-weight: 780; }
+html[data-hexmap-lod="medium"] .hex-label { opacity: .92; }
 html[data-hexmap-preset="minimal"] .cluster-fill { opacity: .045; }
 html[data-hexmap-preset="causal"] .relation-path { stroke-width: 3.6; }
 
@@ -2589,24 +2589,41 @@ function visualColorFor(entity, cluster) {
   return cluster?.color || '#8d8075';
 }
 
+function fitHexLabel(label) {
+  const fullText = label.textContent.trim();
+  const maxSize = Number.parseFloat(getComputedStyle(label).fontSize) || 12;
+  const minSize = 8;
+  let size = maxSize;
+  label.style.fontSize = `${size}px`;
+  while (size > minSize && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1)) {
+    size -= .5;
+    label.style.fontSize = `${size}px`;
+  }
+  label.classList.toggle('compact', size < maxSize);
+  if (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1) {
+    let low = 1;
+    let high = fullText.length;
+    let best = '…';
+    while (low <= high) {
+      const length = Math.floor((low + high) / 2);
+      const candidate = `${fullText.slice(0, length).trimEnd()}…`;
+      label.textContent = candidate;
+      if (label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1) {
+        best = candidate;
+        low = length + 1;
+      } else {
+        high = length - 1;
+      }
+    }
+    label.textContent = best;
+    label.classList.add('truncated');
+  }
+  label.title = fullText;
+}
+
 function renderNodes() {
   nodeLayer.innerHTML = '';
   const mergeNeighbors = dragNeighborEntityIds();
-  const lodAnchors = new Set();
-  for (const cluster of state.map.clusters) {
-    const members = membersOf(cluster.id);
-    if (!members.length) continue;
-    const center = members.reduce((sum, entity) => {
-      const point = positionOf(entity);
-      return { x: sum.x + point.x / members.length, y: sum.y + point.y / members.length };
-    }, { x: 0, y: 0 });
-    const anchor = members.reduce((closest, entity) => {
-      const point = positionOf(entity);
-      const distance = Math.hypot(point.x - center.x, point.y - center.y);
-      return !closest || distance < closest.distance ? { id: entity.id, distance } : closest;
-    }, null);
-    if (anchor) lodAnchors.add(anchor.id);
-  }
   for (const entity of state.map.hexagons) {
     const cluster = entity.clusterId ? clusterById(entity.clusterId) : null;
     const position = positionOf(entity);
@@ -2617,7 +2634,7 @@ function renderNodes() {
     const color = visualColorFor(entity, cluster);
     const node = document.createElement('button');
     node.type = 'button';
-    node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${lodAnchors.has(entity.id) || !cluster ? ' lod-anchor' : ''}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
+    node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
     node.dataset.entity = entity.id;
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
@@ -2640,6 +2657,8 @@ function renderNodes() {
       <span class="hex-grain"></span>
       ${showLabel ? `<span class="hex-label">${escapeHtml(entity.title)}</span>` : ''}`;
     nodeLayer.appendChild(node);
+    const label = node.querySelector('.hex-label');
+    if (label) fitHexLabel(label);
   }
 
   nodeLayer.querySelectorAll('[data-entity]').forEach((node) => {

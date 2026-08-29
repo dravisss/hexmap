@@ -1012,24 +1012,41 @@ function visualColorFor(entity, cluster) {
   return cluster?.color || '#8d8075';
 }
 
+function fitHexLabel(label) {
+  const fullText = label.textContent.trim();
+  const maxSize = Number.parseFloat(getComputedStyle(label).fontSize) || 12;
+  const minSize = 8;
+  let size = maxSize;
+  label.style.fontSize = `${size}px`;
+  while (size > minSize && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1)) {
+    size -= .5;
+    label.style.fontSize = `${size}px`;
+  }
+  label.classList.toggle('compact', size < maxSize);
+  if (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1) {
+    let low = 1;
+    let high = fullText.length;
+    let best = '…';
+    while (low <= high) {
+      const length = Math.floor((low + high) / 2);
+      const candidate = `${fullText.slice(0, length).trimEnd()}…`;
+      label.textContent = candidate;
+      if (label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1) {
+        best = candidate;
+        low = length + 1;
+      } else {
+        high = length - 1;
+      }
+    }
+    label.textContent = best;
+    label.classList.add('truncated');
+  }
+  label.title = fullText;
+}
+
 function renderNodes() {
   nodeLayer.innerHTML = '';
   const mergeNeighbors = dragNeighborEntityIds();
-  const lodAnchors = new Set();
-  for (const cluster of state.map.clusters) {
-    const members = membersOf(cluster.id);
-    if (!members.length) continue;
-    const center = members.reduce((sum, entity) => {
-      const point = positionOf(entity);
-      return { x: sum.x + point.x / members.length, y: sum.y + point.y / members.length };
-    }, { x: 0, y: 0 });
-    const anchor = members.reduce((closest, entity) => {
-      const point = positionOf(entity);
-      const distance = Math.hypot(point.x - center.x, point.y - center.y);
-      return !closest || distance < closest.distance ? { id: entity.id, distance } : closest;
-    }, null);
-    if (anchor) lodAnchors.add(anchor.id);
-  }
   for (const entity of state.map.hexagons) {
     const cluster = entity.clusterId ? clusterById(entity.clusterId) : null;
     const position = positionOf(entity);
@@ -1040,7 +1057,7 @@ function renderNodes() {
     const color = visualColorFor(entity, cluster);
     const node = document.createElement('button');
     node.type = 'button';
-    node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${lodAnchors.has(entity.id) || !cluster ? ' lod-anchor' : ''}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
+    node.className = `hex-node visual-${visual.mode || 'text'}${cluster ? '' : ' ungrouped'}${selected ? ' selected' : ''}${multi ? ' multi-selected' : ''}${connectSource ? ' connect-source' : ''}${state.drag?.type === 'entity' && state.drag.id === entity.id ? ' dragging' : ''}${mergeNeighbors.has(entity.id) ? ' merge-target' : ''}`;
     node.dataset.entity = entity.id;
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
@@ -1063,6 +1080,8 @@ function renderNodes() {
       <span class="hex-grain"></span>
       ${showLabel ? `<span class="hex-label">${escapeHtml(entity.title)}</span>` : ''}`;
     nodeLayer.appendChild(node);
+    const label = node.querySelector('.hex-label');
+    if (label) fitHexLabel(label);
   }
 
   nodeLayer.querySelectorAll('[data-entity]').forEach((node) => {
