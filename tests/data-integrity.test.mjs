@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialMap } from '../data.js';
+import { createInitialMap, createJourneyMap, createLibraryMap, createTemplateMap } from '../data.js';
 import { coordKey, neighbors } from '../hex.js';
 
 test('demo dataset has rich V9 structure and unique ids', () => {
@@ -50,4 +50,21 @@ test('positions, fields and visual modes survive JSON round-trip', () => {
   assert.equal(autonomy.visual.mode, 'icon');
   assert.equal(automation.visual.mode, 'cover');
   assert.ok(Object.hasOwn(autonomy.fields, 'time'));
+});
+
+test('task templates express territories, paths and a Markdown library with one map shape', () => {
+  const system = createTemplateMap('Sistema');
+  const journey = createJourneyMap('Jornada');
+  const library = createLibraryMap('Biblioteca');
+  assert.equal(system.layout.mode, 'territories');
+  assert.equal(system.layout.showClusterHulls, true);
+  assert.equal(journey.layout.mode, 'mosaic');
+  assert.equal(journey.layout.showClusterHulls, false);
+  assert.ok(journey.relations.every((relation) => relation.sourceType === 'hexagon' && relation.targetType === 'hexagon' && relation.style === 'edge'));
+  assert.equal(library.layout.mode, 'mosaic');
+  assert.ok(library.hexagons.every((hexagon) => typeof hexagon.bodyMarkdown === 'string' && hexagon.clusterId));
+  for (const map of [system, journey, library]) {
+    assert.equal(map.schemaVersion, '1.0.0');
+    assert.ok(Array.isArray(map.hexagons) && Array.isArray(map.clusters) && Array.isArray(map.relations));
+  }
 });

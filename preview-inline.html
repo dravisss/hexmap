@@ -96,6 +96,16 @@ button { color: inherit; }
 .cluster-group.detached-part .cluster-contour { stroke-dasharray: 6 7; stroke-opacity: .42; }
 .cluster-group.drop-target .cluster-fill { fill-opacity: .13; }
 .cluster-group.drop-target .cluster-contour { stroke-width: 3.2px; stroke-opacity: 1; }
+.cluster-group.hull-hidden .cluster-underlay,
+.cluster-group.hull-hidden .cluster-fill,
+.cluster-group.hull-hidden .cluster-grain,
+.cluster-group.hull-hidden .cluster-contour,
+.cluster-group.hull-hidden .cluster-hit { opacity: 0; pointer-events: none; }
+.mosaic-layout .cluster-label { display: none; }
+.edge-relation .relation-path { stroke-width: 7px; stroke-linecap: round; stroke-opacity: .72; }
+.edge-relation .relation-hit { stroke-width: 22px; }
+.mosaic-layout .hex-node { filter: drop-shadow(0 3px 7px rgba(46,38,31,.08)); }
+.mosaic-layout .hex-node .hex-border { opacity: .9; }
 
 /* Editorial labels */
 .cluster-label.editorial { position: absolute; z-index: 5; pointer-events: auto; min-height: 72px; padding: 7px 30px 7px 0; cursor: grab; user-select: none; color: #302a26; }
@@ -231,7 +241,7 @@ body.read-only-mode .drawer-actions, body.read-only-mode .drawer-tabs { pointer-
 .publish-icon { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: 11px; background: #302b27; color: #fff; font-size: 15px; }
 .publish-hero h3 { margin: 0 0 5px; color: #3b342e; font-family: Georgia, serif; font-size: 19px; }
 .publish-hero p { margin: 0; color: #70655c; font-size: 11px; line-height: 1.5; }
-.publish-actions { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; margin-top: 18px; }
+.publish-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
 .publish-actions button { min-height: 43px; border: 0; border-radius: 11px; background: rgba(73,59,48,.08); cursor: pointer; font-size: 10px; font-weight: 760; }
 .publish-actions button.primary { background: #302b27; color: #fff; }
 .help-intro { margin: -3px 0 14px; color: #766a60; font-size: 11px; line-height: 1.45; }
@@ -558,8 +568,9 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
       <div class="layout-control">
         <label for="layoutSelect">Layout</label>
         <select id="layoutSelect">
-          <option value="free">Livre</option>
-          <option value="axes">Eixos X/Y</option>
+          <option value="territories">Territórios</option>
+          <option value="mosaic">Mosaico</option>
+          <option value="axes">Eixos</option>
         </select>
         <button id="mapSettingsBtn" title="Campos, estilos e layout">⚙</button>
       </div>
@@ -606,7 +617,7 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
     </div>
 
     <div class="connect-banner" id="connectBanner" hidden>
-      <span id="connectText">Selecione o cluster de origem</span>
+      <span id="connectText">Selecione um hexágono ou cluster de origem</span>
       <button id="cancelConnect">Cancelar</button>
     </div>
 
@@ -653,7 +664,9 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
         <div class="welcome-copy"><p class="eyebrow">UM ESPAÇO PARA PENSAR COM FORMA</p><h1 id="welcomeTitle">O que você quer mapear?</h1><p id="welcomeDescription">Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.</p><label class="welcome-title-field" for="welcomeProjectTitle"><span>Nome do projeto <em>(opcional)</em></span><input id="welcomeProjectTitle" value="Meu primeiro mapa" autocomplete="off" /></label></div>
         <div class="welcome-options" role="list">
           <button class="welcome-option featured" data-start-mode="empty"><span class="option-icon">＋</span><span><strong>Projeto vazio</strong><small>Para começar do zero, no seu ritmo.</small></span><span class="option-arrow">→</span></button>
-          <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Usar um template</strong><small>Pergunta, sinais e próximos movimentos.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Sistema e territórios</strong><small>Organize elementos em grupos e conecte suas relações.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="journey"><span class="option-icon">↝</span><span><strong>Jornada e caminhos</strong><small>Crie uma sequência contínua com hexágonos conectados.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="library"><span class="option-icon">≡</span><span><strong>Biblioteca de notas</strong><small>Explore Markdown por temas, sem contornos obrigatórios.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="demo"><span class="option-icon">◌</span><span><strong>Explorar demonstração</strong><small>Veja um mapa completo antes de criar o seu.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="folder"><span class="option-icon">▣</span><span><strong>Abrir projeto da pasta</strong><small>Leia notas Markdown que já existem no seu computador.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="bundle"><span class="option-icon">⇧</span><span><strong>Importar bundle</strong><small>Abra um pacote portátil, sem servidor ou conta.</small></span><span class="option-arrow">→</span></button>
@@ -1351,6 +1364,8 @@ function stringifyMarkdownDocument(frontmatter, body = '') {
 const WORKSPACE_VERSION = '1.0.0';
 const MANIFEST_PATH = '.hexmap/map.json';
 const PROJECT_PATH = 'hexmap.yaml';
+const VIEWS_PATH = '.hexmap/views';
+const DEFAULT_VIEW_ID = 'default';
 const RESERVED = new Set(['id', 'title', 'summary', 'cluster', 'tags', 'visual', 'hexmap']);
 
 /**
@@ -1393,13 +1408,30 @@ function slugifyFile(value) {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'nota';
 }
 
+function stableNoteId(path) {
+  const normalized = validateSourcePath(path).toLocaleLowerCase('en-US');
+  const stem = slugifyFile(normalized.replace(/\.md$/i, ''));
+  return `${stem}-${fingerprintText(normalized).split(':')[1].slice(0, 7)}`;
+}
+
+function extractWikilinks(markdown = '') {
+  const links = [];
+  const pattern = /!?(?:\[\[)([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g;
+  for (const match of String(markdown).matchAll(pattern)) {
+    if (match[0].startsWith('!')) continue;
+    const target = match[1].trim().replaceAll('\\', '/').replace(/\.md$/i, '');
+    if (target) links.push({ target, label: match[2]?.trim() || '' });
+  }
+  return links;
+}
+
 function parseNote(text, path = '') {
   if (path) path = validateSourcePath(path);
   const document = parseMarkdownDocument(text);
   const metadata = document.frontmatter;
   const fileName = path.split('/').pop()?.replace(/\.md$/i, '') || 'Nota';
   const heading = document.body.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  const id = String(metadata.id || slugifyFile(path || fileName));
+  const id = String(metadata.id || (path ? stableNoteId(path) : slugifyFile(fileName)));
   const fields = Object.fromEntries(Object.entries(metadata).filter(([key]) => !RESERVED.has(key)));
   return {
     id,
@@ -1412,6 +1444,9 @@ function parseNote(text, path = '') {
     bodyMarkdown: document.body.trim(),
     sourcePath: path,
     originalFrontmatter: metadata,
+    hasFrontmatter: document.hasFrontmatter,
+    derivedTitle: String(heading || fileName),
+    wikilinks: extractWikilinks(document.body),
   };
 }
 
@@ -1423,6 +1458,17 @@ function serializeNote(entity, originalFrontmatter = {}) {
   if (entity.clusterId) metadata.cluster = entity.clusterId; else delete metadata.cluster;
   if (entity.tags?.length) metadata.tags = entity.tags; else delete metadata.tags;
   if (entity.visual && (entity.visual.mode !== 'text' || entity.visual.image?.src)) metadata.visual = entity.visual; else delete metadata.visual;
+  const body = String(entity.bodyMarkdown || '');
+  const fileName = entity.sourcePath?.split('/').at(-1)?.replace(/\.md$/i, '') || 'Nota';
+  const currentPlainTitle = body.match(/^#\s+(.+)$/m)?.[1]?.trim() || fileName;
+  const canRemainPlainMarkdown = entity.hasFrontmatter === false
+    && entity.title === currentPlainTitle
+    && !entity.summary
+    && !entity.clusterId
+    && !entity.tags?.length
+    && !Object.keys(entity.fields || {}).length
+    && !(entity.visual && (entity.visual.mode !== 'text' || entity.visual.image?.src));
+  if (canRemainPlainMarkdown) return `${body.trimEnd()}\n`;
   return stringifyMarkdownDocument(metadata, entity.bodyMarkdown || '');
 }
 
@@ -1430,7 +1476,86 @@ function defaultVisual() {
   return { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } };
 }
 
-function createWorkspaceMap(notes, manifest = {}, project = {}) {
+function resolveWikilinkTarget(notes, source, target) {
+  const normalizedTarget = target.toLocaleLowerCase('en-US').replace(/^\.\//, '');
+  const sourceDirectory = source.sourcePath.includes('/') ? source.sourcePath.slice(0, source.sourcePath.lastIndexOf('/') + 1) : '';
+  const exact = notes.filter((note) => {
+    const path = note.sourcePath.replace(/\.md$/i, '').toLocaleLowerCase('en-US');
+    return path === normalizedTarget || path === `${sourceDirectory}${normalizedTarget}`.toLocaleLowerCase('en-US');
+  });
+  if (exact.length === 1) return { status: 'resolved', note: exact[0] };
+  if (exact.length > 1) return { status: 'ambiguous', candidates: exact };
+  const byFileName = notes.filter((note) => note.sourcePath.replace(/\.md$/i, '').toLocaleLowerCase('en-US').split('/').at(-1) === normalizedTarget);
+  if (byFileName.length === 1) return { status: 'resolved', note: byFileName[0] };
+  if (byFileName.length > 1) return { status: 'ambiguous', candidates: byFileName };
+  return { status: 'missing', candidates: [] };
+}
+
+function createWikilinkRelations(notes, existingRelations = []) {
+  const keys = new Set(existingRelations.map((relation) => `${relation.source}->${relation.target}`));
+  const relations = [];
+  for (const note of notes) for (const link of note.wikilinks || []) {
+    const resolution = resolveWikilinkTarget(notes, note, link.target);
+    const target = resolution.note;
+    const key = target ? `${note.id}->${target.id}` : '';
+    if (!target || target.id === note.id || keys.has(key)) continue;
+    keys.add(key);
+    relations.push({
+      id: `wikilink-${fingerprintText(key).split(':')[1]}`,
+      source: note.id,
+      target: target.id,
+      sourceType: 'hexagon',
+      targetType: 'hexagon',
+      type: 'wikilink',
+      label: link.label || '',
+      style: 'curve',
+      routing: { mode: 'auto', offset: { along: 0, perpendicular: 0 }, waypoints: [], locked: false },
+      imported: true,
+    });
+  }
+  return relations;
+}
+
+function defaultLayout() {
+  return {
+    type: 'free',
+    viewport: { x: 0, y: 0, zoom: 1 },
+    axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } },
+  };
+}
+
+function normalizeView(id, value = {}) {
+  const fallback = defaultLayout();
+  const candidate = structuredClone(value.layout || {});
+  const layout = {
+    ...fallback,
+    ...candidate,
+    viewport: { ...fallback.viewport, ...(candidate.viewport || {}) },
+    axes: { ...fallback.axes, ...(candidate.axes || {}), frame: { ...fallback.axes.frame, ...(candidate.axes?.frame || {}) } },
+  };
+  const mode = value.mode || layout.mode || (layout.type === 'axes' ? 'axes' : 'territories');
+  const showClusterHulls = value.showClusterHulls ?? layout.showClusterHulls ?? mode === 'territories';
+  layout.mode = mode;
+  layout.showClusterHulls = showClusterHulls;
+  return { id, title: value.title || (id === DEFAULT_VIEW_ID ? 'Mapa principal' : id.replace(/[-_]/g, ' ')), mode, showClusterHulls, layout };
+}
+
+function viewManifestPath(id) {
+  if (id === DEFAULT_VIEW_ID) return MANIFEST_PATH;
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id)) throw new Error(`ID de view inválido: ${id}`);
+  return `${VIEWS_PATH}/${id}.json`;
+}
+
+function workspaceViews(manifest, options = {}) {
+  const supplied = options.viewManifests instanceof Map ? options.viewManifests : new Map();
+  const descriptors = supplied.size
+    ? [...supplied].map(([id, value]) => normalizeView(id, value))
+    : (manifest.views?.length ? manifest.views.map((view) => normalizeView(view.id, view)) : [normalizeView(DEFAULT_VIEW_ID, manifest)]);
+  if (!descriptors.some((view) => view.id === DEFAULT_VIEW_ID)) descriptors.unshift(normalizeView(DEFAULT_VIEW_ID, manifest));
+  return descriptors;
+}
+
+function createWorkspaceMap(notes, manifest = {}, project = {}, options = {}) {
   const saved = new Map((manifest.hexagons || []).map((item) => [item.id, { ...item, sourcePath: item.sourcePath ? validateSourcePath(item.sourcePath) : undefined }]));
   const clusterIds = [...new Set(notes.map((note) => note.cluster).filter(Boolean))];
   const savedClusters = new Map((manifest.clusters || []).map((cluster) => [cluster.id, cluster]));
@@ -1454,21 +1579,35 @@ function createWorkspaceMap(notes, manifest = {}, project = {}) {
     return {
       id: note.id, title: note.title, summary: note.summary, description: note.summary,
       bodyMarkdown: note.bodyMarkdown, tags: note.tags, fields: note.fields,
+      hasFrontmatter: note.hasFrontmatter, derivedTitle: note.derivedTitle,
       visual: { ...defaultVisual(), ...(previous.visual || {}), ...(note.visual || {}) },
       q, r, clusterId: note.cluster || previous.clusterId || null,
       axisPosition: previous.axisPosition || null, sourcePath: note.sourcePath,
     };
   });
+  const entityIds = new Set(hexagons.map((item) => item.id));
+  const validClusterIds = new Set(clusters.map((item) => item.id));
+  const savedRelations = (manifest.relations || []).filter((relation) => {
+    const sourceValid = validClusterIds.has(relation.source) || entityIds.has(relation.source);
+    const targetValid = validClusterIds.has(relation.target) || entityIds.has(relation.target);
+    return sourceValid && targetValid;
+  });
+  const relations = options.importWikilinks ? [...savedRelations, ...createWikilinkRelations(notes, savedRelations)] : savedRelations;
+  const views = workspaceViews(manifest, options);
+  const requestedViewId = options.activeViewId || project.activeView || manifest.activeViewId || DEFAULT_VIEW_ID;
+  const activeView = views.find((view) => view.id === requestedViewId) || views[0];
   return {
     $schema: './schemas/hexmap.schema.json', schemaVersion: manifest.schemaVersion || '1.0.0',
     workspaceVersion: WORKSPACE_VERSION, id: project.id || manifest.id || 'hexmap-workspace',
     title: project.title || manifest.title || 'Projeto HexMap', description: project.description || manifest.description || '',
     createdAt: manifest.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
-    layout: manifest.layout || { type: 'free', viewport: { x: 0, y: 0, zoom: 1 }, axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } } },
+    layout: activeView.layout || manifest.layout || defaultLayout(),
+    activeViewId: activeView.id,
+    views,
     fieldDefinitions: manifest.fieldDefinitions?.length ? manifest.fieldDefinitions : inferFieldDefinitions(notes), styleRules: manifest.styleRules || { colorByField: null, colorMap: {} },
-    hexagons, clusters, relations: (manifest.relations || []).filter((relation) => clusters.some((cluster) => cluster.id === relation.source) && clusters.some((cluster) => cluster.id === relation.target)),
+    hexagons, clusters, relations,
     annotations: manifest.annotations || [], nextEntity: hexagons.length + 1, nextCluster: clusters.length + 1,
-    nextRelation: (manifest.relations || []).length + 1, nextAnnotation: (manifest.annotations || []).length + 1, paletteCursor: clusters.length,
+    nextRelation: relations.length + 1, nextAnnotation: (manifest.annotations || []).length + 1, paletteCursor: clusters.length,
   };
 }
 
@@ -1486,16 +1625,23 @@ function inferFieldDefinitions(notes) {
 }
 
 function createLayoutManifest(map) {
+  const activeViewId = map.activeViewId || DEFAULT_VIEW_ID;
+  const sourceViews = map.views?.length ? [...map.views] : [normalizeView(activeViewId, { layout: map.layout })];
+  if (!sourceViews.some((view) => view.id === activeViewId)) sourceViews.push(normalizeView(activeViewId, { layout: map.layout }));
+  const views = sourceViews.map((view) => {
+    const normalized = normalizeView(view.id, view.id === activeViewId ? { ...view, layout: map.layout } : view);
+    return normalized;
+  });
   return {
     workspaceVersion: WORKSPACE_VERSION, schemaVersion: map.schemaVersion, id: map.id, title: map.title,
     description: map.description || '', createdAt: map.createdAt, updatedAt: new Date().toISOString(),
-    layout: map.layout, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
+    layout: map.layout, activeViewId, views, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
     hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition, visual })),
     clusters: map.clusters, relations: map.relations, annotations: map.annotations,
   };
 }
 
-function workspaceDiagnostics(notes, manifest = {}) {
+function workspaceDiagnostics(notes, manifest = {}, options = {}) {
   const issues = [];
   const ids = new Map();
   for (const note of notes) {
@@ -1508,6 +1654,21 @@ function workspaceDiagnostics(notes, manifest = {}) {
       try { validateSourcePath(item.sourcePath); } catch (error) { issues.push({ severity: 'error', code: 'unsafe-source-path', message: error.message, paths: [String(item.sourcePath)] }); }
     }
     if (!ids.has(item.id)) issues.push({ severity: 'warning', code: 'missing-source', message: `Arquivo ausente para ${item.id}`, paths: [item.sourcePath].filter(Boolean) });
+  }
+  if (options.importWikilinks) {
+    for (const note of notes) for (const link of note.wikilinks || []) {
+      const resolution = resolveWikilinkTarget(notes, note, link.target);
+      if (resolution.status === 'missing') issues.push({
+        severity: 'warning', code: 'wikilink-missing',
+        message: `Wikilink sem destino: [[${link.target}]] em ${note.sourcePath}`,
+        paths: [note.sourcePath], target: link.target,
+      });
+      if (resolution.status === 'ambiguous') issues.push({
+        severity: 'warning', code: 'wikilink-ambiguous',
+        message: `Wikilink ambíguo: [[${link.target}]] em ${note.sourcePath}`,
+        paths: [note.sourcePath, ...resolution.candidates.map((candidate) => candidate.sourcePath)], target: link.target,
+      });
+    }
   }
   return issues;
 }
@@ -1524,6 +1685,19 @@ async function tryReadTextFile(root, path) {
   try { return await readTextFile(root, path); } catch { return null; }
 }
 
+async function collectViewManifests(root, legacyManifest) {
+  const manifests = new Map([[DEFAULT_VIEW_ID, legacyManifest || {}]]);
+  try {
+    let directory = await root.getDirectoryHandle('.hexmap');
+    directory = await directory.getDirectoryHandle('views');
+    for await (const [name, handle] of directory.entries()) {
+      if (handle.kind !== 'file' || !/^[a-z0-9][a-z0-9_-]{0,63}\.json$/i.test(name)) continue;
+      try { manifests.set(name.replace(/\.json$/i, ''), JSON.parse(await (await handle.getFile()).text())); } catch {}
+    }
+  } catch {}
+  return manifests;
+}
+
 async function writeTextFile(root, path, text) {
   const parts = path.split('/').filter(Boolean);
   let directory = root;
@@ -1532,6 +1706,34 @@ async function writeTextFile(root, path, text) {
   const writable = await handle.createWritable();
   await writable.write(text);
   await writable.close();
+}
+
+async function removeFile(root, path) {
+  const parts = path.split('/').filter(Boolean);
+  let directory = root;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
+  await directory.removeEntry(parts.at(-1));
+}
+
+async function writeTransaction(root, writes) {
+  const snapshots = new Map();
+  for (const { path } of writes) snapshots.set(path, await tryReadTextFile(root, path));
+  const written = [];
+  try {
+    for (const { path, text } of writes) {
+      written.push(path);
+      await writeTextFile(root, path, text);
+    }
+  } catch (error) {
+    for (const path of written.reverse()) {
+      const previous = snapshots.get(path);
+      try {
+        if (previous === null) await removeFile(root, path);
+        else await writeTextFile(root, path, previous);
+      } catch {}
+    }
+    throw error;
+  }
 }
 
 async function collectMarkdown(directory, prefix = '') {
@@ -1545,12 +1747,15 @@ async function collectMarkdown(directory, prefix = '') {
   return files;
 }
 
-async function openDirectoryWorkspace(directoryHandle) {
+async function openDirectoryWorkspace(directoryHandle, options = {}) {
   const rawFiles = await collectMarkdown(directoryHandle);
   let manifest = {};
   try { manifest = JSON.parse(await readTextFile(directoryHandle, MANIFEST_PATH)); } catch {}
   let project = {};
   try { project = parseMarkdownDocument(`---\n${await readTextFile(directoryHandle, PROJECT_PATH)}\n---\n`).frontmatter; } catch {}
+  const viewManifests = await collectViewManifests(directoryHandle, manifest);
+  const activeViewId = options.viewId || project.activeView || manifest.activeViewId || DEFAULT_VIEW_ID;
+  const activeManifest = viewManifests.get(activeViewId) || manifest;
   const notes = rawFiles.map((file) => parseNote(file.text, file.path));
   return {
     name: directoryHandle.name,
@@ -1558,14 +1763,36 @@ async function openDirectoryWorkspace(directoryHandle) {
     notes,
     originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])),
     fingerprints: new Map(rawFiles.map((file) => [file.path, fingerprintText(file.text)])),
-    manifest,
+    manifest: activeManifest,
+    viewManifests,
+    activeViewId: viewManifests.has(activeViewId) ? activeViewId : DEFAULT_VIEW_ID,
+    sourceKind: 'directory',
     project,
-    diagnostics: workspaceDiagnostics(notes, manifest),
-    map: createWorkspaceMap(notes, manifest, project),
+    diagnostics: workspaceDiagnostics(notes, activeManifest, options),
+    map: createWorkspaceMap(notes, activeManifest, project, { importWikilinks: options.importWikilinks, viewManifests, activeViewId }),
   };
 }
 
-async function saveDirectoryWorkspace(workspace, map) {
+function listWorkspaceViews(workspace) {
+  const manifests = workspace.viewManifests instanceof Map ? workspace.viewManifests : new Map([[DEFAULT_VIEW_ID, workspace.manifest || {}]]);
+  return [...manifests].map(([id, manifest]) => normalizeView(id, manifest));
+}
+
+async function selectWorkspaceView(workspace, viewId, options = {}) {
+  const manifest = workspace.viewManifests?.get(viewId);
+  if (!manifest) throw new Error(`View inexistente: ${viewId}`);
+  workspace.activeViewId = viewId;
+  workspace.manifest = manifest;
+  workspace.map = createWorkspaceMap(workspace.notes, manifest, workspace.project, {
+    importWikilinks: options.importWikilinks,
+    viewManifests: workspace.viewManifests,
+    activeViewId: viewId,
+  });
+  workspace.diagnostics = workspaceDiagnostics(workspace.notes, manifest, options);
+  return workspace.map;
+}
+
+async function saveDirectoryWorkspace(workspace, map, options = {}) {
   const nextFingerprints = new Map(workspace.fingerprints || []);
   const pendingNotes = [];
   for (const entity of map.hexagons) {
@@ -1578,34 +1805,66 @@ async function saveDirectoryWorkspace(workspace, map) {
     pendingNotes.push({ path, serialized });
     nextFingerprints.set(path, fingerprintText(serialized));
   }
-  for (const { path, serialized } of pendingNotes) await writeTextFile(workspace.directoryHandle, path, serialized);
-  const manifestText = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
-  const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
-  await writeTextFile(workspace.directoryHandle, MANIFEST_PATH, manifestText);
-  await writeTextFile(workspace.directoryHandle, PROJECT_PATH, projectText);
+  const activeViewId = options.viewId || map.activeViewId || workspace.activeViewId || DEFAULT_VIEW_ID;
+  const manifest = createLayoutManifest({ ...map, activeViewId });
+  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+  const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH, activeView: activeViewId })}\n`;
+  await writeTransaction(workspace.directoryHandle, [
+    ...pendingNotes.map(({ path, serialized }) => ({ path, text: serialized })),
+    { path: viewManifestPath(activeViewId), text: manifestText },
+    { path: PROJECT_PATH, text: projectText },
+  ]);
+  workspace.viewManifests ||= new Map();
+  workspace.viewManifests.set(activeViewId, manifest);
+  workspace.activeViewId = activeViewId;
+  workspace.manifest = manifest;
   workspace.fingerprints = nextFingerprints;
   return { savedAt: new Date().toISOString(), files: map.hexagons.length + 1 };
 }
 
-function createPortableBundle(map, originals = new Map()) {
+function createPortableBundle(map, originals = new Map(), options = {}) {
   const files = Object.fromEntries(map.hexagons.map((entity) => {
     const path = validateSourcePath(entity.sourcePath || `notas/${slugifyFile(entity.title)}.md`);
     return [path, serializeNote(entity, originals.get(entity.id) || {})];
   }));
-  files[MANIFEST_PATH] = `${JSON.stringify(createLayoutManifest(map), null, 2)}\n`;
-  files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH })}\n`;
+  const activeViewId = options.activeViewId || map.activeViewId || DEFAULT_VIEW_ID;
+  const activeManifest = createLayoutManifest({ ...map, activeViewId });
+  const suppliedViews = options.viewManifests instanceof Map ? new Map(options.viewManifests) : new Map();
+  if ((map.views?.length || 0) > 1 && !suppliedViews.size) throw new Error('Catálogo de views necessário para exportar um workspace com múltiplas views');
+  for (const view of map.views || []) {
+    if (view.id !== activeViewId && !suppliedViews.has(view.id)) throw new Error(`Manifesto ausente para a view: ${view.id}`);
+  }
+  if (!suppliedViews.has(DEFAULT_VIEW_ID)) {
+    if (activeViewId !== DEFAULT_VIEW_ID) throw new Error('Manifesto da view default necessário para exportação');
+    suppliedViews.set(DEFAULT_VIEW_ID, activeManifest);
+  }
+  suppliedViews.set(activeViewId, activeManifest);
+  const descriptors = [...suppliedViews].map(([id, manifest]) => normalizeView(id, id === activeViewId ? activeManifest : manifest));
+  for (const [id, stored] of suppliedViews) {
+    const manifest = id === activeViewId ? activeManifest : stored;
+    const compiled = { ...manifest, activeViewId: id, views: descriptors };
+    files[viewManifestPath(id)] = `${JSON.stringify(compiled, null, 2)}\n`;
+  }
+  files[PROJECT_PATH] = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH, activeView: activeViewId })}\n`;
   return { format: 'hexmap-workspace', version: WORKSPACE_VERSION, files };
 }
 
 function openPortableBundle(bundle) {
   if (bundle?.format !== 'hexmap-workspace' || !bundle.files) throw new Error('Bundle de workspace inválido');
   for (const path of Object.keys(bundle.files)) {
-    if (path !== MANIFEST_PATH && path !== PROJECT_PATH) validateSourcePath(path);
+    if (path !== MANIFEST_PATH && path !== PROJECT_PATH && !path.startsWith(`${VIEWS_PATH}/`)) validateSourcePath(path);
+    if (path.startsWith(`${VIEWS_PATH}/`) && !/^\.hexmap\/views\/[a-z0-9][a-z0-9_-]{0,63}\.json$/i.test(path)) throw new Error(`Caminho de view inválido: ${path}`);
     if (typeof bundle.files[path] !== 'string') throw new Error(`Conteúdo inválido no bundle: ${path}`);
   }
   const notes = Object.entries(bundle.files).filter(([path]) => /\.md$/i.test(path)).map(([path, text]) => parseNote(text, path));
-  const manifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
-  return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, project: {}, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, {}) };
+  const defaultManifest = JSON.parse(bundle.files[MANIFEST_PATH] || '{}');
+  const project = parseMarkdownDocument(`---\n${bundle.files[PROJECT_PATH] || ''}\n---\n`).frontmatter;
+  const viewManifests = new Map([[DEFAULT_VIEW_ID, defaultManifest]]);
+  for (const [path, text] of Object.entries(bundle.files)) if (path.startsWith(`${VIEWS_PATH}/`)) viewManifests.set(path.split('/').at(-1).replace(/\.json$/i, ''), JSON.parse(text));
+  const requestedViewId = project.activeView || defaultManifest.activeViewId || DEFAULT_VIEW_ID;
+  const activeViewId = viewManifests.has(requestedViewId) ? requestedViewId : DEFAULT_VIEW_ID;
+  const manifest = viewManifests.get(activeViewId);
+  return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, viewManifests, activeViewId, sourceKind: 'bundle', project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project, { viewManifests, activeViewId }) };
 }
 const PALETTE = [
   '#bf7448', '#6f85ac', '#5f9887', '#a18e37', '#8f78a8', '#5f9bad',
@@ -1776,6 +2035,8 @@ function createInitialMap() {
     updatedAt: new Date().toISOString(),
     layout: {
       type: 'free',
+      mode: 'territories',
+      showClusterHulls: true,
       viewport: { x: 0, y: 0, zoom: 1 },
       axes: {
         xLabel: 'Tempo', xMin: 0, xMax: 10,
@@ -1819,6 +2080,8 @@ function createEmptyMap(title = 'Meu primeiro mapa') {
     updatedAt: now,
     layout: {
       type: 'free',
+      mode: 'territories',
+      showClusterHulls: true,
       viewport: { x: 0, y: 0, zoom: 1 },
       axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } },
     },
@@ -1881,6 +2144,57 @@ function createTemplateMap(title = 'Mapa de projeto') {
   return map;
 }
 
+function createJourneyMap(title = 'Jornada e caminhos') {
+  const map = createEmptyMap(title);
+  map.description = 'Um mosaico contínuo para ordenar etapas, decisões e passagens.';
+  map.layout.mode = 'mosaic';
+  map.layout.showClusterHulls = false;
+  const steps = [
+    ['entrada', 'Entrada', -3, 0, 'momento'],
+    ['contexto', 'Contexto', -2, 0, 'momento'],
+    ['escolha', 'Escolha', -1, 0, 'decisão'],
+    ['travessia', 'Travessia', 0, 0, 'momento'],
+    ['aprendizado', 'Aprendizado', 1, 0, 'evidência'],
+    ['proximo', 'Próximo passo', 2, 0, 'momento'],
+  ];
+  const groups = [
+    ['momento', 'Momentos', PALETTE[0]],
+    ['decisão', 'Decisões', PALETTE[2]],
+    ['evidência', 'Evidências', PALETTE[4]],
+  ];
+  map.clusters = groups.map(([id, clusterTitle, color]) => ({
+    id, title: clusterTitle, description: '', bodyMarkdown: `## ${clusterTitle}`,
+    color, tags: [], fields: {}, label: { mode: 'auto', offsetX: 0, offsetY: 0 },
+  }));
+  map.hexagons = steps.map(([id, nodeTitle, q, r, clusterId]) => ({
+    id, title: nodeTitle, summary: '', description: '', bodyMarkdown: `## ${nodeTitle}\n\nDescreva esta etapa.`,
+    tags: [], fields: {}, visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } },
+    q, r, clusterId, axisPosition: null,
+  }));
+  map.relations = steps.slice(0, -1).map((step, index) => ({
+    id: `path-${index + 1}`, source: step[0], target: steps[index + 1][0], sourceType: 'hexagon', targetType: 'hexagon',
+    style: 'edge', label: '', routing: { mode: 'auto', offset: { along: 0, perpendicular: 0 } },
+  }));
+  map.nextEntity = 7; map.nextRelation = 6; map.nextCluster = 4; map.paletteCursor = 3;
+  return map;
+}
+
+function createLibraryMap(title = 'Biblioteca de notas') {
+  const map = createEmptyMap(title);
+  map.description = 'Uma base simples para explorar notas por temas, sem exigir contornos.';
+  map.layout.mode = 'mosaic';
+  map.layout.showClusterHulls = false;
+  const themes = [
+    ['ideias', 'Ideias', PALETTE[1], -1],
+    ['fontes', 'Fontes', PALETTE[3], 0],
+    ['sínteses', 'Sínteses', PALETTE[5], 1],
+  ];
+  map.clusters = themes.map(([id, clusterTitle, color]) => ({ id, title: clusterTitle, description: '', bodyMarkdown: `## ${clusterTitle}`, color, tags: [], fields: {}, label: { mode: 'auto', offsetX: 0, offsetY: 0 } }));
+  map.hexagons = themes.map(([id, nodeTitle, , q]) => ({ id: `${id}-1`, title: `Primeira ${nodeTitle.toLowerCase()}`, summary: '', description: '', bodyMarkdown: `## Primeira ${nodeTitle.toLowerCase()}\n\nEscreva ou conecte uma nota Markdown.`, tags: [], fields: {}, visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } }, q, r: 0, clusterId: id, axisPosition: null }));
+  map.nextEntity = 4; map.nextCluster = 4; map.paletteCursor = 3;
+  return map;
+}
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -1927,6 +2241,7 @@ const searchSummary = $('#searchSummary');
 const workspaceBundleInput = $('#workspaceBundleInput');
 const welcomeOverlay = $('#welcomeOverlay');
 const recoveryBanner = $('#recoveryBanner');
+let welcomePreviousFocus = null;
 
 const state = {
   map: loadMap(),
@@ -2028,6 +2343,8 @@ function normalizeMap(input) {
   map.updatedAt ||= new Date().toISOString();
   map.layout ||= { type: 'free' };
   map.layout.type ||= 'free';
+  map.layout.mode ||= map.layout.type === 'axes' ? 'axes' : 'territories';
+  map.layout.showClusterHulls ??= map.layout.mode === 'territories';
   map.layout.viewport ||= { x: 0, y: 0, zoom: 1 };
   map.layout.axes ||= {
     xLabel: 'Eixo X', xMin: 0, xMax: 10,
@@ -2070,6 +2387,9 @@ function normalizeMap(input) {
     cluster.label ||= { mode: 'auto', offsetX: 0, offsetY: 0 };
   }
   for (const relation of map.relations) {
+    relation.sourceType ||= clusterByIdFromMap(map, relation.source) ? 'cluster' : 'hexagon';
+    relation.targetType ||= clusterByIdFromMap(map, relation.target) ? 'cluster' : 'hexagon';
+    relation.style ||= relation.sourceType === 'hexagon' && relation.targetType === 'hexagon' ? 'edge' : 'curve';
     relation.label ||= 'relaciona-se';
     relation.routing ||= { mode: 'auto', offset: { along: 0, perpendicular: .2 } };
     relation.routing.mode ||= 'auto';
@@ -2083,6 +2403,18 @@ function normalizeMap(input) {
     annotation.style ||= { variant: 'editorial', fontSize: 17, align: 'left' };
   }
   return map;
+}
+
+function clusterByIdFromMap(map, id) {
+  return map.clusters.some((cluster) => cluster.id === id);
+}
+
+function layoutMode() {
+  return state.map.layout.type === 'axes' ? 'axes' : (state.map.layout.mode || 'territories');
+}
+
+function isMosaic() {
+  return layoutMode() === 'mosaic';
 }
 
 function mapSnapshot() {
@@ -2163,6 +2495,31 @@ function clusterById(id) {
 
 function relationById(id) {
   return state.map.relations.find((relation) => relation.id === id);
+}
+
+function endpointRecord(endpoint) {
+  if (!endpoint) return null;
+  const type = endpoint.type || (clusterById(endpoint.id) ? 'cluster' : 'hexagon');
+  const item = type === 'cluster' ? clusterById(endpoint.id) : entityById(endpoint.id);
+  return item ? { id: item.id, type, title: item.title, item } : null;
+}
+
+function relationEndpoint(relation, side) {
+  return endpointRecord({ id: relation[side], type: relation[`${side}Type`] || (clusterById(relation[side]) ? 'cluster' : 'hexagon') });
+}
+
+function endpointCenter(endpoint) {
+  if (!endpoint) return null;
+  return endpoint.type === 'cluster' ? clusterGeometry(endpoint.id)?.center || null : positionOf(endpoint.item);
+}
+
+function hexPort(entity, towardPoint) {
+  const center = positionOf(entity);
+  const dx = towardPoint.x - center.x;
+  const dy = towardPoint.y - center.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const radius = HEX_SIZE * .88;
+  return { x: center.x + dx / length * radius, y: center.y + dy / length * radius };
 }
 
 function membersOf(clusterId) {
@@ -2350,7 +2707,7 @@ function mergeClusters(clusterIds, preferredId = null, { createNew = false } = {
 }
 
 function splitDisconnectedClusters() {
-  if (state.map.layout.type === 'axes') return;
+  if (state.map.layout.type === 'axes' || isMosaic()) return;
   const clusters = [...state.map.clusters];
   for (const cluster of clusters) {
     const memberIds = membersOf(cluster.id).map((entity) => entity.id);
@@ -2373,7 +2730,7 @@ function splitDisconnectedClusters() {
 }
 
 function groupConnectedUngrouped() {
-  if (state.map.layout.type === 'axes') return;
+  if (state.map.layout.type === 'axes' || isMosaic()) return;
   const ungroupedIds = state.map.hexagons.filter((entity) => !entity.clusterId).map((entity) => entity.id);
   if (ungroupedIds.length < 2) return;
   for (const component of connectedComponents(ungroupedIds)) {
@@ -2391,7 +2748,7 @@ function clustersTouchingEntity(entity) {
 }
 
 function reconcileEntityMove(entityId) {
-  if (state.map.layout.type === 'axes') return;
+  if (state.map.layout.type === 'axes' || isMosaic()) return;
   const entity = entityById(entityId);
   if (!entity) return;
   const originalClusterId = entity.clusterId;
@@ -2431,7 +2788,7 @@ function clustersTouchedByMembers(memberIds, ownClusterId) {
 }
 
 function reconcileClusterMove(clusterId) {
-  if (state.map.layout.type === 'axes') return { clusterId, merged: false };
+  if (state.map.layout.type === 'axes' || isMosaic()) return { clusterId, merged: false };
   const memberIds = membersOf(clusterId).map((entity) => entity.id);
   const touched = clustersTouchedByMembers(memberIds, clusterId);
   let resultId = clusterId;
@@ -2455,7 +2812,7 @@ function render() {
   document.body.classList.toggle('presentation-mode', state.presentation);
   document.body.classList.toggle('read-only-mode', state.readOnly);
   mapTitle.textContent = state.map.title;
-  layoutSelect.value = state.map.layout.type;
+  layoutSelect.value = layoutMode();
   renderControls();
   renderAxes();
   renderClusters();
@@ -2479,6 +2836,8 @@ function renderControls() {
   workspace.classList.toggle('adding', state.tool === 'add');
   workspace.classList.toggle('adding-text', state.tool === 'text');
   workspace.classList.toggle('axes-layout', state.map.layout.type === 'axes');
+  workspace.classList.toggle('mosaic-layout', isMosaic());
+  workspace.classList.toggle('territories-layout', layoutMode() === 'territories');
   $('#undoBtn').disabled = state.history.length === 0;
   $('#redoBtn').disabled = state.future.length === 0;
   $('#projectBtn').classList.toggle('active-context', Boolean(state.workspace));
@@ -2489,16 +2848,19 @@ function renderControls() {
 
   connectBanner.hidden = state.tool !== 'connect';
   if (state.tool === 'connect') {
-    connectText.textContent = state.connectSource
-      ? `Origem: ${clusterById(state.connectSource)?.title || 'cluster'} · selecione o destino`
-      : 'Selecione o cluster de origem';
+    const source = state.connectSource && endpointRecord(state.connectSource);
+    connectText.textContent = source
+      ? `Origem: ${source.title} · selecione o destino`
+      : 'Selecione um hexágono ou cluster de origem';
   }
 
   const hints = {
     move: state.map.layout.type === 'axes'
       ? 'Arraste hexágonos e clusters sobre os eixos. As posições semânticas X/Y são salvas no JSON.'
-      : 'Arraste hexágonos para separar, juntar ou recombinar clusters. Arraste o contorno ou o título para mover o cluster inteiro.',
-    connect: 'Clique em dois clusters para criar uma seta. O roteamento escolhe automaticamente o lado com menos colisões.',
+      : isMosaic()
+        ? 'Encaixe hexágonos livremente. A proximidade não muda seus grupos; use Conectar para desenhar caminhos.'
+        : 'Arraste hexágonos para separar, juntar ou recombinar clusters. Arraste o contorno ou o título para mover o cluster inteiro.',
+    connect: 'Clique em dois hexágonos ou clusters. Vizinhos formam um caminho pela borda; distantes recebem uma conexão.',
     add: 'Clique no canvas para adicionar um novo hexágono.',
     text: 'Clique no canvas para inserir uma anotação Markdown livre.',
   };
@@ -2678,11 +3040,11 @@ function renderClusters() {
     state.clusterGeometry.set(cluster.id, main.geometry);
 
     const selected = state.selectedClusterId === cluster.id;
-    const connectSource = state.connectSource === cluster.id;
+    const connectSource = state.connectSource?.type === 'cluster' && state.connectSource.id === cluster.id;
     const dropTarget = dropTargets.has(cluster.id);
     geometries.forEach(({ geometry }, index) => {
       clusterLayer.insertAdjacentHTML('beforeend', `
-        <g class="cluster-group${selected ? ' selected' : ''}${connectSource ? ' connect-source' : ''}${dropTarget ? ' drop-target' : ''}${index > 0 ? ' detached-part' : ''}" data-cluster="${cluster.id}">
+        <g class="cluster-group${state.map.layout.showClusterHulls ? '' : ' hull-hidden'}${selected ? ' selected' : ''}${connectSource ? ' connect-source' : ''}${dropTarget ? ' drop-target' : ''}${index > 0 ? ' detached-part' : ''}" data-cluster="${cluster.id}">
           <path class="cluster-underlay" d="${geometry.path}" stroke="${cluster.color}"></path>
           <path class="cluster-fill" d="${geometry.path}" fill="${cluster.color}"></path>
           <path class="cluster-grain" d="${geometry.path}" fill="url(#clusterGrain)"></path>
@@ -2701,7 +3063,7 @@ function renderClusters() {
     placed.push(rect);
     state.labelGeometry.set(cluster.id, rect);
     const selected = state.selectedClusterId === cluster.id;
-    const connectSource = state.connectSource === cluster.id;
+    const connectSource = state.connectSource?.type === 'cluster' && state.connectSource.id === cluster.id;
     const dropTarget = dropTargets.has(cluster.id);
     const label = document.createElement('div');
     label.className = `cluster-label editorial${selected ? ' selected' : ''}${connectSource ? ' connect-source' : ''}${dropTarget ? ' drop-target' : ''}`;
@@ -2795,44 +3157,37 @@ function renderRelations() {
   const relationLabelRects = [];
   const mapCenter = mapClusterCenter();
   for (const relation of state.map.relations) {
-    const sourceGeometry = clusterGeometry(relation.source);
-    const targetGeometry = clusterGeometry(relation.target);
-    if (!sourceGeometry || !targetGeometry) continue;
-    const start = clusterPort(relation.source, targetGeometry.center);
-    const end = clusterPort(relation.target, sourceGeometry.center);
+    const source = relationEndpoint(relation, 'source');
+    const target = relationEndpoint(relation, 'target');
+    const sourceCenter = endpointCenter(source);
+    const targetCenter = endpointCenter(target);
+    if (!source || !target || !sourceCenter || !targetCenter) continue;
+    const start = source.type === 'cluster' ? clusterPort(source.id, targetCenter) : hexPort(source.item, targetCenter);
+    const end = target.type === 'cluster' ? clusterPort(target.id, sourceCenter) : hexPort(target.item, sourceCenter);
     if (!start || !end) continue;
     const obstacles = routeObstacles(relation);
     const labelRects = clusterLabelRects.filter(({ clusterId }) => clusterId !== relation.source && clusterId !== relation.target);
     const previousOffset = previousGeometry.get(relation.id)?.offset || null;
-    const curve = routeRelation({
-      relation,
-      start,
-      end,
-      sourceCenter: sourceGeometry.center,
-      targetCenter: targetGeometry.center,
-      mapCenter,
-      obstacles,
-      labelRects: [...labelRects, ...relationLabelRects],
-      existingRoutes,
-      previousOffset,
-      hysteresis: state.drag?.type === 'cluster' ? 360 : 220,
-    });
+    const adjacentEdge = isAdjacentHexRelation(relation, source, target);
+    const curve = adjacentEdge
+      ? { start, end, control: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }, d: `M ${start.x} ${start.y} L ${end.x} ${end.y}`, samples: [start, end], offset: { along: 0, perpendicular: 0 } }
+      : routeRelation({ relation, start, end, sourceCenter, targetCenter, mapCenter, obstacles, labelRects: [...labelRects, ...relationLabelRects], existingRoutes, previousOffset, hysteresis: state.drag?.type === 'cluster' ? 360 : 220 });
     existingRoutes.push(curve.samples);
     const selected = state.selectedRelationId === relation.id;
-    const labelWidth = Math.max(74, Math.min(176, relation.label.length * 6.8 + 30));
+    const labelWidth = Math.max(60, Math.min(176, relation.label.length * 6.8 + 30));
     const labelPlacement = relationLabelPlacement({ ...curve, start, end }, labelWidth, 24, obstacles, [...labelRects, ...relationLabelRects]);
     const labelPoint = labelPlacement?.point || quadraticPoint(start, curve.control, end, .5);
     if (labelPlacement) relationLabelRects.push(labelPlacement.rect);
     state.relationGeometry.set(relation.id, { ...curve, start, end, labelPoint, labelRect: labelPlacement?.rect || null });
     relationLayer.insertAdjacentHTML('beforeend', `
-      <g class="relation-group${selected ? ' selected' : ''}" data-relation="${relation.id}">
-        <path class="relation-path" d="${curve.d}" marker-end="url(#${selected ? 'arrowStrong' : 'arrow'})"></path>
+      <g class="relation-group${adjacentEdge ? ' edge-relation' : ' curve-relation'}${selected ? ' selected' : ''}" data-relation="${relation.id}">
+        <path class="relation-path" d="${curve.d}" ${adjacentEdge ? '' : `marker-end="url(#${selected ? 'arrowStrong' : 'arrow'})"`}></path>
         <path class="relation-hit" d="${curve.d}" data-relation-hit="${relation.id}" tabindex="0" role="button" aria-label="Abrir relação ${escapeAttr(relation.label)}"></path>
-        <g class="relation-label" transform="translate(${labelPoint.x} ${labelPoint.y})">
+        ${relation.label ? `<g class="relation-label" transform="translate(${labelPoint.x} ${labelPoint.y})">
           <rect x="${-labelWidth/2}" y="-12" width="${labelWidth}" height="24" rx="12"></rect>
           <text text-anchor="middle" y="3.5">${escapeHtml(relation.label)}</text>
-        </g>
-        ${selected ? `<g class="routing-control"><line x1="${(start.x + end.x) / 2}" y1="${(start.y + end.y) / 2}" x2="${curve.control.x}" y2="${curve.control.y}"></line><circle cx="${curve.control.x}" cy="${curve.control.y}" r="10" data-relation-handle="${relation.id}"></circle></g>` : ''}
+        </g>` : ''}
+        ${selected && !adjacentEdge ? `<g class="routing-control"><line x1="${(start.x + end.x) / 2}" y1="${(start.y + end.y) / 2}" x2="${curve.control.x}" y2="${curve.control.y}"></line><circle cx="${curve.control.x}" cy="${curve.control.y}" r="10" data-relation-handle="${relation.id}"></circle></g>` : ''}
       </g>`);
   }
 
@@ -2967,7 +3322,7 @@ function renderNodes() {
     const position = positionOf(entity);
     const selected = state.selectedEntityId === entity.id;
     const multi = state.multiSelection.has(entity.id);
-    const connectSource = state.connectSource && entity.clusterId === state.connectSource;
+    const connectSource = state.connectSource?.type === 'hexagon' && state.connectSource.id === entity.id;
     const visual = entity.visual || { mode: 'text', image: { src: '' } };
     const color = visualColorFor(entity, cluster);
     const node = document.createElement('button');
@@ -3308,32 +3663,34 @@ function renderClusterDrawer(cluster) {
   } else {
     drawerContent.querySelectorAll('[data-focus-relation]').forEach((button) => button.addEventListener('click', () => { clearSelection(); state.selectedRelationId = button.dataset.focusRelation; state.drawerTab = 'routing'; render(); }));
     $('#dissolveCluster').addEventListener('click', () => dissolveCluster(cluster.id));
-    $('#startRelation').addEventListener('click', () => { setTool('connect'); state.connectSource = cluster.id; state.selectedClusterId = null; render(); });
+    $('#startRelation').addEventListener('click', () => { setTool('connect'); state.connectSource = { id: cluster.id, type: 'cluster' }; state.selectedClusterId = null; render(); });
   }
 }
 
 function renderRelationDrawer(relation) {
-  const source = clusterById(relation.source);
-  const target = clusterById(relation.target);
+  const source = relationEndpoint(relation, 'source');
+  const target = relationEndpoint(relation, 'target');
   const geometry = state.relationGeometry.get(relation.id);
   const tabs = [['routing','Curvatura'],['content','Conteúdo']];
   const routing = relation.routing || { mode: 'auto', offset: { along: 0, perpendicular: .2 } };
+  const edge = isAdjacentHexRelation(relation, source, target);
   let panel;
   if (state.drawerTab === 'content') {
-    panel = `<div class="relation-card"><strong>${escapeHtml(source?.title || 'Origem')}</strong> → <strong>${escapeHtml(target?.title || 'Destino')}</strong></div><div class="drawer-section"><label class="field-label" for="relationLabel">Rótulo da seta</label><input class="field-input" id="relationLabel" value="${escapeAttr(relation.label)}"></div><div class="drawer-actions"><button class="danger" id="deleteRelation">Excluir relação</button></div>`;
+    panel = `<div class="relation-card"><strong>${escapeHtml(source?.title || 'Origem')}</strong> → <strong>${escapeHtml(target?.title || 'Destino')}</strong></div><div class="drawer-section"><label class="field-label" for="relationLabel">Rótulo <span class="optional">opcional</span></label><input class="field-input" id="relationLabel" value="${escapeAttr(relation.label)}" placeholder="Sem rótulo"></div><div class="drawer-actions"><button class="danger" id="deleteRelation">Excluir relação</button></div>`;
   } else {
     panel = `<div class="relation-card"><strong>${escapeHtml(source?.title || 'Origem')}</strong> → <strong>${escapeHtml(target?.title || 'Destino')}</strong></div>
+      ${edge ? '<p class="drawer-note">Hexágonos vizinhos usam a borda compartilhada como caminho. Afaste um deles para transformar a ligação em linha.</p>' : `
       <div class="drawer-section"><label class="field-label" for="routingMode">Modo de roteamento</label><select class="field-input" id="routingMode"><option value="auto" ${routing.mode === 'auto' ? 'selected' : ''}>Automático</option><option value="assisted" ${routing.mode === 'assisted' ? 'selected' : ''}>Assistido</option><option value="manual" ${routing.mode === 'manual' ? 'selected' : ''}>Manual</option></select></div>
       <div class="routing-metrics"><div><span>Desvio lateral</span><strong id="routingBendValue">${(routing.offset?.perpendicular || 0).toFixed(2)}</strong></div><div><span>Ângulo</span><strong id="routingAngleValue">${(routing.offset?.along || 0).toFixed(2)}</strong></div><div><span>Custo</span><strong>${Math.round(geometry?.score || 0)}</strong></div></div>
       <div class="drawer-section"><label class="field-label" for="routingBend">Curvatura lateral</label><input type="range" id="routingBend" min="-0.95" max="0.95" step="0.01" value="${routing.offset?.perpendicular || 0}"></div>
       <div class="drawer-section"><label class="field-label" for="routingAngle">Ângulo / avanço do controle</label><input type="range" id="routingAngle" min="-0.65" max="0.65" step="0.01" value="${routing.offset?.along || 0}"></div>
       <p class="drawer-note">O modo automático avalia os dois lados da relação, a direção de saída, territórios, títulos, cruzamentos e o lado externo do mapa. Ajuste pelos sliders ou arraste o handle no canvas apenas quando quiser uma decisão editorial específica.</p>
-      <div class="drawer-actions routing-actions"><button id="flipRouting">Inverter lado</button><button id="resetRouting">Recalcular automaticamente</button><button class="danger" id="deleteRelation">Excluir relação</button></div>`;
+      `}<div class="drawer-actions routing-actions">${edge ? '' : '<button id="flipRouting">Inverter lado</button><button id="resetRouting">Recalcular automaticamente</button>'}<button class="danger" id="deleteRelation">Excluir relação</button></div>`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">RELAÇÃO ENTRE CLUSTERS</div><h2>${escapeHtml(relation.label)}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">${edge ? 'CAMINHO ENTRE HEXÁGONOS' : 'RELAÇÃO'}</div><h2>${escapeHtml(relation.label || `${source?.title || 'Origem'} → ${target?.title || 'Destino'}`)}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
   bindDrawerTabs();
-  if (state.drawerTab === 'content') bindTextChange('#relationLabel', relation.label, (value) => { relation.label = value || 'relaciona-se'; });
-  else {
+  if (state.drawerTab === 'content') bindTextChange('#relationLabel', relation.label, (value) => { relation.label = value; });
+  else if (!edge) {
     $('#routingMode').addEventListener('change', () => { const before = mapSnapshot(); relation.routing.mode = $('#routingMode').value; remember(before); render(); });
     let sliderBefore = null;
     const updateRoutingFromSliders = () => {
@@ -3390,9 +3747,10 @@ function renderMapSettings() {
     const fieldOptions = `<option value="__tags__" ${state.map.styleRules.colorByField === '__tags__' ? 'selected' : ''}>Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}" ${state.map.styleRules.colorByField === field.key ? 'selected' : ''}>${escapeHtml(field.label)}</option>`).join('')}`;
     panel = `<div class="drawer-section"><label class="field-label" for="colorByField">Colorir hexágonos por campo</label><select class="field-input" id="colorByField"><option value="">Cor do cluster</option>${fieldOptions}</select></div>${state.map.styleRules.colorByField ? `<div class="style-legend">${Object.entries(state.map.styleRules.colorMap).map(([value,color]) => `<label><input type="color" data-style-color="${escapeAttr(value)}" value="${escapeAttr(color)}"><strong>${escapeHtml(value)}</strong></label>`).join('')}</div>` : ''}<div class="drawer-section"><label class="field-label" for="groupByField">Formar clusters por campo</label><div class="inline-actions"><select class="field-input" id="groupByField"><option value="">Escolha um campo</option><option value="__tags__">Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}">${escapeHtml(field.label)}</option>`).join('')}</select><button id="applyGroupByField">Aplicar</button></div><p class="drawer-note">Reorganiza o mapa a partir do campo escolhido. Para campos múltiplos e tags, o primeiro valor preenchido funciona como chave principal.</p></div>`;
   } else if (state.drawerTab === 'publish') {
-    panel = `<div class="publish-hero"><span class="publish-icon">◉</span><div><h3>Uma leitura pronta para compartilhar</h3><p>Abra o mapa em modo apresentação para mostrar relações sem ferramentas de edição. O conteúdo permanece local.</p></div></div><div class="publish-actions"><button id="openPresentationFromPublish" class="primary">Abrir modo apresentação</button><button id="exportMapFromPublish">Exportar JSON</button><button id="exportBundleFromPublish">Exportar bundle portátil</button></div><div class="drawer-section"><h3>O que será publicado</h3><p class="drawer-note">A apresentação é somente leitura: títulos, Markdown, relações e posição visual aparecem; nenhum arquivo é enviado e nada é gravado automaticamente.</p></div>`;
+    panel = `<div class="publish-hero"><span class="publish-icon">◉</span><div><h3>Compartilhe sem servidor</h3><p>Baixe uma página pronta ou uma imagem vetorial. Nada é enviado: os arquivos são gerados neste navegador.</p></div></div><div class="publish-actions"><button id="exportHtmlFromPublish" class="primary">Baixar página HTML</button><button id="exportSvgFromPublish">Baixar SVG</button><button id="openPresentationFromPublish">Ver apresentação</button><button id="exportBundleFromPublish">Pacote editável</button></div><div class="drawer-section"><h3>Qual escolher?</h3><p class="drawer-note"><strong>HTML</strong> abre em qualquer navegador. <strong>SVG</strong> serve para documentos e impressão. O <strong>pacote editável</strong> leva o mapa e suas notas para outro HexMap.</p></div>`;
   } else {
-    panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Template</label><select class="field-input" id="settingsLayoutType"><option value="free" ${state.map.layout.type === 'free' ? 'selected' : ''}>Canvas livre</option><option value="axes" ${state.map.layout.type === 'axes' ? 'selected' : ''}>Eixos X/Y</option></select></div><div class="axes-settings"><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div><p class="drawer-note">No template de eixos, arrastar um hexágono atualiza seus valores X/Y e essas posições são persistidas no JSON.</p></div>`;
+    const mode = layoutMode();
+    panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Modo do mapa</label><select class="field-input" id="settingsLayoutType"><option value="territories" ${mode === 'territories' ? 'selected' : ''}>Territórios</option><option value="mosaic" ${mode === 'mosaic' ? 'selected' : ''}>Mosaico</option><option value="axes" ${mode === 'axes' ? 'selected' : ''}>Eixos</option></select><p class="drawer-note">Territórios destaca grupos. Mosaico mantém hexágonos contínuos sem confundir proximidade com pertencimento. Eixos posiciona por dois valores.</p></div><div class="drawer-section"><label class="check-row"><input type="checkbox" id="showClusterHulls" ${state.map.layout.showClusterHulls ? 'checked' : ''}><span>Mostrar contornos dos grupos</span></label></div><div class="axes-settings" ${mode === 'axes' ? '' : 'hidden'}><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div></div>`;
   }
   drawerContent.innerHTML = `<div class="drawer-kicker">CONFIGURAÇÃO DO MAPA</div><h2>${escapeHtml(state.map.title)}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
   bindDrawerTabs();
@@ -3406,13 +3764,15 @@ function renderMapSettings() {
     $('#applyGroupByField').addEventListener('click', () => { const key = $('#groupByField').value; if (!key) { showToast('Escolha um campo'); return; } groupByField(key); });
   } else if (state.drawerTab === 'layout') {
     $('#settingsLayoutType').addEventListener('change', () => changeLayout($('#settingsLayoutType').value));
+    $('#showClusterHulls').addEventListener('change', () => { const before = mapSnapshot(); state.map.layout.showClusterHulls = $('#showClusterHulls').checked; remember(before); render(); });
     bindTextChange('#xAxisLabel', axes.xLabel, (value) => { axes.xLabel = value || 'Eixo X'; });
     bindTextChange('#yAxisLabel', axes.yLabel, (value) => { axes.yLabel = value || 'Eixo Y'; });
     ['xMin','xMax','yMin','yMax'].forEach((id) => $(`#${id}`).addEventListener('change', () => { const before = mapSnapshot(); axes[id] = Number($(`#${id}`).value); remember(before); render(); }));
   } else {
     $('#openPresentationFromPublish')?.addEventListener('click', () => { state.settingsOpen = false; state.presentation = true; state.readOnly = true; state.drawerMode = 'focus'; clearSelection(); render(); fitMap(true); showToast('Modo apresentação — somente leitura'); });
-    $('#exportMapFromPublish')?.addEventListener('click', exportMap);
-    $('#exportBundleFromPublish')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
+    $('#exportHtmlFromPublish')?.addEventListener('click', exportPublishedHtml);
+    $('#exportSvgFromPublish')?.addEventListener('click', exportPublishedSvg);
+    $('#exportBundleFromPublish')?.addEventListener('click', () => downloadJson(currentPortableBundle(), `${slugify(state.map.title)}.hexmap-workspace.json`));
   }
 }
 
@@ -3476,10 +3836,70 @@ function clearSelection({ keepSettings = false, keepWorkspace = false } = {}) {
 
 function downloadJson(payload, filename) {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  downloadBlob(blob, filename);
+}
+
+function currentPortableBundle() {
+  return createPortableBundle(state.map, state.workspace?.originals, {
+    viewManifests: state.workspace?.viewManifests,
+    activeViewId: state.workspace?.activeViewId || state.map.activeViewId,
+  });
+}
+
+function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url; link.download = filename; link.hidden = true; document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function publishedSvgMarkup() {
+  const bounds = mapBounds();
+  const pad = 70;
+  const viewBox = [bounds.minX - pad, bounds.minY - pad, Math.max(240, bounds.maxX - bounds.minX + pad * 2), Math.max(180, bounds.maxY - bounds.minY + pad * 2)];
+  const clusters = clusterLayer.cloneNode(true);
+  clusters.querySelectorAll('.cluster-hit').forEach((node) => node.remove());
+  if (!state.map.layout.showClusterHulls) clusters.querySelectorAll('.cluster-group').forEach((node) => node.remove());
+  const relations = relationLayer.cloneNode(true);
+  relations.querySelectorAll('.relation-hit,.routing-control').forEach((node) => node.remove());
+  relations.querySelectorAll('.relation-group').forEach((node) => node.classList.remove('selected'));
+  const nodes = state.map.hexagons.map((entity) => {
+    const point = positionOf(entity);
+    const cluster = entity.clusterId ? clusterById(entity.clusterId) : null;
+    const color = visualColorFor(entity, cluster);
+    const points = hexCorners(point).map((corner) => `${corner.x.toFixed(2)},${corner.y.toFixed(2)}`).join(' ');
+    const words = String(entity.title || '').split(/\s+/);
+    const lines = [];
+    for (const word of words) {
+      const last = lines.at(-1);
+      if (!last || `${last} ${word}`.length > 17 || lines.length === 3) lines.push(word); else lines[lines.length - 1] = `${last} ${word}`;
+    }
+    if (lines.length > 3) lines.splice(3, Infinity, `${lines.slice(2).join(' ').slice(0, 15)}…`);
+    const startY = point.y - ((lines.length - 1) * 7);
+    return `<g class="published-node"><polygon points="${points}" style="--node-color:${escapeAttr(color)}"/>${lines.map((line, index) => `<text x="${point.x}" y="${startY + index * 14}" text-anchor="middle">${escapeHtml(line)}</text>`).join('')}</g>`;
+  }).join('');
+  const labels = layoutMode() === 'territories' ? state.map.clusters.map((cluster) => {
+    const rect = state.labelGeometry.get(cluster.id);
+    if (!rect) return '';
+    return `<g class="published-cluster-label"><line x1="${rect.minX}" y1="${rect.minY - 9}" x2="${rect.minX + 34}" y2="${rect.minY - 9}" stroke="${escapeAttr(cluster.color)}"/><text x="${rect.minX}" y="${rect.minY + 10}">${escapeHtml(cluster.title)}</text></g>`;
+  }).join('') : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox.join(' ')}" width="${Math.round(viewBox[2])}" height="${Math.round(viewBox[3])}" role="img" aria-labelledby="map-title map-description"><title id="map-title">${escapeHtml(state.map.title)}</title><desc id="map-description">${escapeHtml(state.map.description || 'Mapa hexagonal')}</desc><style>
+    :root{color-scheme:light}.paper{fill:#f7f3eb}.axis-grid-line{stroke:#cfc7bb;stroke-width:1;stroke-dasharray:3 8}.axis-main{fill:none;stroke:#6d645c;stroke-width:2}.axis-tick{font:10px system-ui;fill:#83776d}.axis-title{font:700 16px Georgia,serif;fill:#38322d}.cluster-fill{fill-opacity:.055}.cluster-grain{display:none}.cluster-underlay{fill:none;stroke-width:8;stroke-opacity:.06}.cluster-contour{fill:none;stroke-width:1.5;stroke-opacity:.55}.relation-path{fill:none;stroke:#5d554d;stroke-width:2.1}.edge-relation .relation-path{stroke-width:7;stroke-linecap:round;stroke-opacity:.72}.relation-label rect{fill:#fffdf8;stroke:#d8d0c5}.relation-label text{font:700 10px system-ui;fill:#4a423b}.published-node polygon{fill:#fbfaf6;stroke:var(--node-color);stroke-width:2}.published-node text{font:600 10px system-ui;fill:#38322d}.published-cluster-label text{font:700 18px Georgia,serif;fill:#302b27}
+  </style><rect class="paper" x="${viewBox[0]}" y="${viewBox[1]}" width="${viewBox[2]}" height="${viewBox[3]}"/>${axisLayer.innerHTML}${clusters.innerHTML}${relations.innerHTML}${nodes}${labels}</svg>`;
+}
+
+function exportPublishedSvg() {
+  downloadBlob(new Blob([publishedSvgMarkup()], { type: 'image/svg+xml;charset=utf-8' }), `${slugify(state.map.title)}.svg`);
+  showToast('SVG baixado');
+}
+
+function exportPublishedHtml() {
+  const svg = publishedSvgMarkup();
+  const title = escapeHtml(state.map.title);
+  const description = escapeHtml(state.map.description || 'Mapa hexagonal');
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${escapeAttr(state.map.description || 'Mapa hexagonal')}"><title>${title}</title><style>*{box-sizing:border-box}body{margin:0;background:#f7f3eb;color:#302b27;font-family:system-ui,sans-serif}header{padding:28px clamp(20px,5vw,72px) 12px}h1{margin:0;font:700 clamp(28px,5vw,48px)/1 Georgia,serif}p{max-width:68ch;color:#72675d;line-height:1.55}.map{padding:12px;overflow:auto}.map svg{display:block;width:100%;height:auto;max-height:calc(100vh - 150px)}footer{padding:12px 24px 24px;color:#8a7e73;font-size:12px}</style></head><body><header><h1>${title}</h1><p>${description}</p></header><main class="map">${svg}</main><footer>Feito com HexaMap Studio · arquivo local e independente</footer></body></html>`;
+  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${slugify(state.map.title)}.html`);
+  showToast('Página HTML baixada');
 }
 
 function workspaceIssueHtml(issue) {
@@ -3490,7 +3910,9 @@ function openWelcome(mode = 'first') {
   if (!welcomeOverlay) return;
   if (mode === 'new' && hasUnsavedWork()) { showToast('Salve o projeto atual antes de começar outro'); return; }
   state.onboardingOpen = true;
+  welcomePreviousFocus = document.activeElement;
   welcomeOverlay.hidden = false;
+  [...document.querySelector('.app').children].filter((child) => child !== welcomeOverlay).forEach((child) => child.setAttribute('inert', ''));
   welcomeOverlay.dataset.mode = mode;
   const title = $('#welcomeTitle');
   const description = $('#welcomeDescription');
@@ -3510,7 +3932,10 @@ function closeWelcome() {
   if (!welcomeOverlay) return;
   state.onboardingOpen = false;
   welcomeOverlay.hidden = true;
+  [...document.querySelector('.app').children].filter((child) => child !== welcomeOverlay).forEach((child) => child.removeAttribute('inert'));
   markOnboardingSeen();
+  if (welcomePreviousFocus instanceof HTMLElement) welcomePreviousFocus.focus();
+  welcomePreviousFocus = null;
 }
 
 function startProject(mode) {
@@ -3531,7 +3956,8 @@ function startProject(mode) {
     return;
   }
   const before = mapSnapshot();
-  state.map = normalizeMap(mode === 'template' ? createTemplateMap(title) : mode === 'demo' ? createInitialMap() : createEmptyMap(title));
+  const factories = { template: createTemplateMap, journey: createJourneyMap, library: createLibraryMap };
+  state.map = normalizeMap(mode === 'demo' ? createInitialMap() : factories[mode] ? factories[mode](title) : createEmptyMap(title));
   state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
   state.tx = Number(state.map.layout?.viewport?.x) || 0;
   state.ty = Number(state.map.layout?.viewport?.y) || 0;
@@ -3544,7 +3970,8 @@ function startProject(mode) {
   closeWelcome();
   render();
   fitMap(true);
-  showToast(mode === 'demo' ? 'Demonstração carregada' : mode === 'template' ? 'Template criado — personalize o primeiro conceito' : 'Projeto vazio criado');
+  const started = { demo: 'Demonstração carregada', template: 'Sistema e territórios criado', journey: 'Jornada e caminhos criada', library: 'Biblioteca de notas criada' };
+  showToast(started[mode] || 'Projeto vazio criado');
 }
 
 function openPublishPanel() {
@@ -3589,9 +4016,9 @@ function renderWorkspaceDrawer() {
   $('#newProjectBtn')?.addEventListener('click', () => openWelcome('new'));
   $('#saveWorkspace')?.addEventListener('click', saveCurrentWorkspace);
   $('#refreshWorkspace')?.addEventListener('click', refreshCurrentWorkspace);
-  $('#backupWorkspace')?.addEventListener('click', () => { downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}-backup.hexmap-workspace.json`); showToast('Backup portátil baixado'); });
+  $('#backupWorkspace')?.addEventListener('click', () => { downloadJson(currentPortableBundle(), `${slugify(state.map.title)}-backup.hexmap-workspace.json`); showToast('Backup portátil baixado'); });
   $('#importWorkspaceBundle')?.addEventListener('click', () => workspaceBundleInput.click());
-  $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(createPortableBundle(state.map, state.workspace?.originals), `${slugify(state.map.title)}.hexmap-workspace.json`));
+  $('#exportWorkspaceBundle')?.addEventListener('click', () => downloadJson(currentPortableBundle(), `${slugify(state.map.title)}.hexmap-workspace.json`));
   $('#publishWorkspace')?.addEventListener('click', openPublishPanel);
   $('#detachWorkspace')?.addEventListener('click', () => { state.workspace = null; state.workspaceOpen = false; render(); showToast('Pasta desconectada; arquivos preservados'); });
 }
@@ -3725,8 +4152,7 @@ function handleEntityClick(event, entityId) {
   if (state.moved) return;
   const entity = entityById(entityId);
   if (state.tool === 'connect') {
-    if (!entity.clusterId) { showToast('Este hexágono ainda não pertence a um cluster'); return; }
-    handleConnectCluster(entity.clusterId);
+    handleConnectEndpoint({ id: entity.id, type: 'hexagon' });
     return;
   }
   if (state.tool === 'add' || state.tool === 'text') return;
@@ -3752,7 +4178,7 @@ function handleClusterClick(event, clusterId) {
   event.stopPropagation();
   hideTooltip();
   if (state.moved) return;
-  if (state.tool === 'connect') { handleConnectCluster(clusterId); return; }
+  if (state.tool === 'connect') { handleConnectEndpoint({ id: clusterId, type: 'cluster' }); return; }
   if (state.tool !== 'move') return;
   state.multiSelection.clear();
   state.selectedClusterId = clusterId;
@@ -3765,22 +4191,38 @@ function handleClusterClick(event, clusterId) {
   render();
 }
 
-function handleConnectCluster(clusterId) {
+function axialDistance(a, b) {
+  return Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs((-a.q - a.r) - (-b.q - b.r)));
+}
+
+function isAdjacentHexRelation(relation, source = relationEndpoint(relation, 'source'), target = relationEndpoint(relation, 'target')) {
+  return relation.style === 'edge' && source?.type === 'hexagon' && target?.type === 'hexagon' && axialDistance(source.item, target.item) === 1;
+}
+
+function handleConnectEndpoint(endpoint) {
+  const selected = endpointRecord(endpoint);
+  if (!selected) return;
   if (!state.connectSource) {
-    state.connectSource = clusterId;
-    showToast('Agora selecione o cluster de destino');
+    state.connectSource = { id: selected.id, type: selected.type };
+    showToast('Agora selecione o destino');
     render();
     return;
   }
-  if (state.connectSource === clusterId) { showToast('Selecione outro cluster'); return; }
-  const exists = state.map.relations.some((relation) => relation.source === state.connectSource && relation.target === clusterId);
+  if (state.connectSource.id === selected.id && state.connectSource.type === selected.type) { showToast('Selecione outro elemento'); return; }
+  const source = endpointRecord(state.connectSource);
+  if (!source) { state.connectSource = null; render(); return; }
+  const exists = state.map.relations.some((relation) => relation.source === source.id && relation.target === selected.id && (relation.sourceType || 'cluster') === source.type && (relation.targetType || 'cluster') === selected.type);
   if (exists) { showToast('Essa relação já existe'); return; }
+  const adjacent = source.type === 'hexagon' && selected.type === 'hexagon' && axialDistance(source.item, selected.item) === 1;
   const before = mapSnapshot();
   const relation = {
     id: `relation-${state.map.nextRelation++}`,
-    source: state.connectSource,
-    target: clusterId,
-    label: 'relaciona-se',
+    source: source.id,
+    target: selected.id,
+    sourceType: source.type,
+    targetType: selected.type,
+    style: adjacent ? 'edge' : 'curve',
+    label: adjacent ? '' : 'relaciona-se',
     routing: { mode: 'auto', offset: { along: 0, perpendicular: .2 } },
   };
   state.map.relations.push(relation);
@@ -3790,7 +4232,7 @@ function handleConnectCluster(clusterId) {
   state.drawerTab = 'routing';
   state.connectSource = null;
   state.tool = 'move';
-  showToast('Relação criada e roteada automaticamente');
+  showToast(adjacent ? 'Caminho criado pela borda' : 'Relação criada');
   render();
 }
 
@@ -3960,7 +4402,7 @@ function onPointerUp() {
     const drag = state.drag; state.drag = null;
     if (state.moved) {
       if (state.map.layout.type !== 'axes') reconcileEntityMove(drag.id);
-      remember(drag.before); showToast(state.map.layout.type === 'axes' ? 'Posição X/Y atualizada' : 'Topologia atualizada'); render();
+      remember(drag.before); showToast(state.map.layout.type === 'axes' ? 'Posição X/Y atualizada' : isMosaic() ? 'Posição atualizada' : 'Topologia atualizada'); render();
     }
   } else if (state.drag?.type === 'cluster') {
     const drag = state.drag; state.drag = null;
@@ -3982,7 +4424,7 @@ function formClusterFromSelection() {
   const before = mapSnapshot();
   const selected = ids.map(entityById).filter(Boolean);
   const oldClusters = new Set(selected.map((entity) => entity.clusterId).filter(Boolean));
-  if (state.map.layout.type === 'free') {
+  if (layoutMode() === 'territories') {
     const avg = {
       q: Math.round(selected.reduce((sum, entity) => sum + entity.q, 0) / selected.length),
       r: Math.round(selected.reduce((sum, entity) => sum + entity.r, 0) / selected.length),
@@ -4019,7 +4461,7 @@ function dissolveCluster(clusterId) {
   if (!cluster) return;
   const before = mapSnapshot();
   const members = membersOf(clusterId);
-  if (state.map.layout.type === 'free') {
+  if (layoutMode() === 'territories') {
     const center = {
       q: Math.round(members.reduce((sum, entity) => sum + entity.q, 0) / members.length),
       r: Math.round(members.reduce((sum, entity) => sum + entity.r, 0) / members.length),
@@ -4060,7 +4502,7 @@ function addHexAt(event) {
     axisPosition: state.map.layout.type === 'axes' ? axisPositionFromWorld(worldPoint) : null,
   };
   state.map.hexagons.push(entity);
-  if (state.map.layout.type === 'free') {
+  if (layoutMode() === 'territories') {
     const adjacent = adjacentEntities(entity);
     if (adjacent.length) {
       const adjacentClusters = [...new Set(adjacent.map((item) => item.clusterId).filter(Boolean))];
@@ -4124,7 +4566,7 @@ function groupByField(fieldKey) {
     const cluster = createCluster(members.map((entity) => entity.id), `${definition.label}: ${value}`, PALETTE[index % PALETTE.length]);
     cluster.description = `Agrupamento derivado automaticamente do campo ${definition.label}.`;
     cluster.bodyMarkdown = `## ${cluster.title}\n\nCluster derivado do campo **${definition.label}**.`;
-    if (state.map.layout.type === 'free') {
+    if (layoutMode() === 'territories') {
       const center = centers[index] || { q: (index % 4) * 7 - 10, r: Math.floor(index / 4) * 7 - 4 };
       members.forEach((entity, memberIndex) => {
         const slot = COMPACT_SLOTS[memberIndex] || spiral({q:0,r:0}, 6)[memberIndex];
@@ -4143,15 +4585,18 @@ function groupByField(fieldKey) {
 }
 
 function changeLayout(type) {
-  if (!['free', 'axes'].includes(type) || type === state.map.layout.type) return;
+  if (!['territories', 'mosaic', 'axes'].includes(type) || type === layoutMode()) return;
   const before = mapSnapshot();
   if (type === 'axes') initializeAxisPositions();
-  state.map.layout.type = type;
+  state.map.layout.type = type === 'axes' ? 'axes' : 'free';
+  state.map.layout.mode = type;
+  if (type === 'territories') state.map.layout.showClusterHulls = true;
+  else if (type === 'mosaic') state.map.layout.showClusterHulls = false;
   remember(before);
   clearSelection();
   state.settingsOpen = true;
   state.drawerTab = 'layout';
-  showToast(type === 'axes' ? 'Template de eixos ativado' : 'Canvas livre ativado');
+  showToast(type === 'axes' ? 'Modo Eixos ativado' : type === 'mosaic' ? 'Modo Mosaico ativado' : 'Modo Territórios ativado');
   render(); fitMap(true);
 }
 
@@ -4325,6 +4770,18 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = 'Há alterações ainda não gravadas na pasta conectada.';
 });
 window.addEventListener('keydown', (event) => {
+  if (state.onboardingOpen) {
+    if (event.key === 'Escape') { event.preventDefault(); closeWelcome(); return; }
+    if (event.key === 'Tab') {
+      const focusable = [...welcomeOverlay.querySelectorAll('button,input,[href],select,textarea,[tabindex]:not([tabindex="-1"])')].filter((element) => !element.disabled && !element.hidden);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+    return;
+  }
   const meta = event.ctrlKey || event.metaKey;
   if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
   const active = document.activeElement;

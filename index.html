@@ -44,8 +44,9 @@
       <div class="layout-control">
         <label for="layoutSelect">Layout</label>
         <select id="layoutSelect">
-          <option value="free">Livre</option>
-          <option value="axes">Eixos X/Y</option>
+          <option value="territories">Territórios</option>
+          <option value="mosaic">Mosaico</option>
+          <option value="axes">Eixos</option>
         </select>
         <button id="mapSettingsBtn" title="Campos, estilos e layout">⚙</button>
       </div>
@@ -92,7 +93,7 @@
     </div>
 
     <div class="connect-banner" id="connectBanner" hidden>
-      <span id="connectText">Selecione o cluster de origem</span>
+      <span id="connectText">Selecione um hexágono ou cluster de origem</span>
       <button id="cancelConnect">Cancelar</button>
     </div>
 
@@ -139,7 +140,9 @@
         <div class="welcome-copy"><p class="eyebrow">UM ESPAÇO PARA PENSAR COM FORMA</p><h1 id="welcomeTitle">O que você quer mapear?</h1><p id="welcomeDescription">Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.</p><label class="welcome-title-field" for="welcomeProjectTitle"><span>Nome do projeto <em>(opcional)</em></span><input id="welcomeProjectTitle" value="Meu primeiro mapa" autocomplete="off" /></label></div>
         <div class="welcome-options" role="list">
           <button class="welcome-option featured" data-start-mode="empty"><span class="option-icon">＋</span><span><strong>Projeto vazio</strong><small>Para começar do zero, no seu ritmo.</small></span><span class="option-arrow">→</span></button>
-          <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Usar um template</strong><small>Pergunta, sinais e próximos movimentos.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Sistema e territórios</strong><small>Organize elementos em grupos e conecte suas relações.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="journey"><span class="option-icon">↝</span><span><strong>Jornada e caminhos</strong><small>Crie uma sequência contínua com hexágonos conectados.</small></span><span class="option-arrow">→</span></button>
+          <button class="welcome-option" data-start-mode="library"><span class="option-icon">≡</span><span><strong>Biblioteca de notas</strong><small>Explore Markdown por temas, sem contornos obrigatórios.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="demo"><span class="option-icon">◌</span><span><strong>Explorar demonstração</strong><small>Veja um mapa completo antes de criar o seu.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="folder"><span class="option-icon">▣</span><span><strong>Abrir projeto da pasta</strong><small>Leia notas Markdown que já existem no seu computador.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="bundle"><span class="option-icon">⇧</span><span><strong>Importar bundle</strong><small>Abra um pacote portátil, sem servidor ou conta.</small></span><span class="option-arrow">→</span></button>

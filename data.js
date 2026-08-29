@@ -167,6 +167,8 @@ export function createInitialMap() {
     updatedAt: new Date().toISOString(),
     layout: {
       type: 'free',
+      mode: 'territories',
+      showClusterHulls: true,
       viewport: { x: 0, y: 0, zoom: 1 },
       axes: {
         xLabel: 'Tempo', xMin: 0, xMax: 10,
@@ -210,6 +212,8 @@ export function createEmptyMap(title = 'Meu primeiro mapa') {
     updatedAt: now,
     layout: {
       type: 'free',
+      mode: 'territories',
+      showClusterHulls: true,
       viewport: { x: 0, y: 0, zoom: 1 },
       axes: { xLabel: 'Eixo X', xMin: 0, xMax: 10, yLabel: 'Eixo Y', yMin: 0, yMax: 100, frame: { x: 250, y: 170, width: 1700, height: 980 } },
     },
@@ -269,5 +273,56 @@ export function createTemplateMap(title = 'Mapa de projeto') {
   map.nextEntity = 4;
   map.nextRelation = 3;
   map.paletteCursor = 3;
+  return map;
+}
+
+export function createJourneyMap(title = 'Jornada e caminhos') {
+  const map = createEmptyMap(title);
+  map.description = 'Um mosaico contínuo para ordenar etapas, decisões e passagens.';
+  map.layout.mode = 'mosaic';
+  map.layout.showClusterHulls = false;
+  const steps = [
+    ['entrada', 'Entrada', -3, 0, 'momento'],
+    ['contexto', 'Contexto', -2, 0, 'momento'],
+    ['escolha', 'Escolha', -1, 0, 'decisão'],
+    ['travessia', 'Travessia', 0, 0, 'momento'],
+    ['aprendizado', 'Aprendizado', 1, 0, 'evidência'],
+    ['proximo', 'Próximo passo', 2, 0, 'momento'],
+  ];
+  const groups = [
+    ['momento', 'Momentos', PALETTE[0]],
+    ['decisão', 'Decisões', PALETTE[2]],
+    ['evidência', 'Evidências', PALETTE[4]],
+  ];
+  map.clusters = groups.map(([id, clusterTitle, color]) => ({
+    id, title: clusterTitle, description: '', bodyMarkdown: `## ${clusterTitle}`,
+    color, tags: [], fields: {}, label: { mode: 'auto', offsetX: 0, offsetY: 0 },
+  }));
+  map.hexagons = steps.map(([id, nodeTitle, q, r, clusterId]) => ({
+    id, title: nodeTitle, summary: '', description: '', bodyMarkdown: `## ${nodeTitle}\n\nDescreva esta etapa.`,
+    tags: [], fields: {}, visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } },
+    q, r, clusterId, axisPosition: null,
+  }));
+  map.relations = steps.slice(0, -1).map((step, index) => ({
+    id: `path-${index + 1}`, source: step[0], target: steps[index + 1][0], sourceType: 'hexagon', targetType: 'hexagon',
+    style: 'edge', label: '', routing: { mode: 'auto', offset: { along: 0, perpendicular: 0 } },
+  }));
+  map.nextEntity = 7; map.nextRelation = 6; map.nextCluster = 4; map.paletteCursor = 3;
+  return map;
+}
+
+export function createLibraryMap(title = 'Biblioteca de notas') {
+  const map = createEmptyMap(title);
+  map.description = 'Uma base simples para explorar notas por temas, sem exigir contornos.';
+  map.layout.mode = 'mosaic';
+  map.layout.showClusterHulls = false;
+  const themes = [
+    ['ideias', 'Ideias', PALETTE[1], -1],
+    ['fontes', 'Fontes', PALETTE[3], 0],
+    ['sínteses', 'Sínteses', PALETTE[5], 1],
+  ];
+  map.clusters = themes.map(([id, clusterTitle, color]) => ({ id, title: clusterTitle, description: '', bodyMarkdown: `## ${clusterTitle}`, color, tags: [], fields: {}, label: { mode: 'auto', offsetX: 0, offsetY: 0 } }));
+  map.hexagons = themes.map(([id, nodeTitle, , q]) => ({ id: `${id}-1`, title: `Primeira ${nodeTitle.toLowerCase()}`, summary: '', description: '', bodyMarkdown: `## Primeira ${nodeTitle.toLowerCase()}\n\nEscreva ou conecte uma nota Markdown.`, tags: [], fields: {}, visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } }, q, r: 0, clusterId: id, axisPosition: null }));
+  map.nextEntity = 4; map.nextCluster = 4; map.paletteCursor = 3;
   return map;
 }

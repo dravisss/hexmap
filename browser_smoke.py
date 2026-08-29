@@ -177,7 +177,7 @@ with sync_playwright() as p:
 
     print('STAGE connect', flush=True)
     # Switch back and create a relation using the simple tool.
-    page.locator('#layoutSelect').select_option('free'); page.wait_for_timeout(420)
+    page.locator('#layoutSelect').select_option('territories'); page.wait_for_timeout(420)
     close_drawer()
     page.locator('[data-tool="connect"]').evaluate('e => e.click()')
     page.locator('[data-cluster-label="work"]').evaluate('e => e.click()')
@@ -185,6 +185,17 @@ with sync_playwright() as p:
     page.wait_for_timeout(240)
     report['new_relation_count'] = page.locator('.relation-path').count()
     close_drawer()
+
+    print('STAGE mosaic path', flush=True)
+    page.locator('#layoutSelect').select_option('mosaic'); page.wait_for_timeout(260)
+    report['mosaic_layout'] = page.locator('#layoutSelect').input_value()
+    report['mosaic_hulls_hidden'] = page.evaluate('HexMapStudio.getMap().layout.showClusterHulls === false')
+    nodes = page.locator('.hex-node')
+    page.locator('[data-tool="connect"]').click()
+    nodes.nth(0).click(); nodes.nth(1).click(); page.wait_for_timeout(180)
+    report['hex_relation_count'] = page.evaluate('HexMapStudio.getMap().relations.filter(r => r.sourceType === "hexagon" && r.targetType === "hexagon").length')
+    close_drawer()
+    page.screenshot(path=str(audit / 'mosaic-path.png'))
 
     print('STAGE group', flush=True)
     # Group by a field through settings; reset afterwards.
@@ -207,6 +218,17 @@ with sync_playwright() as p:
     report['export_has_fields'] = 'fieldDefinitions' in exported and 'styleRules' in exported
     report['export_has_visuals'] = all('visual' in item for item in exported['hexagons'])
     report['export_has_viewport'] = 'viewport' in exported['layout']
+
+    print('STAGE publish', flush=True)
+    page.locator('#mapSettingsBtn').click(); page.locator('[data-drawer-tab="publish"]').click(); page.wait_for_timeout(120)
+    with page.expect_download() as html_download_info:
+        page.locator('#exportHtmlFromPublish').click()
+    html_text = Path(html_download_info.value.path()).read_text(encoding='utf-8')
+    report['published_html_standalone'] = '<svg' in html_text and 'HexaMap Studio' in html_text and '<script' not in html_text
+    with page.expect_download() as svg_download_info:
+        page.locator('#exportSvgFromPublish').click()
+    svg_text = Path(svg_download_info.value.path()).read_text(encoding='utf-8')
+    report['published_svg_standalone'] = svg_text.startswith('<svg') and '<title' in svg_text and '<polygon' in svg_text
 
     # Re-import a complete exported JSON through the actual file input.
     import_fixture = previews / 'import-smoke.json'
@@ -247,6 +269,14 @@ with sync_playwright() as p:
     page.locator('#resetBtn').evaluate('e => e.click()')
     page.wait_for_timeout(320)
     page.evaluate('document.querySelector("#toast").hidden = true')
+    print('STAGE onboarding modal', flush=True)
+    page.locator('#projectBtn').click(); page.locator('#newProjectBtn').click(); page.wait_for_timeout(120)
+    report['onboarding_modal_inert'] = page.locator('#welcomeOverlay').is_visible() and page.locator('#workspace').get_attribute('inert') is not None
+    report['onboarding_focus_inside'] = page.evaluate('document.querySelector("#welcomeOverlay").contains(document.activeElement)')
+    page.screenshot(path=str(audit / 'onboarding.png'))
+    page.keyboard.press('Escape'); page.wait_for_timeout(80)
+    report['onboarding_modal_closed'] = page.locator('#welcomeOverlay').is_hidden() and page.locator('#workspace').get_attribute('inert') is None
+    close_drawer()
     responsive = {}
     for width, height in ((320, 720), (375, 812), (768, 1024), (1440, 900)):
         page.set_viewport_size({'width': width, 'height': height})
@@ -320,6 +350,9 @@ assert report['axis_main'] == 1
 assert report['axes_cluster_keys'] == 6
 assert report['axes_hulls_hidden'] == 0
 assert report['new_relation_count'] == 7
+assert report['mosaic_layout'] == 'mosaic'
+assert report['mosaic_hulls_hidden'] is True
+assert report['hex_relation_count'] >= 1
 assert report['clusters_grouped_by_field'] >= 2
 assert report['export_schema_version'] == '1.0.0'
 assert report['export_has_positions'] is True
@@ -327,6 +360,8 @@ assert report['export_has_routing'] is True
 assert report['export_has_fields'] is True
 assert report['export_has_visuals'] is True
 assert report['export_has_viewport'] is True
+assert report['published_html_standalone'] is True
+assert report['published_svg_standalone'] is True
 assert report['import_roundtrip'] is True
 assert report['workspace_panel'] is True
 assert report['search_result_count'] == 1
@@ -336,6 +371,9 @@ assert report['workspace_bundle_title'] == 'Exemplo Local-first'
 assert report['workspace_bundle_connected'] is True
 assert report['workspace_export_format'] == 'hexmap-workspace'
 assert report['workspace_export_markdown'] is True
+assert report['onboarding_modal_inert'] is True
+assert report['onboarding_focus_inside'] is True
+assert report['onboarding_modal_closed'] is True
 assert report['responsive_all_inside'] is True
 assert report['zoom_200_layout_equivalent'] is True
 assert report['keyboard_help'] is True

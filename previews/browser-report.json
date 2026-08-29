@@ -31,6 +31,9 @@
   "axes_cluster_keys": 6,
   "axes_hulls_hidden": 0,
   "new_relation_count": 7,
+  "mosaic_layout": "mosaic",
+  "mosaic_hulls_hidden": true,
+  "hex_relation_count": 1,
   "clusters_grouped_by_field": 3,
   "export_schema_version": "1.0.0",
   "export_has_positions": true,
@@ -38,6 +41,8 @@
   "export_has_fields": true,
   "export_has_visuals": true,
   "export_has_viewport": true,
+  "published_html_standalone": true,
+  "published_svg_standalone": true,
   "import_roundtrip": true,
   "workspace_panel": true,
   "search_result_count": 1,
@@ -47,6 +52,9 @@
   "workspace_bundle_connected": true,
   "workspace_export_format": "hexmap-workspace",
   "workspace_export_markdown": true,
+  "onboarding_modal_inert": true,
+  "onboarding_focus_inside": true,
+  "onboarding_modal_closed": true,
   "responsive_viewports": {
     "320": {
       "topbar_inside_viewport": true,
