@@ -1,5 +1,7 @@
 # HexaMap Studio V10
 
+**Versão atual: 10.1.0 · beta pública · MIT**
+
 Editor autocontido de mapas hexagonais para **organizar, decompor, recombinar, relacionar e aprofundar informação** numa única superfície de trabalho.
 
 A V10 mantém a superfície simples — um canvas, hexágonos, clusters e setas — e transforma o editor num workspace local-first baseado em Markdown, YAML e arquivos portáteis:
@@ -16,6 +18,29 @@ A V10 mantém a superfície simples — um canvas, hexágonos, clusters e setas 
 - projetos locais em pastas com Markdown e frontmatter YAML;
 - busca por título, conteúdo, tags e campos;
 - pacote instalável, CLI headless, JSON Schemas, quatro Agent Skills e MCP stdio para operação portátil entre harnesses.
+
+O projeto não exige banco, conta, cloud ou backend remoto. O conteúdo continua
+em arquivos que podem ser versionados e lidos sem o HexMap.
+
+## Instalação rápida
+
+### PyPI
+
+```bash
+python -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
+python -m pip install hexmap-studio==10.1.0
+hexmap doctor --json
+```
+
+### Fonte / GitHub
+
+Clone uma tag ou SHA do repositório e execute `python -m pip install .`. Para
+um uso sem Python, baixe o `hexmap-studio-10.1.0-standalone.zip`, confirme o
+SHA-256 em `SHA256SUMS.txt` e abra `preview-inline.html`.
+
+O procedimento completo, incluindo clean install e rebuild reproduzível, está
+em [`docs/INSTALLATION.md`](docs/INSTALLATION.md) e [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ## Abrir
 
@@ -360,7 +385,8 @@ HexMap/
 ├── skills/
 │   ├── build-hexmap/
 │   ├── compose-hexmap/
-│   └── audit-hexmap/
+│   ├── audit-hexmap/
+│   └── orchestrate-hexmap/
 ├── hexmap_cli.py
 ├── tests/
 ├── previews/
@@ -419,3 +445,18 @@ O validador executa ou verifica:
 - não há backend, autenticação ou colaboração em tempo real;
 - acessibilidade por teclado ainda não cobre todas as operações espaciais;
 - mapas com milhares de células exigirão virtualização ou renderer acelerado.
+
+## Compatibilidade, privacidade e segurança
+
+Chromium 120+, Firefox 121+ e Safari 17+ são a matriz suportada para a série
+10.1. A seleção de pasta depende das permissões e APIs do navegador; bundles
+JSON permanecem o fallback portátil. Consulte
+[`docs/BROWSER-COMPATIBILITY.md`](docs/BROWSER-COMPATIBILITY.md).
+
+Os dados ficam locais: não há telemetria, login, banco ou sincronização
+obrigatória. O modelo de ameaças, limites de entrada, headers do servidor e
+reporte responsável estão em [`docs/PRIVACY.md`](docs/PRIVACY.md) e
+[`SECURITY.md`](SECURITY.md).
+
+Para contribuir, leia [`CONTRIBUTING.md`](CONTRIBUTING.md). Mudanças públicas
+e incompatibilidades são registradas em [`CHANGELOG.md`](CHANGELOG.md).

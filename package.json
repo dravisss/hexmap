@@ -3,13 +3,17 @@
   "version": "10.1.0",
   "private": true,
   "type": "module",
+  "description": "Editor autocontido de mapas hexagonais local-first",
+  "license": "MIT",
+  "engines": {"node": ">=20"},
   "scripts": {
     "serve": "python3 server.py",
     "build:inline": "python3 build_inline.py",
     "test": "node --test tests/*.test.mjs",
     "smoke": "python3 browser_smoke.py",
     "validate": "python3 validate_package.py",
-    "cli": "python3 hexmap_cli.py"
-  },
-  "description": "Editor autocontido de mapas hexagonais com conteúdo Markdown, campos, imagens, eixos, routing e Agent Skills."
+    "cli": "python3 hexmap_cli.py",
+    "release:build": "python3 scripts/build_release.py",
+    "release:check": "python3 scripts/check_release.py"
+  }
 }

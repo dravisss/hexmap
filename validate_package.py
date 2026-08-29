@@ -27,6 +27,9 @@ require([
     'index.html', 'preview-inline.html', 'styles.css', 'app.js', 'data.js', 'hex.js',
     'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js', 'README.md', 'WORKSPACE.md', 'ARCHITECTURE.md', 'ROUTING.md',
     'LLM_INTEGRATION.md', 'AUDIT_LOOP.md', 'VALIDATION.md', 'package.json',
+    'SECURITY.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'CHANGELOG.md', 'MANIFEST.in',
+    'docs/INSTALLATION.md', 'docs/PRIVACY.md', 'docs/BROWSER-COMPATIBILITY.md', 'docs/RELEASE.md',
+    'docs/PLATFORM-HARDENING-REQUIREMENTS.md', 'scripts/build_release.py', 'scripts/check_release.py',
     'server.py', 'start.sh', 'start.command', 'build_inline.py', 'browser_smoke.py',
     'hexmap_cli.py', 'schemas/hexmap.schema.json',
     'hexmap_platform.py', 'hexmap_mcp.py', 'pyproject.toml', 'LICENSE',
@@ -40,12 +43,14 @@ for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js', 'front
     run('node', '--check', str(ROOT / script))
 print('PASS JavaScript syntax')
 
-for script in ['hexmap_cli.py', 'hexmap_platform.py', 'hexmap_mcp.py', 'certify_harnesses.py', 'build_inline.py', 'browser_smoke.py', 'server.py']:
+for script in ['hexmap_cli.py', 'hexmap_platform.py', 'hexmap_mcp.py', 'certify_harnesses.py', 'build_inline.py', 'browser_smoke.py', 'server.py', 'scripts/build_release.py', 'scripts/check_release.py']:
     py_compile.compile(str(ROOT / script), doraise=True)
+if (ROOT / 'hexmap_export.py').exists():
+    py_compile.compile(str(ROOT / 'hexmap_export.py'), doraise=True)
 print('PASS Python compilation')
 
 run('npm', 'test')
-run(sys.executable, '-m', 'unittest', 'tests/test_platform.py', '-v')
+run(sys.executable, '-m', 'unittest', 'tests/test_platform.py', 'tests/test_release_security.py', '-v')
 print('PASS unit tests')
 
 for example in sorted((ROOT / 'examples').glob('*.json')):
@@ -102,6 +107,13 @@ with tempfile.TemporaryDirectory() as temp:
     run(sys.executable, '-m', 'pip', 'install', '--no-deps', '--target', str(site), str(ROOT), cwd=temp_root)
     env = {**os.environ, 'PYTHONPATH': str(site)}
     subprocess.run([sys.executable, '-m', 'hexmap_cli', 'doctor', '--json'], cwd=temp_root, env=env, check=True)
+    optional_modules = []
+    if (ROOT / 'hexmap_export.py').exists():
+        optional_modules.append('hexmap_export')
+    if (ROOT / 'migrations').is_dir():
+        optional_modules.append('migrations')
+    if optional_modules:
+        subprocess.run([sys.executable, '-c', f"import {', '.join(optional_modules)}"], cwd=temp_root, env=env, check=True)
     rendered = temp_root / 'installed-preview.html'
     subprocess.run([sys.executable, '-m', 'hexmap_cli', 'render', str(ROOT / 'examples/workspace'), '-o', str(rendered), '--json'], cwd=temp_root, env=env, check=True)
     assert rendered.stat().st_size > 100_000

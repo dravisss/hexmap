@@ -1,10 +1,15 @@
 # Validação — HexaMap Studio V10
 
+Versão validada neste documento: **10.1.0**. O relatório de browser, os
+artefatos e os metadados devem sempre apontar para a mesma versão.
+
 ## Sequência executada
 
 ```bash
 python3 browser_smoke.py
 python3 validate_package.py
+python3 scripts/build_release.py --output-dir /tmp/hexmap-dist
+python3 scripts/check_release.py --dist /tmp/hexmap-dist
 ```
 
 O validador recusa um relatório de browser mais antigo que os módulos centrais. Para refazer tudo num único comando:
@@ -13,7 +18,7 @@ O validador recusa um relatório de browser mais antigo que os módulos centrais
 HEXMAP_RUN_BROWSER=1 python3 validate_package.py
 ```
 
-## Resultado
+## Resultado funcional
 
 ```text
 PASS JavaScript syntax
@@ -72,7 +77,7 @@ Resultado atual:
 
 ```json
 {
-  "version": "10.0.0",
+  "version": "10.1.0",
   "initial_nodes": 48,
   "initial_clusters": 6,
   "initial_relations": 6,
@@ -172,3 +177,11 @@ harnesses instalados. Ver `qa/UNIVERSAL-PLATFORM-ACCEPTANCE.md`.
 - milhares de hexágonos simultâneos;
 - pathfinding multi-segmento para routing extremo;
 - dispositivos móveis pequenos.
+
+## Gate de distribuição
+
+`scripts/build_release.py` materializa wheel, sdist, standalone e
+`SHA256SUMS.txt` sem publicar nada. `scripts/check_release.py` valida os hashes,
+nomes/versão, conteúdo do ZIP, ausência de segredos e traversal. A instalação
+limpa usada pelo validador instala o projeto fora do checkout e executa
+`hexmap doctor --json` e um render de workspace.
