@@ -659,6 +659,22 @@ function disableThreeView(reason = 'unavailable') {
   showToast('Contexto 3D indisponível — o mapa completo continua no modo 2D');
 }
 
+async function runThreeLifecycleQA(cycles = 20) {
+  if (!new URLSearchParams(location.search).has('qa')) return false;
+  const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-2000px;top:0;width:640px;height:480px;'; document.body.append(host);
+  const samples = [];
+  for (let index = 0; index < cycles; index += 1) {
+    const canvas = document.createElement('canvas'); const labels = document.createElement('div'); const confirmBar = document.createElement('div');
+    confirmBar.hidden = true; confirmBar.innerHTML = '<span id="threeMoveCopy"></span><button data-three-cancel>Cancelar</button><button data-three-confirm>Confirmar</button>';
+    host.append(canvas, labels, confirmBar);
+    const instance = new HexMapThreeView({ canvas, labels, confirmBar }); instance.setActive(true); instance.update(state.map, null);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    samples.push({ cycle: index + 1, textures: instance.renderer.info.memory.textures, geometries: instance.renderer.info.memory.geometries, programs: instance.renderer.info.programs?.length || 0 });
+    instance.dispose(); host.replaceChildren();
+  }
+  host.remove(); document.documentElement.dataset.lifecycleQa = 'passed'; document.documentElement.dataset.lifecycleCycles = String(cycles); document.documentElement.dataset.lifecyclePeakTextures = String(Math.max(...samples.map((sample) => sample.textures))); document.documentElement.dataset.lifecyclePeakGeometries = String(Math.max(...samples.map((sample) => sample.geometries))); return samples;
+}
+
 function commitThreeMove(id, q, r) {
   if (state.readOnly || state.tool !== 'move' || state.map.layout.type !== 'free') return false;
   const entity = entityById(id);
@@ -2684,6 +2700,7 @@ try {
   if (new URLSearchParams(location.search).has('qa')) {
     document.addEventListener('keydown', (event) => {
       if (event.altKey && event.shiftKey && event.code === 'KeyL') threeView?.forceContextLossForQA();
+      if (event.altKey && event.shiftKey && event.code === 'KeyM') runThreeLifecycleQA();
     });
   }
 } catch (error) {

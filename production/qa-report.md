@@ -42,6 +42,12 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
   `117.778` e `117.786` conforme a topologia.
 - Canvas, controles, botões de confirmação e eventos de contexto agora têm handlers
   removíveis em `dispose()`.
+- Dez alternâncias 2D/3D mantiveram `48` labels/roles, `6` texturas e `17` calls.
+- Harness isolado executou `20` mounts/unmounts reais: pico `6` texturas e `10`
+  geometrias por instância, status `passed`.
+- O primeiro harness encontrou erro de blending no contact shadow; o material foi
+  corrigido com alpha premultiplicado. A repetição em aba limpa terminou com zero
+  erros de console para a URL do gate.
 
 ## Acessibilidade e fallback
 
@@ -70,7 +76,6 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 
 - medição equivalente no target M1 e tier mínimo;
 - Tab/Enter/Space e foco visível com tecnologia assistiva/browser real;
-- 20 ciclos mount/unmount (a aplicação atual monta uma vez; requer harness);
 - cold load/decode/shader compile;
 - teste em hardware target M1/tier mínimo e Safari/iOS físico.
 

@@ -245,7 +245,7 @@ export class HexMapThreeView {
     const baseGeometry = layerGeometry(SIZE * .925, HEIGHT, .13, .045);
     const capGeometry = layerGeometry(SIZE * .875, CAP_HEIGHT, .15, .03);
     const shadowGeometry = new THREE.PlaneGeometry(SIZE * 2.45, SIZE * 2.05); shadowGeometry.rotateX(-Math.PI / 2);
-    const shadows = new THREE.InstancedMesh(shadowGeometry, new THREE.MeshBasicMaterial({ map: this.contactShadowMap, transparent: true, opacity: .52, depthWrite: false, blending: THREE.MultiplyBlending }), this.map.hexagons.length);
+    const shadows = new THREE.InstancedMesh(shadowGeometry, new THREE.MeshBasicMaterial({ map: this.contactShadowMap, transparent: true, opacity: .52, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true }), this.map.hexagons.length);
     const shadowHelper = new THREE.Object3D();
     this.map.hexagons.forEach((cell, index) => { shadowHelper.position.copy(axial(cell.q, cell.r, -.045)); shadowHelper.scale.set(1, 1, 1); shadowHelper.updateMatrix(); shadows.setMatrixAt(index, shadowHelper.matrix); });
     shadows.renderOrder = 1; this.scene.add(shadows);
@@ -549,7 +549,7 @@ export class HexMapThreeView {
   }
 
   invalidate() {
-    if (!this.active || this.frame) return;
+    if (this.disposed || !this.active || this.frame) return;
     const queuedAt = performance.now();
     this.frame = requestAnimationFrame(() => {
       const startedAt = performance.now(); this.frame = 0; this.controls.update(); this.canvas.dataset.cameraZoom = this.camera.zoom.toFixed(3); this.updateLabels(); this.renderer.render(this.scene, this.camera);
@@ -566,11 +566,12 @@ export class HexMapThreeView {
   }
 
   dispose() {
-    cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this.handleControlsChange); this.controls.dispose();
+    this.disposed = true; cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this.handleControlsChange); this.controls.dispose();
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) this.canvas.removeEventListener(type, this.handlers[type.replace('webgl', '')]);
     this.cancelButton?.removeEventListener('click', this.handlers.cancel); this.confirmButton?.removeEventListener('click', this.handlers.confirm);
     document.removeEventListener('visibilitychange', this.handlers.visibilitychange);
-    this.renderer.dispose();
+    this.scene.traverse((object) => { object.geometry?.dispose(); if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose()); else object.material?.dispose(); });
+    this.labels.replaceChildren(); this.renderer.dispose(); this.renderer.forceContextLoss();
     for (const texture of [this.normalMap, this.fiberMap, this.contactShadowMap]) texture?.dispose();
   }
 }
