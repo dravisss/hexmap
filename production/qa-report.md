@@ -13,6 +13,16 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 - Construção visual: base + capa insetada, bevel arredondado, fibra procedural,
   normal map CC0, inlays, contact shadow, membranas suavizadas e fios dirigidos.
 
+## Medição temporal — hardware atual
+
+- Host: MacBook Pro `Mac16,8`, Apple M4 Pro, 48 GB. É mais forte que o target
+  MacBook Air M1; portanto, esta medição não prova o tier mínimo.
+- 20 ciclos contínuos de drag/cancel de Autoridade, `78` amostras de render.
+- Render CPU: median `1.00ms`, p95 `1.80ms`.
+- RAF latency p95: `18.60ms`.
+- Estado de assinatura: `19` draw calls, `117.778` triângulos, `6` texturas.
+- Texturas e geometria permaneceram estáveis durante todo o ciclo.
+
 ## Interação canônica
 
 - Hit-test direto: `lastPointerHit=authority`.
@@ -38,6 +48,9 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 - A árvore acessível expõe `48` botões de célula, em ordem do mapa, com
   `aria-label`, `aria-pressed` e caixa de `82 × 44px`.
 - Títulos de cluster permanecem decorativos (`aria-hidden=true`).
+- Gate assistivo no artefato inline: `48` botões encontrados; Enter em Autoridade
+  abriu o drawer e mudou `aria-pressed=true`; Space em Transparência transferiu
+  foco/seleção e restaurou Autoridade para `false`.
 - `prefers-reduced-motion` e o hook `?qa=reduced-motion` desligam damping e
   registram `motion=reduced` no canvas. O gate 390×844 permaneceu sem overflow.
 - Perda real de WebGL via `renderer.forceContextLoss()` em modo `?qa` resultou em:
@@ -55,12 +68,11 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 
 ## Gates ainda abertos
 
-- medição de frame median/p95 em hardware representativo por 20s de drag;
+- medição equivalente no target M1 e tier mínimo;
 - Tab/Enter/Space e foco visível com tecnologia assistiva/browser real;
-- 768×1024 e contraprova assistiva dedicada;
 - 20 ciclos mount/unmount (a aplicação atual monta uma vez; requer harness);
 - cold load/decode/shader compile;
-- pacote wheel/sdist/standalone e validação final do release.
+- teste em hardware target M1/tier mínimo e Safari/iOS físico.
 
 ## Mobile visual e interação
 
@@ -72,3 +84,16 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
   `(0,-4) → (0,-1)`; a folha de confirmação ocupou `x=14–376`, `y=588–694`,
   sem colidir com a viewport `390×844`.
 - Cancelar fechou a folha e devolveu a peça sem commit canônico.
+- Em 768×1024, os seis clusters, títulos e células permaneceram dentro da
+  viewport, sem overflow. O artefato inline aplicou labels de `48×44px`, corpo
+  `7.5px`, preservando todos os 48 conceitos sem colisão material entre peças.
+
+## Artefatos de release
+
+- `uv build --out-dir dist` gerou wheel e sdist sem instalação global.
+- O builder determinístico gerou `hexmap-studio-10.1.0-standalone.zip`.
+- `scripts/check_release.py` aprovou wheel, sdist, standalone e `SHA256SUMS.txt`.
+- O standalone contém `index.html`, `preview-inline.html`, bundle Three.js,
+  texturas licenciadas e `standalone-manifest.json`.
+- O wheel foi instalado com dependências reais em venv descartável Python 3.13;
+  `hexmap --help` executou com sucesso e o ambiente temporário foi removido.

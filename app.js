@@ -26,6 +26,7 @@ import {
 } from './hex.js';
 
 const $ = (selector) => document.querySelector(selector);
+if (new URLSearchParams(location.search).get('qa') === 'keyboard') document.documentElement.dataset.qaKeyboard = 'true';
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };

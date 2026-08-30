@@ -160,6 +160,8 @@ export class HexMapThreeView {
     this.suppressClick = false;
     this.mapSignature = '';
     this.selectedId = null;
+    this.renderDurations = [];
+    this.frameLatencies = [];
     this.resetCamera();
     const loader = new THREE.TextureLoader();
     this.normalMap = loader.load('./assets/materials/book-pattern/book_pattern_nor_gl_1k.jpg', () => this.invalidate());
@@ -347,7 +349,7 @@ export class HexMapThreeView {
       this.labels.append(label);
     }
     this.map.hexagons.forEach((cell, index) => {
-      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cell-label'; label.dataset.cell = cell.id; label.dataset.priority = String(index % 2 === 0); label.textContent = cell.title; label.setAttribute('aria-label', `Selecionar hexágono ${cell.title}`); label.setAttribute('aria-pressed', 'false'); label.addEventListener('click', () => this.onSelect?.(cell.id)); this.labels.append(label);
+      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cell-label'; label.dataset.cell = cell.id; label.dataset.priority = String(index % 2 === 0); label.textContent = cell.title; label.setAttribute('aria-label', `Selecionar hexágono ${cell.title}`); label.setAttribute('aria-pressed', 'false'); label.addEventListener('click', () => this.onSelect?.(cell.id)); label.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.onSelect?.(cell.id); } }); this.labels.append(label);
     });
   }
 
@@ -523,7 +525,8 @@ export class HexMapThreeView {
       label.style.left = `${left}px`; label.style.top = `${top}px`;
       if (isCluster) label.style.opacity = mobileClusterVisible ? '1' : '0';
       if (!isCluster) {
-        const hiddenByDensity = this.camera.zoom < .58 || (this.camera.zoom < .78 && label.dataset.priority !== 'true');
+        const readableZoom = innerWidth < 700 ? .42 : innerWidth < 900 ? .44 : .6;
+        const hiddenByDensity = this.camera.zoom < readableZoom;
         label.style.opacity = hiddenByDensity && cell.id !== this.selectedId ? '0' : '1';
       }
     }
@@ -547,8 +550,13 @@ export class HexMapThreeView {
 
   invalidate() {
     if (!this.active || this.frame) return;
+    const queuedAt = performance.now();
     this.frame = requestAnimationFrame(() => {
-      this.frame = 0; this.controls.update(); this.canvas.dataset.cameraZoom = this.camera.zoom.toFixed(3); this.updateLabels(); this.renderer.render(this.scene, this.camera);
+      const startedAt = performance.now(); this.frame = 0; this.controls.update(); this.canvas.dataset.cameraZoom = this.camera.zoom.toFixed(3); this.updateLabels(); this.renderer.render(this.scene, this.camera);
+      this.frameLatencies.push(startedAt - queuedAt); this.renderDurations.push(performance.now() - startedAt);
+      if (this.renderDurations.length > 120) { this.renderDurations.shift(); this.frameLatencies.shift(); }
+      const percentile = (values, p) => { const sorted = [...values].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))] || 0; };
+      this.canvas.dataset.renderMsMedian = percentile(this.renderDurations, .5).toFixed(2); this.canvas.dataset.renderMsP95 = percentile(this.renderDurations, .95).toFixed(2); this.canvas.dataset.rafLatencyP95 = percentile(this.frameLatencies, .95).toFixed(2); this.canvas.dataset.renderSamples = String(this.renderDurations.length);
       this.canvas.dataset.renderCalls = String(this.renderer.info.render.calls); this.canvas.dataset.triangles = String(this.renderer.info.render.triangles); this.canvas.dataset.textures = String(this.renderer.info.memory.textures); this.canvas.dataset.dpr = this.renderer.getPixelRatio().toFixed(2);
     });
   }
