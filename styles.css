@@ -167,7 +167,7 @@ html[data-hexmap-preset="causal"] .relation-path { stroke-width: 3.6; }
 .three-move-confirm[hidden] { display:none; }.three-move-confirm>span{min-width:0;margin-right:auto}.three-move-confirm strong,.three-move-confirm small{display:block}.three-move-confirm small{margin-top:2px;overflow:hidden;font-size:11px;opacity:.62;text-overflow:ellipsis;white-space:nowrap}.three-move-confirm button{padding:10px 14px;border:1px solid rgba(55,51,43,.13);border-radius:11px;background:#fff;cursor:pointer}.three-move-confirm .primary{color:#fff;border-color:#2f7fae;background:#2f7fae}
 html[data-view-mode="3d"] .paper,html[data-view-mode="3d"] .world { visibility:hidden; pointer-events:none; }
 html[data-view-mode="3d"] #viewModeBtn { color:#fff; background:#373632; }
-@media(max-width:700px){.three-move-confirm{bottom:150px;flex-wrap:wrap}.three-move-confirm>span{flex-basis:100%}.three-move-confirm button{flex:1}.three-cell-label{font-size:8px}.three-cluster-label strong{font-size:13px}}
+@media(max-width:700px){.three-move-confirm{bottom:150px;flex-wrap:wrap}.three-move-confirm>span{flex-basis:100%}.three-move-confirm button{flex:1}.three-cell-label{font-size:8px}.three-cluster-label{min-width:132px}.three-cluster-label strong{font-size:13px}.three-cluster-label span{margin-top:1px;font-size:8px}}
 .canvas-annotation:active { cursor: grabbing; }
 .canvas-annotation.editorial { border-left: 3px solid rgba(67,56,47,.55); background: rgba(255,253,248,.68); backdrop-filter: blur(4px); }
 .canvas-annotation.note { border: 1px solid rgba(75,62,51,.12); border-radius: 14px; background: rgba(250,239,194,.84); box-shadow: 0 10px 30px rgba(62,48,35,.08); }

@@ -140,7 +140,9 @@ export class HexMapThreeView {
     this.renderer.toneMappingExposure = .92;
     this.controls = new MapControls(this.camera, canvas);
     this.controls.enableRotate = false;
-    this.controls.enableDamping = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches || new URLSearchParams(location.search).get('qa') === 'reduced-motion';
+    this.canvas.dataset.motion = this.reducedMotion ? 'reduced' : 'full';
+    this.controls.enableDamping = !this.reducedMotion;
     this.controls.dampingFactor = .08;
     this.controls.minZoom = .2;
     this.controls.maxZoom = 2.5;
@@ -176,13 +178,15 @@ export class HexMapThreeView {
       pointercancel: () => this.cancelMove(),
       contextlost: (event) => { event.preventDefault(); this.canvas.dataset.context = 'lost'; this.setActive(false); this.onUnavailable?.('context-lost'); },
       contextrestored: () => { this.canvas.dataset.context = 'restored'; },
-      cancel: () => this.cancelMove(),
+      visibilitychange: () => { this.active = this.requestedActive && !document.hidden; if (this.active) { this.resize(); this.invalidate(); } },
+      cancel: () => { if (this.drag) this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`; this.cancelMove(); },
       confirm: () => this.confirmMove(),
     };
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) canvas.addEventListener(type, this.handlers[type.replace('webgl', '')]);
     this.cancelButton = confirmBar?.querySelector('[data-three-cancel]'); this.confirmButton = confirmBar?.querySelector('[data-three-confirm]');
     this.cancelButton?.addEventListener('click', this.handlers.cancel);
     this.confirmButton?.addEventListener('click', this.handlers.confirm);
+    document.addEventListener('visibilitychange', this.handlers.visibilitychange);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement);
   }
@@ -201,8 +205,9 @@ export class HexMapThreeView {
   }
 
   setActive(active) {
-    this.active = active;
-    if (active) { this.resize(); this.invalidate(); }
+    this.requestedActive = active;
+    this.active = active && !document.hidden;
+    if (this.active) { this.resize(); this.invalidate(); }
   }
 
   setInteractive(interactive) {
@@ -463,7 +468,7 @@ export class HexMapThreeView {
   resetCamera() {
     const compact = innerWidth < 700;
     this.camera.position.set(compact ? 0 : -1.6, compact ? 23 : 24, compact ? 24 : 18);
-    this.camera.zoom = compact ? .265 : innerWidth < 1100 ? .5 : .62;
+    this.camera.zoom = compact ? .46 : innerWidth < 1100 ? .5 : .62;
     this.camera.lookAt(0, 0, 0); this.camera.updateProjectionMatrix();
   }
 
@@ -487,7 +492,7 @@ export class HexMapThreeView {
   fitCameraToMap() {
     if (!this.map?.hexagons?.length) return;
     if (innerWidth < 700) {
-      this.camera.zoom = .265;
+      this.camera.zoom = .46;
       this.camera.updateProjectionMatrix();
       return;
     }
@@ -512,12 +517,31 @@ export class HexMapThreeView {
       const p = isCluster ? this.center(label.dataset.cluster) : dragging ? this.drag.position.clone() : capPosition(cell).add(new THREE.Vector3(0, .055, 0));
       if (isCluster) p.y = .6;
       p.project(this.camera);
-      label.style.left = `${(p.x * .5 + .5) * this.canvas.clientWidth}px`; label.style.top = `${(-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? -68 : 0)}px`;
-      if (isCluster) label.style.opacity = innerWidth < 700 && Math.abs(p.x) > .62 ? '0' : '1';
+      let left = (p.x * .5 + .5) * this.canvas.clientWidth; let top = (-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? -68 : 0);
+      const mobileClusterVisible = !isCluster || innerWidth >= 700 || (Math.abs(p.x) < 1.04 && Math.abs(p.y) < 1.04);
+      if (isCluster && innerWidth < 700) { const halfWidth = Math.max(72, label.offsetWidth / 2 + 8); left = THREE.MathUtils.clamp(left, halfWidth, this.canvas.clientWidth - halfWidth); top = THREE.MathUtils.clamp(top, 222, this.canvas.clientHeight - 120); }
+      label.style.left = `${left}px`; label.style.top = `${top}px`;
+      if (isCluster) label.style.opacity = mobileClusterVisible ? '1' : '0';
       if (!isCluster) {
         const hiddenByDensity = this.camera.zoom < .58 || (this.camera.zoom < .78 && label.dataset.priority !== 'true');
         label.style.opacity = hiddenByDensity && cell.id !== this.selectedId ? '0' : '1';
       }
+    }
+    if (innerWidth < 700) this.resolveMobileLabelCollisions();
+  }
+
+  resolveMobileLabelCollisions() {
+    const labels = [...this.labels.querySelectorAll('.three-cluster-label')].filter((label) => label.style.opacity !== '0').sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    const placed = [];
+    for (const label of labels) {
+      let attempts = 0; let rect = label.getBoundingClientRect();
+      while (attempts < 6) {
+        const collision = placed.find((other) => rect.left < other.right + 6 && rect.right > other.left - 6 && rect.top < other.bottom + 4 && rect.bottom > other.top - 4);
+        if (!collision) break;
+        const nextTop = Math.min(this.canvas.clientHeight - 112, Number.parseFloat(label.style.top) + collision.bottom - rect.top + 8);
+        label.style.top = `${nextTop}px`; rect = label.getBoundingClientRect(); attempts += 1;
+      }
+      placed.push(rect);
     }
   }
 
@@ -537,6 +561,7 @@ export class HexMapThreeView {
     cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this.handleControlsChange); this.controls.dispose();
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) this.canvas.removeEventListener(type, this.handlers[type.replace('webgl', '')]);
     this.cancelButton?.removeEventListener('click', this.handlers.cancel); this.confirmButton?.removeEventListener('click', this.handlers.confirm);
+    document.removeEventListener('visibilitychange', this.handlers.visibilitychange);
     this.renderer.dispose();
     for (const texture of [this.normalMap, this.fiberMap, this.contactShadowMap]) texture?.dispose();
   }

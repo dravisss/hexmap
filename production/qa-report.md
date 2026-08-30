@@ -38,8 +38,8 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 - A árvore acessível expõe `48` botões de célula, em ordem do mapa, com
   `aria-label`, `aria-pressed` e caixa de `82 × 44px`.
 - Títulos de cluster permanecem decorativos (`aria-hidden=true`).
-- `prefers-reduced-motion` desliga damping da câmera; animações de estado ainda
-  precisam de uma contraprova dedicada.
+- `prefers-reduced-motion` e o hook `?qa=reduced-motion` desligam damping e
+  registram `motion=reduced` no canvas. O gate 390×844 permaneceu sem overflow.
 - Perda real de WebGL via `renderer.forceContextLoss()` em modo `?qa` resultou em:
   `context=lost`, modo `3d → 2d`, viewport 3D oculto, toggle 3D bloqueado e mapa 2D
   completo preservado.
@@ -57,7 +57,18 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 
 - medição de frame median/p95 em hardware representativo por 20s de drag;
 - Tab/Enter/Space e foco visível com tecnologia assistiva/browser real;
-- reduced motion visual, 320×720, 390×844 e 768×1024 após a nova câmera;
+- 768×1024 e contraprova assistiva dedicada;
 - 20 ciclos mount/unmount (a aplicação atual monta uma vez; requer harness);
 - cold load/decode/shader compile;
 - pacote wheel/sdist/standalone e validação final do release.
+
+## Mobile visual e interação
+
+- Em 390×844 e 320×720, a câmera usa `zoom=0.460`, DPR `1.00`, sem overflow.
+- A composição mostra territórios em escala tátil e permite pan, em vez de
+  reduzir os seis clusters a miniaturas; títulos fora do frustum são ocultados.
+- Cada controle DOM de célula mede `82×44px`.
+- Em 390×844 reduced motion, o drag de Autoridade abriu preview válido
+  `(0,-4) → (0,-1)`; a folha de confirmação ocupou `x=14–376`, `y=588–694`,
+  sem colidir com a viewport `390×844`.
+- Cancelar fechou a folha e devolveu a peça sem commit canônico.
