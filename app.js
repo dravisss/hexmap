@@ -689,6 +689,32 @@ function commitThreeMove(id, q, r) {
   return true;
 }
 
+function commitThreeClusterMove(clusterId, q, r, view3d) {
+  if (state.readOnly || state.tool !== 'move' || state.map.layout.type !== 'free') return false;
+  const members = membersOf(clusterId);
+  if (!members.length) return false;
+  const before = mapSnapshot();
+  const drag = {
+    id: clusterId,
+    memberIds: members.map((entity) => entity.id),
+    basePositions: Object.fromEntries(members.map((entity) => [entity.id, { q: entity.q, r: entity.r }])),
+    lastDelta: { q: 0, r: 0 },
+  };
+  const delta = safeClusterDelta(drag, { q, r });
+  if (!delta.q && !delta.r) return false;
+  for (const entity of members) {
+    const base = drag.basePositions[entity.id]; entity.q = base.q + delta.q; entity.r = base.r + delta.r;
+  }
+  const cluster = clusterById(clusterId);
+  if (cluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) cluster.view3d = { x: view3d.x, z: view3d.z };
+  const result = reconcileClusterMove(clusterId);
+  const resultCluster = clusterById(result.clusterId);
+  if (resultCluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) resultCluster.view3d = { x: view3d.x, z: view3d.z };
+  remember(before); state.selectedClusterId = result.clusterId;
+  showToast(result.ambiguous ? 'Cluster movido sem mesclar: encoste em apenas um cluster por vez' : result.merged ? 'Clusters recombinados' : 'Cluster movido no mapa canônico');
+  render(); return true;
+}
+
 function renderControls() {
   $$('.tool').forEach((button) => button.classList.toggle('active', button.dataset.tool === state.tool));
   workspace.classList.toggle('connecting', state.tool === 'connect');
@@ -2695,6 +2721,7 @@ try {
       render();
     },
     onMove: commitThreeMove,
+    onClusterMove: commitThreeClusterMove,
     onUnavailable: disableThreeView,
   });
   if (new URLSearchParams(location.search).has('qa')) {

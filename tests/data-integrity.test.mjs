@@ -43,6 +43,7 @@ test('each initial cluster is a connected honeycomb', () => {
 
 test('positions, fields and visual modes survive JSON round-trip', () => {
   const source = createInitialMap();
+  source.clusters[0].view3d = { x: -7.1, z: -4.25 };
   const restored = JSON.parse(JSON.stringify(source));
   const autonomy = restored.hexagons.find((item) => item.id === 'autonomy');
   const automation = restored.hexagons.find((item) => item.id === 'automation');
@@ -50,4 +51,5 @@ test('positions, fields and visual modes survive JSON round-trip', () => {
   assert.equal(autonomy.visual.mode, 'icon');
   assert.equal(automation.visual.mode, 'cover');
   assert.ok(Object.hasOwn(autonomy.fields, 'time'));
+  assert.deepEqual(restored.clusters[0].view3d, { x: -7.1, z: -4.25 });
 });

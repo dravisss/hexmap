@@ -152,6 +152,12 @@
         "tags": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
         "fields": { "type": "object" },
         "color": { "type": "string" },
+        "view3d": {
+          "type": "object",
+          "properties": { "x": { "type": "number" }, "z": { "type": "number" } },
+          "required": ["x", "z"],
+          "additionalProperties": false
+        },
         "label": {
           "type": "object",
           "properties": {

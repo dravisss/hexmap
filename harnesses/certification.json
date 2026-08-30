@@ -22,7 +22,7 @@
       "installed": true,
       "executable": "/Users/Ravi/.local/bin/hermes",
       "versionProbe": [
-        "Hermes Agent v0.20.6 (2026.8.27) · upstream 4209d371",
+        "Hermes Agent v0.20.6 (2026.8.27) · upstream 60a44428",
         "Install directory: /Users/Ravi/.hermes/hermes-agent"
       ],
       "exitCode": 0
