@@ -52,24 +52,42 @@ function contactShadowTexture() {
 function fiberAlbedoTexture() {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
   const context = canvas.getContext('2d');
-  context.fillStyle = '#d8d3c8'; context.fillRect(0, 0, 256, 256);
+  context.fillStyle = '#d4cec1'; context.fillRect(0, 0, 256, 256);
   let seed = 104729;
   const random = () => ((seed = seed * 16807 % 2147483647) - 1) / 2147483646;
   for (let i = 0; i < 34; i += 1) {
     const x = random() * 256; const y = random() * 256; const radius = 12 + random() * 34;
     const light = random() > .48; const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
-    gradient.addColorStop(0, light ? 'rgba(255,253,244,.16)' : 'rgba(91,80,64,.12)');
+    gradient.addColorStop(0, light ? 'rgba(255,253,244,.27)' : 'rgba(76,65,53,.22)');
     gradient.addColorStop(1, 'rgba(216,211,200,0)'); context.fillStyle = gradient;
     context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
+  context.lineCap = 'round';
+  for (let i = 0; i < 280; i += 1) {
+    const x = random() * 256; const y = random() * 256; const length = 12 + random() * 38; const slope = (random() - .5) * 5;
+    context.strokeStyle = random() > .46 ? `rgba(255,253,245,${.11 + random() * .11})` : `rgba(65,55,45,${.09 + random() * .1})`;
+    context.lineWidth = .55 + random() * 1.05; context.beginPath(); context.moveTo(x, y); context.lineTo(x + length, y + slope); context.stroke();
+  }
   for (let i = 0; i < 1900; i += 1) {
     const value = Math.round(175 + random() * 58);
-    context.fillStyle = `rgba(${value},${value},${value},${.045 + random() * .095})`;
-    const x = random() * 256; const y = random() * 256; const length = 1 + random() * 8;
+    context.fillStyle = `rgba(${value},${value},${value},${.11 + random() * .15})`;
+    const x = random() * 256; const y = random() * 256; const length = 1 + random() * 11;
     context.fillRect(x, y, length, random() < .86 ? .55 : 1.1);
   }
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(.92, .92); return texture;
+}
+
+function paperRoughnessTexture() {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256; const context = canvas.getContext('2d'); const image = context.createImageData(256, 256);
+  let seed = 130363;
+  const random = () => ((seed = seed * 48271 % 2147483647) - 1) / 2147483646;
+  for (let y = 0; y < 256; y += 1) for (let x = 0; x < 256; x += 1) {
+    const macro = Math.sin(x * .055) * 13 + Math.sin((x + y) * .031) * 10 + Math.cos(y * .043) * 8;
+    const value = THREE.MathUtils.clamp(190 + macro + (random() - .5) * 46, 126, 246); const index = (y * 256 + x) * 4;
+    image.data[index] = image.data[index + 1] = image.data[index + 2] = value; image.data[index + 3] = 255;
+  }
+  context.putImageData(image, 0, 0); const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.NoColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(.92, .92); return texture;
 }
 
 function axial(q, r, y = HEIGHT / 2) {
@@ -181,8 +199,9 @@ export class HexMapThreeView {
     const normalUrl = qaAssetFailure ? './assets/materials/book-pattern/missing-normal-map.jpg' : './assets/materials/book-pattern/book_pattern_nor_gl_1k.jpg';
     this.normalMap = loader.load(normalUrl, () => { this.canvas.dataset.materialAsset = 'ready'; this.canvas.dataset.normalReadyMs = (performance.now() - this.startedAt).toFixed(2); this.invalidate(); }, undefined, () => this.useProceduralMaterialFallback());
     this.fiberMap = fiberAlbedoTexture();
+    this.roughnessMap = paperRoughnessTexture();
     this.contactShadowMap = contactShadowTexture();
-    this.fiberMap.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    this.fiberMap.anisotropy = this.roughnessMap.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     for (const texture of [this.normalMap]) {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1.65, 1.65); texture.colorSpace = THREE.NoColorSpace;
       texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
@@ -219,11 +238,11 @@ export class HexMapThreeView {
     this.scene.environment = this.environmentMap;
     pmrem.dispose();
     this.scene.add(new THREE.AmbientLight('#fff7ea', .24));
-    this.scene.add(new THREE.HemisphereLight('#fffaf0', '#736c60', 1.35));
-    const key = new THREE.DirectionalLight('#ffe7c4', 3.1);
+    this.scene.add(new THREE.HemisphereLight('#fffaf0', '#655f56', 1.05));
+    const key = new THREE.DirectionalLight('#ffe5bd', 3.55);
     key.position.set(-10, 16, 8); key.castShadow = true; key.shadow.mapSize.set(innerWidth < 700 ? 512 : 1024, innerWidth < 700 ? 512 : 1024); key.shadow.bias = -.00025;
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight('#b9d7da', .85); rim.position.set(12, 7, -10); this.scene.add(rim);
+    const rim = new THREE.DirectionalLight('#b8d7da', .66); rim.position.set(12, 7, -10); this.scene.add(rim);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 55), new THREE.MeshStandardMaterial({ color: '#eee8dc', roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -.09; ground.receiveShadow = true;
     ground.userData.persistent = true;
@@ -285,7 +304,7 @@ export class HexMapThreeView {
     shadows.renderOrder = 1; this.scene.add(shadows);
     const baseFace = new THREE.MeshStandardMaterial({ color: '#cbc6bc', roughness: .84, metalness: 0, normalMap: this.normalMap, normalScale: new THREE.Vector2(.12, .12), envMapIntensity: .56 });
     const baseSide = new THREE.MeshStandardMaterial({ color: '#aaa398', roughness: .9, metalness: 0, normalMap: this.normalMap, normalScale: new THREE.Vector2(.1, .1), envMapIntensity: .5 });
-    const capFace = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: this.fiberMap, roughness: .66, metalness: 0, clearcoat: .16, clearcoatRoughness: .68, sheen: .18, sheenRoughness: .82, sheenColor: new THREE.Color('#fff8e9'), normalMap: this.normalMap, normalScale: new THREE.Vector2(.48, .48), envMapIntensity: .72 });
+    const capFace = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: this.fiberMap, roughnessMap: this.roughnessMap, roughness: .76, metalness: 0, clearcoat: .14, clearcoatRoughness: .7, sheen: .23, sheenRoughness: .76, sheenColor: new THREE.Color('#fff8e9'), normalMap: this.normalMap, normalScale: new THREE.Vector2(.52, .52), envMapIntensity: .7 });
     const capSide = new THREE.MeshStandardMaterial({ color: '#ddd7cc', roughness: .86, metalness: 0, normalMap: this.normalMap, normalScale: new THREE.Vector2(.13, .13) });
     const base = new THREE.InstancedMesh(baseGeometry, [baseFace, baseSide], this.map.hexagons.length);
     const mesh = new THREE.InstancedMesh(capGeometry, [capFace, capSide], this.map.hexagons.length);
@@ -296,7 +315,7 @@ export class HexMapThreeView {
     const helper = new THREE.Object3D();
     this.map.hexagons.forEach((cell, index) => {
       const clusterColor = clusterMap.get(cell.clusterId)?.color || '#8d8075';
-      const tonalVariation = ((index * 17) % 7 - 3) * .006;
+      const tonalVariation = ((index * 17) % 7 - 3) * .014;
       const capColor = new THREE.Color(clusterColor).offsetHSL(0, -.045, .115 + tonalVariation);
       const baseColor = capColor.clone().offsetHSL(0, .015, -.095);
       baseColors.push(baseColor); capColors.push(capColor);
@@ -349,11 +368,11 @@ export class HexMapThreeView {
         });
       });
       const silhouette = hull(perimeter);
-      const points = smoothClosed(expanded(silhouette, .78), 1);
+      const points = smoothClosed(expanded(silhouette, 1.02), 2);
       if (points.length < 3) continue;
       const shape = new THREE.Shape(); shape.moveTo(points[0].x, -points[0].y); points.slice(1).forEach((p) => shape.lineTo(p.x, -p.y)); shape.closePath();
       const fill = new THREE.ShapeGeometry(shape); fill.rotateX(-Math.PI / 2); fill.translate(0, -.02, 0); fills.push(withColor(fill, cluster.color));
-      [.84, .68, .52, .36, .2].forEach((padding, band) => {
+      [1.12, .91, .7, .49, .28].forEach((padding, band) => {
         const ringPoints = smoothClosed(expanded(silhouette, padding), 1);
         const ring = ringPoints.map((p, index) => {
           const wobble = Math.sin(index * 2.173 + band * 1.61 + id.length) * (.018 + band * .004);
@@ -373,23 +392,19 @@ export class HexMapThreeView {
   }
 
   addTileInlays(clusterMap) {
-    const positions = []; const colors = [];
-    const addRing = (cell, radius, color, yOffset) => {
-      const center = this.capPosition(cell); const rgb = new THREE.Color(color);
-      for (let i = 0; i < 6; i += 1) {
-        const a = Math.PI / 6 + i * Math.PI / 3; const b = Math.PI / 6 + (i + 1) * Math.PI / 3;
-        positions.push(center.x + Math.cos(a) * radius, center.y + CAP_HEIGHT / 2 + yOffset, center.z + Math.sin(a) * radius, center.x + Math.cos(b) * radius, center.y + CAP_HEIGHT / 2 + yOffset, center.z + Math.sin(b) * radius);
-        colors.push(rgb.r, rgb.g, rgb.b, rgb.r, rgb.g, rgb.b);
-      }
-    };
-    this.map.hexagons.forEach((cell) => {
+    const geometry = hexBandGeometry(SIZE * .735, SIZE * .785, 0);
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: .38, roughness: .82, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const inlays = new THREE.InstancedMesh(geometry, material, this.map.hexagons.length);
+    const helper = new THREE.Object3D(); const colors = [];
+    this.map.hexagons.forEach((cell, index) => {
       const source = clusterMap.get(cell.clusterId)?.color || '#8d8075';
-      addRing(cell, SIZE * .79, new THREE.Color(source).offsetHSL(0, -.08, -.18), .005);
-      addRing(cell, SIZE * .745, new THREE.Color(source).offsetHSL(0, -.2, .34), .006);
+      const color = new THREE.Color(source).offsetHSL(0, -.09, -.18);
+      colors.push(color); helper.position.copy(this.capPosition(cell)); helper.position.y += CAP_HEIGHT / 2 + .008; helper.updateMatrix();
+      inlays.setMatrixAt(index, helper.matrix); inlays.setColorAt(index, color);
     });
-    const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    const inlays = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .48 }));
-    inlays.renderOrder = 4; this.scene.add(inlays);
+    inlays.instanceColor.needsUpdate = true; inlays.instanceMatrix.setUsage(THREE.DynamicDrawUsage); inlays.renderOrder = 4; this.scene.add(inlays);
+    const capMesh = this.tileMeshes[0];
+    if (capMesh) capMesh.userData.decorators = [{ mesh: inlays, offsetY: CAP_HEIGHT / 2 + .008, colors }];
   }
 
   center(clusterId) {
@@ -511,6 +526,10 @@ export class HexMapThreeView {
     if (mesh.userData.partner) {
       helper.position.copy(position); helper.position.y += mesh.userData.partnerOffsetY || 0; helper.scale.setScalar(scale); helper.updateMatrix();
       mesh.userData.partner.setMatrixAt(index, helper.matrix); mesh.userData.partner.instanceMatrix.needsUpdate = true;
+    }
+    for (const decoration of mesh.userData.decorators || []) {
+      helper.position.copy(position); helper.position.y += decoration.offsetY || 0; helper.scale.setScalar(scale); helper.updateMatrix();
+      decoration.mesh.setMatrixAt(index, helper.matrix); decoration.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -658,10 +677,15 @@ export class HexMapThreeView {
         const longestWord = Math.max(...cell.title.split(/\s+/).map((word) => word.length));
         const density = Math.min(1, Math.sqrt(13 / titleLength), Math.sqrt(10 / longestWord));
         const labelWidth = THREE.MathUtils.clamp(tilePixels * .8, 42, 90);
-        const fontSize = THREE.MathUtils.clamp(tilePixels * .155 * density, 6.4, 10.5);
+        const labelHeight = THREE.MathUtils.clamp(tilePixels * .48, 28, 54);
+        let fontSize = THREE.MathUtils.clamp(tilePixels * .155 * density, 6.2, 10.5);
         label.style.width = `${labelWidth}px`;
+        label.style.height = `${labelHeight}px`;
         label.style.fontSize = `${fontSize}px`;
         label.style.lineHeight = titleLength > 18 ? '1.01' : '1.08';
+        for (let attempt = 0; attempt < 5 && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1); attempt += 1) {
+          fontSize = Math.max(5.8, fontSize - .55); label.style.fontSize = `${fontSize}px`;
+        }
         const readableZoom = innerWidth < 700 ? .42 : innerWidth < 900 ? .44 : .6;
         const hiddenByDensity = this.camera.zoom < readableZoom;
         label.style.opacity = hiddenByDensity && cell.id !== this.selectedId ? '0' : '1';
@@ -711,6 +735,6 @@ export class HexMapThreeView {
     document.removeEventListener('pointermove', this.handlers.clusterpointermove); document.removeEventListener('pointerup', this.handlers.clusterpointerup);
     this.scene.traverse((object) => { object.geometry?.dispose(); if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose()); else object.material?.dispose(); });
     this.labels.replaceChildren(); this.renderer.dispose(); this.renderer.forceContextLoss();
-    for (const texture of [this.normalMap, this.fiberMap, this.contactShadowMap, this.environmentMap]) texture?.dispose();
+    for (const texture of [this.normalMap, this.fiberMap, this.roughnessMap, this.contactShadowMap, this.environmentMap]) texture?.dispose();
   }
 }
