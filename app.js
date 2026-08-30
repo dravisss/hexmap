@@ -649,6 +649,15 @@ function toggleViewMode() {
   showToast(state.viewMode === '3d' ? 'Visualização 3D ativada — o mapa canônico não mudou' : 'Visualização 2D ativada');
 }
 
+function disableThreeView(reason = 'unavailable') {
+  console.warn(`Visualização 3D indisponível (${reason}); mantendo o renderer 2D.`);
+  state.viewMode = '2d';
+  try { localStorage.setItem('hexmap-view-mode', state.viewMode); } catch {}
+  $('#viewModeBtn').hidden = true;
+  renderViewMode();
+  showToast('Contexto 3D indisponível — o mapa completo continua no modo 2D');
+}
+
 function commitThreeMove(id, q, r) {
   if (state.readOnly || state.tool !== 'move' || state.map.layout.type !== 'free') return false;
   const entity = entityById(id);
@@ -2637,6 +2646,10 @@ window.HexMapStudio = Object.freeze({
     clearSelection(); state.selectedClusterId = id; state.drawerTab = 'content'; render(); return true;
   },
   setLayout: (type) => { changeLayout(type); return state.map.layout.type; },
+  forceThreeContextLossForQA: () => {
+    if (!new URLSearchParams(location.search).has('qa') || !threeView) return false;
+    threeView.forceContextLossForQA(); return true;
+  },
   fit: () => fitMap(true),
   reset: () => resetMap(),
   routingReport: () => [...state.relationGeometry.entries()].map(([id, geometry]) => ({
@@ -2665,11 +2678,15 @@ try {
       render();
     },
     onMove: commitThreeMove,
+    onUnavailable: disableThreeView,
   });
+  if (new URLSearchParams(location.search).has('qa')) {
+    document.addEventListener('keydown', (event) => {
+      if (event.altKey && event.shiftKey && event.code === 'KeyL') threeView?.forceContextLossForQA();
+    });
+  }
 } catch (error) {
-  console.warn('Visualização 3D indisponível; mantendo o renderer 2D.', error);
-  state.viewMode = '2d';
-  $('#viewModeBtn').hidden = true;
+  disableThreeView(error?.message || 'initialization-failed');
 }
 
 render();

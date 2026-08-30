@@ -1,6 +1,6 @@
 # Performance, responsive e accessibility budget
 
-Status: budget de projeto, ainda não medido.
+Status: budget de projeto com baseline parcial medido; ver `qa-report.md`.
 
 ## Tiers de hardware
 

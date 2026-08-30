@@ -45,9 +45,9 @@ function fiberAlbedoTexture() {
   const random = () => ((seed = seed * 16807 % 2147483647) - 1) / 2147483646;
   for (let i = 0; i < 1900; i += 1) {
     const value = Math.round(175 + random() * 58);
-    context.fillStyle = `rgba(${value},${value},${value},${.025 + random() * .06})`;
+    context.fillStyle = `rgba(${value},${value},${value},${.045 + random() * .095})`;
     const x = random() * 256; const y = random() * 256; const length = 1 + random() * 8;
-    context.fillRect(x, y, length, random() < .86 ? .45 : 1);
+    context.fillRect(x, y, length, random() < .86 ? .55 : 1.1);
   }
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1.15, 1.15); return texture;
@@ -98,6 +98,20 @@ function expanded(points, padding = 1.1) {
   return points.map((p) => { const dx = p.x - center.x; const dy = p.y - center.y; const d = Math.hypot(dx, dy) || 1; return { x: p.x + dx / d * padding, y: p.y + dy / d * padding }; });
 }
 
+function smoothClosed(points, iterations = 2) {
+  let result = points;
+  for (let pass = 0; pass < iterations; pass += 1) {
+    result = result.flatMap((point, index) => {
+      const next = result[(index + 1) % result.length];
+      return [
+        { x: point.x * .75 + next.x * .25, y: point.y * .75 + next.y * .25 },
+        { x: point.x * .25 + next.x * .75, y: point.y * .25 + next.y * .75 },
+      ];
+    });
+  }
+  return result;
+}
+
 function withColor(geometry, color) {
   const rgb = new THREE.Color(color); const values = new Float32Array(geometry.attributes.position.count * 3);
   for (let i = 0; i < geometry.attributes.position.count; i += 1) { values[i * 3] = rgb.r; values[i * 3 + 1] = rgb.g; values[i * 3 + 2] = rgb.b; }
@@ -105,19 +119,20 @@ function withColor(geometry, color) {
 }
 
 export class HexMapThreeView {
-  constructor({ canvas, labels, confirmBar, onSelect, onDragStart, onMove }) {
+  constructor({ canvas, labels, confirmBar, onSelect, onDragStart, onMove, onUnavailable }) {
     this.canvas = canvas;
     this.labels = labels;
     this.onSelect = onSelect;
     this.onDragStart = onDragStart;
     this.onMove = onMove;
+    this.onUnavailable = onUnavailable;
     this.confirmBar = confirmBar;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#eee8dc');
     this.scene.fog = new THREE.FogExp2('#eee8dc', .006);
     this.camera = new THREE.OrthographicCamera(-14, 14, 9, -9, .1, 100);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 700 ? 1.25 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -129,7 +144,8 @@ export class HexMapThreeView {
     this.controls.dampingFactor = .08;
     this.controls.minZoom = .2;
     this.controls.maxZoom = 2.5;
-    this.controls.addEventListener('change', () => this.invalidate());
+    this.handleControlsChange = () => this.invalidate();
+    this.controls.addEventListener('change', this.handleControlsChange);
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     this.dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -145,20 +161,28 @@ export class HexMapThreeView {
     this.resetCamera();
     const loader = new THREE.TextureLoader();
     this.normalMap = loader.load('./assets/materials/book-pattern/book_pattern_nor_gl_1k.jpg', () => this.invalidate());
-    this.armMap = loader.load('./assets/materials/book-pattern/book_pattern_arm_1k.jpg', () => this.invalidate());
     this.fiberMap = fiberAlbedoTexture();
-    for (const texture of [this.normalMap, this.armMap]) {
+    this.contactShadowMap = contactShadowTexture();
+    for (const texture of [this.normalMap]) {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1.65, 1.65); texture.colorSpace = THREE.NoColorSpace;
       texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     }
     this.addEnvironment();
-    canvas.addEventListener('click', (event) => this.pick(event));
-    canvas.addEventListener('pointerdown', (event) => this.pointerDown(event));
-    canvas.addEventListener('pointermove', (event) => this.pointerMove(event));
-    canvas.addEventListener('pointerup', (event) => this.pointerUp(event));
-    canvas.addEventListener('pointercancel', () => this.cancelMove());
-    confirmBar?.querySelector('[data-three-cancel]')?.addEventListener('click', () => this.cancelMove());
-    confirmBar?.querySelector('[data-three-confirm]')?.addEventListener('click', () => this.confirmMove());
+    this.handlers = {
+      click: (event) => this.pick(event),
+      pointerdown: (event) => this.pointerDown(event),
+      pointermove: (event) => this.pointerMove(event),
+      pointerup: (event) => this.pointerUp(event),
+      pointercancel: () => this.cancelMove(),
+      contextlost: (event) => { event.preventDefault(); this.canvas.dataset.context = 'lost'; this.setActive(false); this.onUnavailable?.('context-lost'); },
+      contextrestored: () => { this.canvas.dataset.context = 'restored'; },
+      cancel: () => this.cancelMove(),
+      confirm: () => this.confirmMove(),
+    };
+    for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) canvas.addEventListener(type, this.handlers[type.replace('webgl', '')]);
+    this.cancelButton = confirmBar?.querySelector('[data-three-cancel]'); this.confirmButton = confirmBar?.querySelector('[data-three-confirm]');
+    this.cancelButton?.addEventListener('click', this.handlers.cancel);
+    this.confirmButton?.addEventListener('click', this.handlers.confirm);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement);
   }
@@ -167,7 +191,7 @@ export class HexMapThreeView {
     this.scene.add(new THREE.AmbientLight('#fff7ea', .24));
     this.scene.add(new THREE.HemisphereLight('#fffaf0', '#736c60', 1.35));
     const key = new THREE.DirectionalLight('#ffe7c4', 3.1);
-    key.position.set(-10, 16, 8); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.00025;
+    key.position.set(-10, 16, 8); key.castShadow = true; key.shadow.mapSize.set(innerWidth < 700 ? 512 : 1024, innerWidth < 700 ? 512 : 1024); key.shadow.bias = -.00025;
     this.scene.add(key);
     const rim = new THREE.DirectionalLight('#b9d7da', .85); rim.position.set(12, 7, -10); this.scene.add(rim);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 55), new THREE.MeshStandardMaterial({ color: '#eee8dc', roughness: 1 }));
@@ -214,13 +238,13 @@ export class HexMapThreeView {
     const baseGeometry = layerGeometry(SIZE * .925, HEIGHT, .13, .045);
     const capGeometry = layerGeometry(SIZE * .875, CAP_HEIGHT, .15, .03);
     const shadowGeometry = new THREE.PlaneGeometry(SIZE * 2.45, SIZE * 2.05); shadowGeometry.rotateX(-Math.PI / 2);
-    const shadows = new THREE.InstancedMesh(shadowGeometry, new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: .52, depthWrite: false, blending: THREE.MultiplyBlending }), this.map.hexagons.length);
+    const shadows = new THREE.InstancedMesh(shadowGeometry, new THREE.MeshBasicMaterial({ map: this.contactShadowMap, transparent: true, opacity: .52, depthWrite: false, blending: THREE.MultiplyBlending }), this.map.hexagons.length);
     const shadowHelper = new THREE.Object3D();
     this.map.hexagons.forEach((cell, index) => { shadowHelper.position.copy(axial(cell.q, cell.r, -.045)); shadowHelper.scale.set(1, 1, 1); shadowHelper.updateMatrix(); shadows.setMatrixAt(index, shadowHelper.matrix); });
     shadows.renderOrder = 1; this.scene.add(shadows);
     const baseFace = new THREE.MeshStandardMaterial({ color: '#d5d1c8', roughness: .88, metalness: 0, normalMap: this.normalMap, normalScale: new THREE.Vector2(.1, .1) });
     const baseSide = new THREE.MeshStandardMaterial({ color: '#c5c0b6', roughness: .94, metalness: 0, normalMap: this.normalMap, normalScale: new THREE.Vector2(.08, .08) });
-    const capFace = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: this.fiberMap, roughness: .72, metalness: 0, clearcoat: .055, clearcoatRoughness: .76, normalMap: this.normalMap, normalScale: new THREE.Vector2(.34, .34), roughnessMap: this.armMap });
+    const capFace = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: this.fiberMap, roughness: .69, metalness: 0, clearcoat: .1, clearcoatRoughness: .72, normalMap: this.normalMap, normalScale: new THREE.Vector2(.42, .42) });
     const capSide = new THREE.MeshStandardMaterial({ color: '#ddd7cc', roughness: .86, metalness: 0, normalMap: this.normalMap, normalScale: new THREE.Vector2(.13, .13) });
     const base = new THREE.InstancedMesh(baseGeometry, [baseFace, baseSide], this.map.hexagons.length);
     const mesh = new THREE.InstancedMesh(capGeometry, [capFace, capSide], this.map.hexagons.length);
@@ -253,7 +277,7 @@ export class HexMapThreeView {
   addMembranes(clusterMap) {
     const fills = []; const linePositions = []; const lineColors = [];
     for (const [id, cluster] of clusterMap) {
-      const points = expanded(hull(this.map.hexagons.filter((h) => h.clusterId === id).map((h) => { const p = axial(h.q, h.r, 0); return { x: p.x, y: p.z }; })));
+      const points = smoothClosed(expanded(hull(this.map.hexagons.filter((h) => h.clusterId === id).map((h) => { const p = axial(h.q, h.r, 0); return { x: p.x, y: p.z }; })), 1.64), 2);
       if (points.length < 3) continue;
       const shape = new THREE.Shape(); shape.moveTo(points[0].x, -points[0].y); points.slice(1).forEach((p) => shape.lineTo(p.x, -p.y)); shape.closePath();
       const fill = new THREE.ShapeGeometry(shape); fill.rotateX(-Math.PI / 2); fill.translate(0, -.02, 0); fills.push(withColor(fill, cluster.color));
@@ -263,10 +287,10 @@ export class HexMapThreeView {
         ring.forEach((point, i) => { const next = ring[(i + 1) % ring.length]; linePositions.push(point.x, point.y, point.z, next.x, next.y, next.z); const c = new THREE.Color(cluster.color); lineColors.push(c.r,c.g,c.b,c.r,c.g,c.b); });
       });
     }
-    if (fills.length) this.scene.add(new THREE.Mesh(mergeGeometries(fills, false), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .13, depthWrite: false, side: THREE.DoubleSide })));
+    if (fills.length) this.scene.add(new THREE.Mesh(mergeGeometries(fills, false), new THREE.MeshBasicMaterial({ vertexColors: true, map: this.fiberMap, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide })));
     if (linePositions.length) {
       const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3)); geometry.setAttribute('color', new THREE.Float32BufferAttribute(lineColors, 3));
-      this.scene.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .2 })));
+      this.scene.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .34 })));
     }
   }
 
@@ -296,27 +320,29 @@ export class HexMapThreeView {
   }
 
   addRelations(clusterMap) {
-    const tubes = []; const arrows = [];
+    const tubes = []; const casings = []; const arrows = [];
     for (const relation of this.map.relations) {
       if (!clusterMap.has(relation.source) || !clusterMap.has(relation.target)) continue;
       const start = this.center(relation.source); const end = this.center(relation.target); const middle = start.clone().lerp(end, .5); middle.y = .24;
       const curve = new THREE.QuadraticBezierCurve3(start, middle, end);
       const color = clusterMap.get(relation.source).color;
-      tubes.push(withColor(new THREE.TubeGeometry(curve, 32, .025, 6, false), color));
+      casings.push(new THREE.TubeGeometry(curve, 24, .046, 5, false));
+      tubes.push(withColor(new THREE.TubeGeometry(curve, 24, .026, 5, false), color));
       const arrow = new THREE.ConeGeometry(.095, .28, 10); const position = curve.getPoint(.93); const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(.93).normalize()); arrow.applyMatrix4(new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(1,1,1))); arrows.push(withColor(arrow, color));
     }
-    if (tubes.length) this.scene.add(new THREE.Mesh(mergeGeometries(tubes, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, transparent: true, opacity: .75 })));
+    if (casings.length) this.scene.add(new THREE.Mesh(mergeGeometries(casings, false), new THREE.MeshStandardMaterial({ color: '#f7f1e6', roughness: .88, transparent: true, opacity: .72 })));
+    if (tubes.length) this.scene.add(new THREE.Mesh(mergeGeometries(tubes, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .62, transparent: true, opacity: .84 })));
     if (arrows.length) this.scene.add(new THREE.Mesh(mergeGeometries(arrows, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .48 })));
   }
 
   createLabels(clusterMap) {
     for (const [id, cluster] of clusterMap) {
-      const label = document.createElement('div'); label.className = 'three-cluster-label'; label.dataset.cluster = id;
+      const label = document.createElement('div'); label.className = 'three-cluster-label'; label.dataset.cluster = id; label.setAttribute('aria-hidden', 'true');
       label.innerHTML = `<strong>${cluster.title}</strong><span>${this.map.hexagons.filter((h) => h.clusterId === id).length} hexágonos</span>`;
       this.labels.append(label);
     }
     this.map.hexagons.forEach((cell, index) => {
-      const label = document.createElement('div'); label.className = 'three-cell-label'; label.dataset.cell = cell.id; label.dataset.priority = String(index % 2 === 0); label.textContent = cell.title; this.labels.append(label);
+      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cell-label'; label.dataset.cell = cell.id; label.dataset.priority = String(index % 2 === 0); label.textContent = cell.title; label.setAttribute('aria-label', `Selecionar hexágono ${cell.title}`); label.setAttribute('aria-pressed', 'false'); label.addEventListener('click', () => this.onSelect?.(cell.id)); this.labels.append(label);
     });
   }
 
@@ -346,6 +372,7 @@ export class HexMapThreeView {
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    for (const label of this.labels?.querySelectorAll('.three-cell-label') || []) label.setAttribute('aria-pressed', String(label.dataset.cell === this.selectedId));
     const selected = this.map?.hexagons.find((cell) => cell.id === this.selectedId);
     for (const ring of this.selectionRings || []) {
       ring.visible = Boolean(selected);
@@ -371,13 +398,15 @@ export class HexMapThreeView {
 
   pointerDown(event) {
     if (!this.active || !this.interactive || event.button !== 0 || !this.confirmBar?.hidden) return;
+    this.canvas.dataset.lastPointer = `${Math.round(event.clientX)},${Math.round(event.clientY)}`;
     const hit = this.hitAt(event); const cell = hit?.object?.userData?.cells?.[hit.instanceId];
+    this.canvas.dataset.lastPointerHit = cell?.id || 'none';
     if (!cell) return;
     event.preventDefault(); event.stopPropagation();
     this.controls.enabled = false; this.canvas.setPointerCapture(event.pointerId); this.canvas.classList.add('dragging');
     const origin = capPosition(cell);
     this.drag = { pointerId: event.pointerId, mesh: hit.object, index: hit.instanceId, cell, origin, position: origin.clone(), candidate: { q: cell.q, r: cell.r }, valid: false, moved: false };
-    this.selectedId = cell.id; this.onDragStart?.(cell.id); this.originIndicator.position.copy(origin.clone().setY(0)); this.originIndicator.visible = true;
+    this.selectedId = cell.id; this.originIndicator.position.copy(origin.clone().setY(0)); this.originIndicator.visible = true;
     this.setInstancePosition(hit.object, hit.instanceId, origin.clone().setY(.83), 1.035); this.paintSelection(); this.invalidate();
   }
 
@@ -385,7 +414,9 @@ export class HexMapThreeView {
     if (!this.drag || event.pointerId !== this.drag.pointerId) return;
     this.hitAt(event);
     if (!this.raycaster.ray.intersectPlane(this.dragPlane, this.worldPoint)) return;
+    const wasMoved = this.drag.moved;
     this.drag.moved ||= Math.hypot(this.worldPoint.x - this.drag.origin.x, this.worldPoint.z - this.drag.origin.z) > .14;
+    if (!wasMoved && this.drag.moved) this.onDragStart?.(this.drag.cell.id);
     this.drag.position.set(this.worldPoint.x, .83, this.worldPoint.z);
     this.setInstancePosition(this.drag.mesh, this.drag.index, this.drag.position, 1.035);
     const candidate = worldAxial(this.worldPoint.x, this.worldPoint.z);
@@ -399,15 +430,18 @@ export class HexMapThreeView {
     if (!this.drag || event.pointerId !== this.drag.pointerId) return;
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
     this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.suppressClick = true; setTimeout(() => { this.suppressClick = false; }, 0);
-    if (!this.drag.moved || !this.drag.valid) { this.cancelMove(); return; }
+    if (!this.drag.moved) { const selectedId = this.drag.cell.id; this.canvas.dataset.lastInteraction = `select:${selectedId}`; this.cancelMove(); this.onSelect?.(selectedId); return; }
+    if (!this.drag.valid) { this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`; this.cancelMove(); return; }
     this.confirmBar.querySelector('#threeMoveCopy').textContent = `${this.drag.cell.title}: (${this.drag.cell.q}, ${this.drag.cell.r}) → (${this.drag.candidate.q}, ${this.drag.candidate.r})`;
     this.confirmBar.hidden = false; this.confirmBar.querySelector('[data-three-confirm]').focus(); this.invalidate();
+    this.canvas.dataset.lastInteraction = `preview:${this.drag.cell.id}`;
   }
 
   confirmMove() {
     if (!this.drag?.valid) return;
     const pending = this.drag; this.drag = null; this.confirmBar.hidden = true; this.originIndicator.visible = false; this.destinationIndicator.visible = false;
     const accepted = this.onMove?.(pending.cell.id, pending.candidate.q, pending.candidate.r);
+    this.canvas.dataset.lastInteraction = `${accepted ? 'commit' : 'reject'}:${pending.cell.id}`;
     if (!accepted) this.setInstancePosition(pending.mesh, pending.index, pending.origin);
     this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.invalidate();
   }
@@ -428,7 +462,7 @@ export class HexMapThreeView {
 
   resetCamera() {
     const compact = innerWidth < 700;
-    this.camera.position.set(0, compact ? 23 : 19, compact ? 24 : 21);
+    this.camera.position.set(compact ? 0 : -1.6, compact ? 23 : 24, compact ? 24 : 18);
     this.camera.zoom = compact ? .265 : innerWidth < 1100 ? .5 : .62;
     this.camera.lookAt(0, 0, 0); this.camera.updateProjectionMatrix();
   }
@@ -445,6 +479,7 @@ export class HexMapThreeView {
     if (!this.map?.hexagons?.length) return;
     const box = new THREE.Box3(); this.map.hexagons.forEach((cell) => box.expandByPoint(axial(cell.q, cell.r, 0)));
     const center = box.getCenter(new THREE.Vector3()); center.y = 0;
+    if (innerWidth >= 700) center.z -= 2;
     const offset = this.camera.position.clone().sub(this.controls.target);
     this.controls.target.copy(center); this.camera.position.copy(center).add(offset); this.camera.lookAt(center); this.controls.update();
   }
@@ -477,7 +512,7 @@ export class HexMapThreeView {
       const p = isCluster ? this.center(label.dataset.cluster) : dragging ? this.drag.position.clone() : capPosition(cell).add(new THREE.Vector3(0, .055, 0));
       if (isCluster) p.y = .6;
       p.project(this.camera);
-      label.style.left = `${(p.x * .5 + .5) * this.canvas.clientWidth}px`; label.style.top = `${(-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? -55 : 0)}px`;
+      label.style.left = `${(p.x * .5 + .5) * this.canvas.clientWidth}px`; label.style.top = `${(-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? -68 : 0)}px`;
       if (isCluster) label.style.opacity = innerWidth < 700 && Math.abs(p.x) > .62 ? '0' : '1';
       if (!isCluster) {
         const hiddenByDensity = this.camera.zoom < .58 || (this.camera.zoom < .78 && label.dataset.priority !== 'true');
@@ -494,7 +529,15 @@ export class HexMapThreeView {
     });
   }
 
+  forceContextLossForQA() {
+    this.renderer.forceContextLoss();
+  }
+
   dispose() {
-    cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.dispose(); this.renderer.dispose();
+    cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this.handleControlsChange); this.controls.dispose();
+    for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) this.canvas.removeEventListener(type, this.handlers[type.replace('webgl', '')]);
+    this.cancelButton?.removeEventListener('click', this.handlers.cancel); this.confirmButton?.removeEventListener('click', this.handlers.confirm);
+    this.renderer.dispose();
+    for (const texture of [this.normalMap, this.fiberMap, this.contactShadowMap]) texture?.dispose();
   }
 }
