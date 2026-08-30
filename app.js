@@ -74,6 +74,7 @@ const recoveryBanner = $('#recoveryBanner');
 const threeViewport = $('#threeViewport');
 const threeCanvas = $('#threeCanvas');
 const threeLabels = $('#threeLabels');
+const threeMoveConfirm = $('#threeMoveConfirm');
 let threeView = null;
 
 function loadViewMode() {
@@ -637,6 +638,7 @@ function renderViewMode() {
   button.setAttribute('aria-label', active ? 'Ativar visualização 2D' : 'Ativar visualização 3D');
   if (!threeView) return;
   threeView.setActive(active);
+  threeView.setInteractive(!state.readOnly && state.tool === 'move' && state.map.layout.type === 'free');
   if (active) threeView.update(state.map, state.selectedEntityId);
 }
 
@@ -645,6 +647,20 @@ function toggleViewMode() {
   try { localStorage.setItem('hexmap-view-mode', state.viewMode); } catch {}
   renderViewMode();
   showToast(state.viewMode === '3d' ? 'Visualização 3D ativada — o mapa canônico não mudou' : 'Visualização 2D ativada');
+}
+
+function commitThreeMove(id, q, r) {
+  if (state.readOnly || state.tool !== 'move' || state.map.layout.type !== 'free') return false;
+  const entity = entityById(id);
+  if (!entity || nodeAt(q, r, id)) return false;
+  const before = mapSnapshot();
+  entity.q = q; entity.r = r;
+  reconcileEntityMove(id);
+  remember(before);
+  state.selectedEntityId = id;
+  showToast('Topologia 3D atualizada no mapa canônico');
+  render();
+  return true;
 }
 
 function renderControls() {
@@ -1873,6 +1889,7 @@ function setTool(tool) {
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+  threeView?.setInteractive(state.viewMode === '3d' && tool === 'move' && state.map.layout.type === 'free');
 }
 
 function togglePresentation(force) {
@@ -2637,6 +2654,8 @@ try {
   threeView = new HexMapThreeView({
     canvas: threeCanvas,
     labels: threeLabels,
+    confirmBar: threeMoveConfirm,
+    onDragStart: () => { clearSelection(); renderDrawer(); },
     onSelect: (id) => {
       if (!entityById(id)) return;
       clearSelection();
@@ -2645,6 +2664,7 @@ try {
       state.drawerMode = 'peek';
       render();
     },
+    onMove: commitThreeMove,
   });
 } catch (error) {
   console.warn('Visualização 3D indisponível; mantendo o renderer 2D.', error);
