@@ -686,6 +686,7 @@ function renderViewMode() {
   if (!threeView) return;
   threeView.setActive(active);
   threeView.setInteractive(!state.readOnly && state.tool === 'move' && state.map.layout.type === 'free');
+  threeView.setTool(state.tool);
   if (active) threeView.update(state.map, state.selectedEntityId);
 }
 
@@ -2104,6 +2105,7 @@ function setTool(tool) {
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+  threeView?.setTool(tool);
   threeView?.setInteractive(state.viewMode === '3d' && tool === 'move' && state.map.layout.type === 'free');
 }
 
@@ -2221,9 +2223,12 @@ function handleEntityPointerDown(event, entityId) {
   event.stopPropagation();
   state.moved = false;
   const entity = entityById(entityId);
+  const pointer = pointerToWorld(event);
+  const position = positionOf(entity);
   state.drag = {
     type: 'entity', id: entityId, before: mapSnapshot(),
     startClient: { x: event.clientX, y: event.clientY },
+    grabOffset: { x: pointer.x - position.x, y: pointer.y - position.y },
     start: { q: entity.q, r: entity.r, axisPosition: entity.axisPosition ? { ...entity.axisPosition } : null },
   };
 }
@@ -2318,13 +2323,18 @@ function onPointerMove(event) {
     if (distance < 3) return;
     state.moved = true;
     const entity = entityById(state.drag.id);
+    const pointer = pointerToWorld(event);
+    const adjustedPoint = {
+      x: pointer.x - (state.drag.grabOffset?.x || 0),
+      y: pointer.y - (state.drag.grabOffset?.y || 0),
+    };
     if (state.map.layout.type === 'axes') {
-      entity.axisPosition = axisPositionFromWorld(pointerToWorld(event));
+      entity.axisPosition = axisPositionFromWorld(adjustedPoint);
       const values = axisValuesOf(entity);
       if (state.map.fieldDefinitions.some((field) => field.key === 'time')) entity.fields.time = Number(values.x.toFixed(2));
       if (state.map.fieldDefinitions.some((field) => field.key === 'energy')) entity.fields.energy = Number(values.y.toFixed(2));
     } else {
-      const candidate = safeEntityCell(entity.id, pointerToAxial(event));
+      const candidate = safeEntityCell(entity.id, pixelToAxial(adjustedPoint.x, adjustedPoint.y, WORLD.origin));
       entity.q = candidate.q; entity.r = candidate.r;
     }
     renderClusters(); renderRelations(); renderNodes(); renderStats();
@@ -2464,10 +2474,10 @@ function dissolveCluster(clusterId) {
   render();
 }
 
-function addHexAt(event) {
+function addHexAt(event, axialCandidate = null) {
   const before = mapSnapshot();
-  const worldPoint = pointerToWorld(event);
-  const candidate = state.map.layout.type === 'free' ? safeEntityCell(null, pointerToAxial(event)) : { q: 0, r: 0 };
+  const worldPoint = event ? pointerToWorld(event) : axialToPixel(axialCandidate?.q || 0, axialCandidate?.r || 0, WORLD.origin);
+  const candidate = state.map.layout.type === 'free' ? safeEntityCell(null, axialCandidate || pointerToAxial(event)) : { q: 0, r: 0 };
   const entity = {
     id: `hex-${state.map.nextEntity++}`,
     title: 'Novo conceito',
@@ -2492,6 +2502,7 @@ function addHexAt(event) {
   clearSelection();
   state.selectedEntityId = entity.id;
   state.drawerTab = 'content';
+  state.markdownMode = 'edit';
   state.tool = 'move';
   showToast('Hexágono criado');
   render();
@@ -2915,6 +2926,11 @@ try {
     },
     onMove: commitThreeMove,
     onClusterMove: commitThreeClusterMove,
+    onAdd: (cell) => {
+      if (state.readOnly || state.tool !== 'add' || state.map.layout.type !== 'free') return false;
+      addHexAt(null, cell);
+      return true;
+    },
     onUnavailable: disableThreeView,
   });
   if (new URLSearchParams(location.search).has('qa')) {

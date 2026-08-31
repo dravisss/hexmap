@@ -52,6 +52,55 @@ with sync_playwright() as p:
     report['auto_route_crossings'] = sum(item['crossings'] for item in routing_report)
     page.screenshot(path=str(previews / 'default.png'))
 
+    print('STAGE 3d new-map editing', flush=True)
+    sparse_map = page.evaluate('HexMapStudio.getMap()')
+    sparse_map['hexagons'] = [dict(sparse_map['hexagons'][0], q=0, r=0, clusterId=None, fields={})]
+    sparse_map['clusters'] = []
+    sparse_map['relations'] = []
+    sparse_map['annotations'] = []
+    sparse_map['nextEntity'] = 100
+    page.evaluate('(value) => HexMapStudio.setMap(value)', sparse_map)
+    page.locator('#viewModeBtn').click()
+    page.wait_for_timeout(520)
+    report['three_sparse_cell_visible'] = page.locator('.three-cell-label').evaluate('e => Boolean(e.style.left && e.style.top)')
+    before_three_add = page.evaluate('HexMapStudio.getMap().hexagons.length')
+    page.locator('[data-tool="add"]').click()
+    canvas_box = page.locator('#threeCanvas').bounding_box()
+    page.mouse.click(canvas_box['x'] + canvas_box['width'] * .68, canvas_box['y'] + canvas_box['height'] * .52)
+    page.wait_for_timeout(420)
+    report['three_add_created'] = page.evaluate('HexMapStudio.getMap().hexagons.length') == before_three_add + 1
+    report['three_add_opens_editor'] = page.locator('#entityTitle').is_visible()
+    report['three_new_cell_has_label'] = page.locator('.three-cell-label').count() == before_three_add + 1
+    page.screenshot(path=str(audit / '3d-new-map-editing.png'))
+    page.locator('#viewModeBtn').click()
+    page.wait_for_timeout(260)
+
+    print('STAGE 2d cursor-anchored drag', flush=True)
+    drag_map = page.evaluate('HexMapStudio.getMap()')
+    drag_map['hexagons'] = [dict(drag_map['hexagons'][0], q=0, r=0, clusterId=None)]
+    drag_map['clusters'] = []
+    drag_map['relations'] = []
+    page.evaluate('(value) => HexMapStudio.setMap(value, {fit: false})', drag_map)
+    page.wait_for_timeout(220)
+    close_drawer()
+    node = page.locator('.hex-node').first
+    before_box = node.bounding_box()
+    start_x = before_box['x'] + before_box['width'] * .60
+    start_y = before_box['y'] + before_box['height'] * .5
+    end_x = start_x + 190
+    end_y = start_y
+    initial_offset = (before_box['x'] + before_box['width'] / 2) - start_x
+    page.mouse.move(start_x, start_y)
+    page.mouse.down()
+    page.mouse.move(end_x, end_y, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(260)
+    after_box = page.locator('.hex-node').first.bounding_box()
+    final_offset = (after_box['x'] + after_box['width'] / 2) - end_x
+    report['drag_offset_delta_px'] = round(abs(final_offset - initial_offset), 2)
+    report['drag_preserves_grab_offset'] = report['drag_offset_delta_px'] <= 18
+    reset()
+
     print('STAGE markdown', flush=True)
     # Tooltip and deep Markdown drawer.
     autonomy = page.locator('[data-entity="autonomy"]')
@@ -326,6 +375,11 @@ assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6
 assert report['initial_annotations'] == 0
 assert report['auto_route_hard_collisions'] == 0
+assert report['three_sparse_cell_visible'] is True
+assert report['three_add_created'] is True
+assert report['three_add_opens_editor'] is True
+assert report['three_new_cell_has_label'] is True
+assert report['drag_preserves_grab_offset'] is True
 assert report['tooltip_visible'] is True
 assert report['entity_drawer'] is True
 assert report['markdown_preview'] is True
