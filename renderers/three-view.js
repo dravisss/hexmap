@@ -175,7 +175,7 @@ export class HexMapThreeView {
     this.canvas.dataset.motion = this.reducedMotion ? 'reduced' : 'full';
     this.controls.enableDamping = !this.reducedMotion;
     this.controls.dampingFactor = .08;
-    this.controls.minZoom = .2;
+    this.controls.minZoom = innerWidth < 700 ? .2 : .58;
     this.controls.maxZoom = 2.5;
     this.handleControlsChange = () => this.invalidate();
     this.controls.addEventListener('change', this.handleControlsChange);
@@ -622,6 +622,8 @@ export class HexMapThreeView {
     if (!rect.width || !rect.height) return;
     const height = 17; const aspect = rect.width / rect.height;
     this.camera.left = -height * aspect / 2; this.camera.right = height * aspect / 2; this.camera.top = height / 2; this.camera.bottom = -height / 2;
+    this.controls.minZoom = innerWidth < 700 ? .2 : .58;
+    if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom;
     this.camera.updateProjectionMatrix(); this.renderer.setSize(rect.width, rect.height, false);
     if (this.map && this.compactLayout !== (innerWidth < 700)) { this.rebuild(); this.invalidate(); return; }
     if (this.map) this.fitCameraToMap(); this.invalidate();
@@ -679,23 +681,20 @@ export class HexMapThreeView {
       if (isCluster) label.style.opacity = mobileClusterVisible ? '1' : '0';
       if (isRelation) label.style.opacity = innerWidth < 700 ? '.88' : '1';
       if (!isCluster && !isRelation) {
-        const titleLength = Math.max(6, cell.title.length);
-        const longestWord = Math.max(...cell.title.split(/\s+/).map((word) => word.length));
-        const density = Math.min(1, Math.sqrt(13 / titleLength), Math.sqrt(10 / longestWord));
-        const labelWidth = THREE.MathUtils.clamp(tilePixels * .8, innerWidth < 700 ? 27 : 42, 90);
-        const labelHeight = THREE.MathUtils.clamp(tilePixels * .48, innerWidth < 700 ? 19 : 28, 54);
-        let fontSize = THREE.MathUtils.clamp(tilePixels * .155 * density, innerWidth < 700 ? 5.2 : 6.2, 10.5);
+        const labelWidth = THREE.MathUtils.clamp(tilePixels * .82, innerWidth < 700 ? 27 : 42, 90);
+        const labelHeight = THREE.MathUtils.clamp(tilePixels * .34, innerWidth < 700 ? 14 : 20, 38);
+        const minimumFontSize = innerWidth < 700 ? 2.8 : 2.8;
+        let fontSize = THREE.MathUtils.clamp(tilePixels * .16, innerWidth < 700 ? 5.2 : 6.2, 10.5);
         label.style.width = `${labelWidth}px`;
         label.style.height = `${labelHeight}px`;
         label.style.fontSize = `${fontSize}px`;
-        label.style.lineHeight = titleLength > 18 ? '1.01' : '1.08';
-        for (let attempt = 0; attempt < 5 && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1); attempt += 1) {
-          fontSize = Math.max(innerWidth < 700 ? 4.8 : 5.8, fontSize - .55); label.style.fontSize = `${fontSize}px`;
+        label.style.lineHeight = '1';
+        for (let attempt = 0; attempt < 6 && label.scrollWidth > label.clientWidth + 1; attempt += 1) {
+          const ratio = (label.clientWidth - 2) / Math.max(label.scrollWidth, 1);
+          fontSize = Math.max(minimumFontSize, fontSize * Math.min(.94, ratio));
+          label.style.fontSize = `${fontSize}px`;
         }
-        const readableZoom = innerWidth < 700 ? .56 : innerWidth < 900 ? .44 : .6;
-        const hiddenByDensity = this.camera.zoom < readableZoom;
-        const mobilePriority = innerWidth < 700 && this.mobilePriorityCells?.has(cell.id);
-        label.style.opacity = hiddenByDensity && cell.id !== this.selectedId && !mobilePriority ? '0' : '1';
+        label.style.opacity = '1';
       }
     }
     if (innerWidth < 700) this.resolveMobileLabelCollisions();

@@ -7,6 +7,10 @@ Status: gates automatizados e de runtime aprovados; release final aguarda contra
 ## Desktop visual — 1440 × 900
 
 - Renderer: Three.js r185, câmera ortográfica, DPR observado `1.00` (cap `1.50`).
+- O zoom-out editorial tem piso `0.58`: no limite, `48/48` labels de célula
+  permanecem visíveis, em uma única linha e sem overflow. O fitting usa a
+  largura real de cada título e reduz a tipografia até caber; não há LOD que
+  apague texto nem quebra/hifenização dentro da face do hexágono.
 - Cena rest no checkpoint `2585aeb…`: `17` draw calls, `118.650`
   triângulos e `8` texturas.
 - Safe zone: label superior de Tecnologia em `155px`; faixa de instrução termina em `119px`.
