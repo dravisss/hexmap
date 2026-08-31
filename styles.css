@@ -161,7 +161,7 @@ html[data-hexmap-preset="causal"] .relation-path { stroke-width: 3.6; }
 .three-cluster-label:active { cursor:grabbing; }
 .three-cluster-label strong { display:block; font-family:Georgia,serif; font-size:16px; letter-spacing:-.015em; }
 .three-cluster-label span { display:block; margin-top:3px; font-size:9px; letter-spacing:.1em; text-transform:uppercase; opacity:.58; }
-.three-relation-label { position:absolute; padding:3px 7px; transform:translate(-50%,-50%); color:#51483f; border:1px solid rgba(255,255,255,.66); border-radius:999px; background:rgba(246,242,233,.74); box-shadow:0 4px 14px rgba(48,40,31,.06); font:8px/1.1 system-ui,sans-serif; letter-spacing:.01em; backdrop-filter:blur(5px); }
+.three-relation-label { position:absolute; padding:4px 8px; transform:translate(-50%,-50%); color:#51483f; border:1px solid rgba(255,255,255,.76); border-radius:999px; background:rgba(246,242,233,.88); box-shadow:0 4px 14px rgba(48,40,31,.08); font:9px/1.1 system-ui,sans-serif; letter-spacing:.01em; backdrop-filter:blur(5px); white-space:nowrap; }
 .three-cell-label { position:absolute; display:flex; align-items:center; justify-content:center; width:82px; box-sizing:border-box; padding:2px 3px; overflow:hidden; transform:translate(-50%,-50%); color:#27241f; border:0; outline:0; background:transparent; font:10px/1.06 Georgia,serif; hyphens:auto; overflow-wrap:break-word; text-align:center; text-wrap:balance; text-shadow:0 1px 5px rgba(250,247,239,.86); pointer-events:none; transition:opacity .16s ease; }
 .three-cell-label:focus-visible { opacity:1!important; outline:2px solid #327fce; outline-offset:3px; border-radius:12px; background:rgba(255,253,248,.42); }
 html[data-qa-keyboard="true"] .three-labels,html[data-qa-keyboard="true"] .three-cell-label{pointer-events:auto}
@@ -171,7 +171,7 @@ html[data-qa-keyboard="true"] .three-labels,html[data-qa-keyboard="true"] .three
 html[data-view-mode="3d"] .paper,html[data-view-mode="3d"] .world { visibility:hidden; pointer-events:none; }
 html[data-view-mode="3d"] #viewModeBtn { color:#fff; background:#373632; }
 @media(max-width:900px){.three-cell-label{min-width:0}}
-@media(max-width:700px){.three-move-confirm{bottom:150px;flex-wrap:wrap}.three-move-confirm>span{flex-basis:100%}.three-move-confirm button{flex:1}.three-cell-label{font-size:8px}.three-cluster-label{min-width:118px}.three-cluster-label strong{font-size:12px}.three-cluster-label span{margin-top:1px;font-size:7px}.three-relation-label{padding:2px 5px;font-size:7px}}
+@media(max-width:700px){.three-move-confirm{bottom:150px;flex-wrap:wrap}.three-move-confirm>span{flex-basis:100%}.three-move-confirm button{flex:1}.three-cell-label{font-size:8px}.three-cluster-label{min-width:118px}.three-cluster-label strong{font-size:12px}.three-cluster-label span{margin-top:1px;font-size:7px}.three-relation-label{padding:3px 7px;font-size:9px}}
 .canvas-annotation:active { cursor: grabbing; }
 .canvas-annotation.editorial { border-left: 3px solid rgba(67,56,47,.55); background: rgba(255,253,248,.68); backdrop-filter: blur(4px); }
 .canvas-annotation.note { border: 1px solid rgba(75,62,51,.12); border-radius: 14px; background: rgba(250,239,194,.84); box-shadow: 0 10px 30px rgba(62,48,35,.08); }

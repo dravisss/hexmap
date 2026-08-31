@@ -2,7 +2,7 @@
 
 Data: 2026-08-29  
 Worktree: `codex/hexmap-3d-product`  
-Status: gates de runtime parcialmente provados; release final ainda não liberado.
+Status: gates automatizados e de runtime aprovados; release final aguarda contraprova visual independente e hardware físico do tier mínimo.
 
 ## Desktop visual — 1440 × 900
 
@@ -49,6 +49,8 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 - Dez alternâncias 2D/3D mantiveram `48` labels/roles, `6` texturas e `17` calls.
 - Harness isolado executou `20` mounts/unmounts reais: pico `6` texturas e `10`
   geometrias por instância, status `passed`.
+- Repetição no checkpoint `393e9b95…`, já com fibra, roughness e inlay atuais:
+  `20` ciclos, pico `8` texturas e `11` geometrias, status `passed`, console limpo.
 - O primeiro harness encontrou erro de blending no contact shadow; o material foi
   corrigido com alpha premultiplicado. A repetição em aba limpa terminou com zero
   erros de console para a URL do gate.
@@ -84,6 +86,12 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 - teste em hardware target M1/tier mínimo e Safari/iOS físico.
 
 ## Mobile visual e interação
+
+- No candidato pós-`393e9b95…`, a resolução editorial de labels foi medida por
+  caixas DOM em 390×844 e 1440×900: zero colisões relação–relação,
+  relação–célula ou título–célula e zero overflow. Labels de relação no mobile
+  usam piso de `9px`, cápsula de `17.89px` de altura e deslocamento limitado ao
+  redor do anchor quando o midpoint conflita com outro conteúdo.
 
 - No checkpoint `2585aeb08653dbe0dc3dd66f21bb106af26f56ff`, 390×844 usa
   composição autoral 2×3, `zoom=0.521` e DPR `1.00`.

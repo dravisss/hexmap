@@ -699,6 +699,7 @@ export class HexMapThreeView {
       }
     }
     if (innerWidth < 700) this.resolveMobileLabelCollisions();
+    this.resolveEditorialLabelCollisions();
   }
 
   resolveMobileLabelCollisions() {
@@ -713,6 +714,40 @@ export class HexMapThreeView {
         label.style.top = `${nextTop}px`; rect = label.getBoundingClientRect(); attempts += 1;
       }
       placed.push(rect);
+    }
+  }
+
+  resolveEditorialLabelCollisions() {
+    const visible = (selector) => [...this.labels.querySelectorAll(selector)].filter((label) => label.style.opacity !== '0');
+    const intersects = (a, b, gap = 3) => a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap;
+    const cells = visible('.three-cell-label').map((label) => label.getBoundingClientRect());
+    const clusters = visible('.three-cluster-label');
+    if (innerWidth >= 700) {
+      for (const label of clusters) {
+        let rect = label.getBoundingClientRect();
+        for (let attempt = 0; attempt < 6 && cells.some((cell) => intersects(rect, cell, 5)); attempt += 1) {
+          label.style.top = `${Number.parseFloat(label.style.top) - 12}px`;
+          rect = label.getBoundingClientRect();
+        }
+      }
+    }
+    const blockers = [...cells, ...clusters.map((label) => label.getBoundingClientRect())];
+    const placed = [];
+    const offsets = [[0,0],[0,-18],[0,18],[-24,0],[24,0],[-18,-15],[18,15],[-18,15],[18,-15],[0,-32],[0,32]];
+    for (const label of visible('.three-relation-label')) {
+      const originLeft = Number.parseFloat(label.style.left); const originTop = Number.parseFloat(label.style.top);
+      let best = { score: Number.POSITIVE_INFINITY, dx: 0, dy: 0 };
+      for (const [dx, dy] of offsets) {
+        label.style.left = `${originLeft + dx}px`; label.style.top = `${originTop + dy}px`;
+        const rect = label.getBoundingClientRect();
+        const blockerCollisions = blockers.reduce((total, other) => total + (intersects(rect, other, 3) ? 1 : 0), 0);
+        const relationCollisions = placed.reduce((total, other) => total + (intersects(rect, other, 5) ? 1 : 0), 0);
+        const outside = rect.left < 5 || rect.right > innerWidth - 5 || rect.top < 92 || rect.bottom > innerHeight - 72;
+        const score = relationCollisions * 10000 + blockerCollisions * 1000 + (outside ? 500 : 0) + Math.hypot(dx, dy);
+        if (score < best.score) best = { score, dx, dy };
+      }
+      label.style.left = `${originLeft + best.dx}px`; label.style.top = `${originTop + best.dy}px`;
+      placed.push(label.getBoundingClientRect());
     }
   }
 

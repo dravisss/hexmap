@@ -12,6 +12,8 @@ import hashlib
 import io
 import json
 import os
+import importlib.util
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -111,12 +113,22 @@ def build_standalone(out: Path, release_version: str) -> Path:
 
 
 def build_python(out: Path) -> None:
-    command = [sys.executable, "-m", "build", "--sdist", "--wheel", "--outdir", str(out)]
+    try:
+        python_build_available = importlib.util.find_spec("build.__main__") is not None
+    except ModuleNotFoundError:
+        python_build_available = False
+    if python_build_available:
+        command = [sys.executable, "-m", "build", "--sdist", "--wheel", "--outdir", str(out)]
+    elif uv := shutil.which("uv"):
+        command = [uv, "build", "--sdist", "--wheel", "--out-dir", str(out), str(ROOT)]
+    else:
+        raise SystemExit(
+            "Python package build frontend unavailable; install 'build' in the build environment "
+            "or provide the uv executable"
+        )
     environment = {**os.environ, "SOURCE_DATE_EPOCH": os.environ.get("SOURCE_DATE_EPOCH", "0")}
     try:
         subprocess.run(command, cwd=ROOT, check=True, env=environment)
-    except FileNotFoundError as exc:
-        raise SystemExit("build frontend unavailable; install the build package in the build environment") from exc
     except subprocess.CalledProcessError as exc:
         raise SystemExit(f"Python package build failed with exit code {exc.returncode}") from exc
 
