@@ -706,10 +706,11 @@ function commitThreeClusterMove(clusterId, q, r, view3d) {
     const base = drag.basePositions[entity.id]; entity.q = base.q + delta.q; entity.r = base.r + delta.r;
   }
   const cluster = clusterById(clusterId);
-  if (cluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) cluster.view3d = { x: view3d.x, z: view3d.z };
+  const anchorKey = view3d?.compact ? 'view3dMobile' : 'view3d';
+  if (cluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) cluster[anchorKey] = { x: view3d.x, z: view3d.z };
   const result = reconcileClusterMove(clusterId);
   const resultCluster = clusterById(result.clusterId);
-  if (resultCluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) resultCluster.view3d = { x: view3d.x, z: view3d.z };
+  if (resultCluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) resultCluster[anchorKey] = { x: view3d.x, z: view3d.z };
   remember(before); state.selectedClusterId = result.clusterId;
   showToast(result.ambiguous ? 'Cluster movido sem mesclar: encoste em apenas um cluster por vez' : result.merged ? 'Clusters recombinados' : 'Cluster movido no mapa canônico');
   render(); return true;
