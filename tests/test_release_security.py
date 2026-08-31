@@ -8,8 +8,9 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.build_release import build_standalone
+from scripts.build_release import build_python, build_standalone
 from scripts.check_release import validate_member
 from server import CONTENT_SECURITY_POLICY, make_server, validate_bind
 
@@ -63,6 +64,26 @@ class ReleaseSecurityTests(unittest.TestCase):
         self.assertIn("script-src 'self'", CONTENT_SECURITY_POLICY)
         self.assertNotIn("script-src *", CONTENT_SECURITY_POLICY)
         self.assertIn("connect-src 'self'", CONTENT_SECURITY_POLICY)
+
+    def test_python_build_uses_uv_when_build_frontend_is_absent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with (
+                patch("scripts.build_release.importlib.util.find_spec", return_value=None),
+                patch("scripts.build_release.shutil.which", return_value="/opt/tools/uv"),
+                patch("scripts.build_release.subprocess.run") as run,
+            ):
+                build_python(Path(temp))
+        command = run.call_args.args[0]
+        self.assertEqual(command[:4], ["/opt/tools/uv", "build", "--sdist", "--wheel"])
+        self.assertIn("--out-dir", command)
+
+    def test_python_build_fails_closed_without_a_frontend(self):
+        with (
+            patch("scripts.build_release.importlib.util.find_spec", return_value=None),
+            patch("scripts.build_release.shutil.which", return_value=None),
+        ):
+            with self.assertRaisesRegex(SystemExit, "build frontend unavailable"):
+                build_python(Path("unused"))
 
 
 if __name__ == "__main__":

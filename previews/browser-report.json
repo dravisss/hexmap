@@ -59,12 +59,12 @@
     "320": {
       "topbar_inside_viewport": true,
       "project_visible": true,
-      "search_visible": true
+      "search_visible": false
     },
     "375": {
       "topbar_inside_viewport": true,
       "project_visible": true,
-      "search_visible": true
+      "search_visible": false
     },
     "768": {
       "topbar_inside_viewport": true,

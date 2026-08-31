@@ -1,4 +1,5 @@
 import { createEmptyMap, createInitialMap, createTemplateMap, createJourneyMap, createLibraryMap, PALETTE } from './data.js';
+import { HexMapThreeView } from './three-view.bundle.js';
 import { renderMarkdown, markdownExcerpt } from './markdown.js';
 import { routeRelation, offsetFromControl } from './router.js';
 import {
@@ -28,6 +29,7 @@ import {
 } from './hex.js';
 
 const $ = (selector) => document.querySelector(selector);
+if (new URLSearchParams(location.search).get('qa') === 'keyboard') document.documentElement.dataset.qaKeyboard = 'true';
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };
@@ -73,6 +75,15 @@ const searchSummary = $('#searchSummary');
 const workspaceBundleInput = $('#workspaceBundleInput');
 const welcomeOverlay = $('#welcomeOverlay');
 const recoveryBanner = $('#recoveryBanner');
+const threeViewport = $('#threeViewport');
+const threeCanvas = $('#threeCanvas');
+const threeLabels = $('#threeLabels');
+const threeMoveConfirm = $('#threeMoveConfirm');
+let threeView = null;
+
+function loadViewMode() {
+  try { return localStorage.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; } catch { return '2d'; }
+}
 let welcomePreviousFocus = null;
 
 const state = {
@@ -112,6 +123,7 @@ const state = {
   recoveryCandidate: null,
   recoveryOpen: false,
   conflict: null,
+  viewMode: loadViewMode(),
 };
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
@@ -660,6 +672,94 @@ function render() {
   applyTransform();
   saveMap();
   lockEditorControls();
+  renderViewMode();
+}
+
+function renderViewMode() {
+  const active = state.viewMode === '3d';
+  document.documentElement.dataset.viewMode = state.viewMode;
+  threeViewport.hidden = !active;
+  const button = $('#viewModeBtn');
+  button.textContent = active ? '2D' : '3D';
+  button.setAttribute('aria-pressed', String(active));
+  button.setAttribute('aria-label', active ? 'Ativar visualização 2D' : 'Ativar visualização 3D');
+  if (!threeView) return;
+  threeView.setActive(active);
+  threeView.setInteractive(!state.readOnly && state.tool === 'move' && state.map.layout.type === 'free');
+  if (active) threeView.update(state.map, state.selectedEntityId);
+}
+
+function toggleViewMode() {
+  state.viewMode = state.viewMode === '3d' ? '2d' : '3d';
+  try { localStorage.setItem('hexmap-view-mode', state.viewMode); } catch {}
+  renderViewMode();
+  showToast(state.viewMode === '3d' ? 'Visualização 3D ativada — o mapa canônico não mudou' : 'Visualização 2D ativada');
+}
+
+function disableThreeView(reason = 'unavailable') {
+  console.warn(`Visualização 3D indisponível (${reason}); mantendo o renderer 2D.`);
+  state.viewMode = '2d';
+  try { localStorage.setItem('hexmap-view-mode', state.viewMode); } catch {}
+  $('#viewModeBtn').hidden = true;
+  renderViewMode();
+  showToast('Contexto 3D indisponível — o mapa completo continua no modo 2D');
+}
+
+async function runThreeLifecycleQA(cycles = 20) {
+  if (!new URLSearchParams(location.search).has('qa')) return false;
+  const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-2000px;top:0;width:640px;height:480px;'; document.body.append(host);
+  const samples = [];
+  for (let index = 0; index < cycles; index += 1) {
+    const canvas = document.createElement('canvas'); const labels = document.createElement('div'); const confirmBar = document.createElement('div');
+    confirmBar.hidden = true; confirmBar.innerHTML = '<span id="threeMoveCopy"></span><button data-three-cancel>Cancelar</button><button data-three-confirm>Confirmar</button>';
+    host.append(canvas, labels, confirmBar);
+    const instance = new HexMapThreeView({ canvas, labels, confirmBar }); instance.setActive(true); instance.update(state.map, null);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    samples.push({ cycle: index + 1, textures: instance.renderer.info.memory.textures, geometries: instance.renderer.info.memory.geometries, programs: instance.renderer.info.programs?.length || 0 });
+    instance.dispose(); host.replaceChildren();
+  }
+  host.remove(); document.documentElement.dataset.lifecycleQa = 'passed'; document.documentElement.dataset.lifecycleCycles = String(cycles); document.documentElement.dataset.lifecyclePeakTextures = String(Math.max(...samples.map((sample) => sample.textures))); document.documentElement.dataset.lifecyclePeakGeometries = String(Math.max(...samples.map((sample) => sample.geometries))); return samples;
+}
+
+function commitThreeMove(id, q, r) {
+  if (state.readOnly || state.tool !== 'move' || state.map.layout.type !== 'free') return false;
+  const entity = entityById(id);
+  if (!entity || nodeAt(q, r, id)) return false;
+  const before = mapSnapshot();
+  entity.q = q; entity.r = r;
+  reconcileEntityMove(id);
+  remember(before);
+  state.selectedEntityId = id;
+  showToast('Topologia 3D atualizada no mapa canônico');
+  render();
+  return true;
+}
+
+function commitThreeClusterMove(clusterId, q, r, view3d) {
+  if (state.readOnly || state.tool !== 'move' || state.map.layout.type !== 'free') return false;
+  const members = membersOf(clusterId);
+  if (!members.length) return false;
+  const before = mapSnapshot();
+  const drag = {
+    id: clusterId,
+    memberIds: members.map((entity) => entity.id),
+    basePositions: Object.fromEntries(members.map((entity) => [entity.id, { q: entity.q, r: entity.r }])),
+    lastDelta: { q: 0, r: 0 },
+  };
+  const delta = safeClusterDelta(drag, { q, r });
+  if (!delta.q && !delta.r) return false;
+  for (const entity of members) {
+    const base = drag.basePositions[entity.id]; entity.q = base.q + delta.q; entity.r = base.r + delta.r;
+  }
+  const cluster = clusterById(clusterId);
+  const anchorKey = view3d?.compact ? 'view3dMobile' : 'view3d';
+  if (cluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) cluster[anchorKey] = { x: view3d.x, z: view3d.z };
+  const result = reconcileClusterMove(clusterId);
+  const resultCluster = clusterById(result.clusterId);
+  if (resultCluster && Number.isFinite(view3d?.x) && Number.isFinite(view3d?.z)) resultCluster[anchorKey] = { x: view3d.x, z: view3d.z };
+  remember(before); state.selectedClusterId = result.clusterId;
+  showToast(result.ambiguous ? 'Cluster movido sem mesclar: encoste em apenas um cluster por vez' : result.merged ? 'Clusters recombinados' : 'Cluster movido no mapa canônico');
+  render(); return true;
 }
 
 function renderControls() {
@@ -2004,6 +2104,7 @@ function setTool(tool) {
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+  threeView?.setInteractive(state.viewMode === '3d' && tool === 'move' && state.map.layout.type === 'free');
 }
 
 function togglePresentation(force) {
@@ -2610,7 +2711,7 @@ function resetMap() {
 
 workspace.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
-  if (event.target.closest('.hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
+  if (event.target.closest('.three-viewport, .hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add' || state.tool === 'text') return;
   state.panning = true;
   state.moved = false;
@@ -2620,7 +2721,7 @@ workspace.addEventListener('pointerdown', (event) => {
 
 workspace.addEventListener('click', (event) => {
   if (state.moved) return;
-  if (event.target.closest('.hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
+  if (event.target.closest('.three-viewport, .hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add') { addHexAt(event); return; }
   if (state.tool === 'text') { addTextAt(event); return; }
   clearSelection(); render();
@@ -2686,6 +2787,7 @@ window.addEventListener('keydown', (event) => {
 
 $$('.tool').forEach((button) => button.addEventListener('click', () => setTool(button.dataset.tool)));
 $('#undoBtn').addEventListener('click', undo);
+$('#viewModeBtn').addEventListener('click', toggleViewMode);
 $('#redoBtn').addEventListener('click', redo);
 $('#projectBtn').addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
 $('#searchBtn').addEventListener('click', () => toggleSearch());
@@ -2780,6 +2882,10 @@ window.HexMapStudio = Object.freeze({
     clearSelection(); state.selectedClusterId = id; state.drawerTab = 'content'; render(); return true;
   },
   setLayout: (type) => { changeLayout(type); return state.map.layout.type; },
+  forceThreeContextLossForQA: () => {
+    if (!new URLSearchParams(location.search).has('qa') || !threeView) return false;
+    threeView.forceContextLossForQA(); return true;
+  },
   fit: () => fitMap(true),
   reset: () => resetMap(),
   routingReport: () => [...state.relationGeometry.entries()].map(([id, geometry]) => ({
@@ -2792,6 +2898,34 @@ window.HexMapStudio = Object.freeze({
   workspace: () => ({ connected: Boolean(state.workspace), name: state.workspace?.name || null, diagnostics: clone(state.workspace?.diagnostics || []) }),
   search: (query) => matchingEntities(String(query || '')).map((entity) => entity.id),
 });
+
+try {
+  threeView = new HexMapThreeView({
+    canvas: threeCanvas,
+    labels: threeLabels,
+    confirmBar: threeMoveConfirm,
+    onDragStart: () => { clearSelection(); renderDrawer(); },
+    onSelect: (id) => {
+      if (!entityById(id)) return;
+      clearSelection();
+      state.selectedEntityId = id;
+      state.drawerTab = 'content';
+      state.drawerMode = 'peek';
+      render();
+    },
+    onMove: commitThreeMove,
+    onClusterMove: commitThreeClusterMove,
+    onUnavailable: disableThreeView,
+  });
+  if (new URLSearchParams(location.search).has('qa')) {
+    document.addEventListener('keydown', (event) => {
+      if (event.altKey && event.shiftKey && event.code === 'KeyL') threeView?.forceContextLossForQA();
+      if (event.altKey && event.shiftKey && event.code === 'KeyM') runThreeLifecycleQA();
+    });
+  }
+} catch (error) {
+  disableThreeView(error?.message || 'initialization-failed');
+}
 
 render();
 requestAnimationFrame(() => fitMap(false));

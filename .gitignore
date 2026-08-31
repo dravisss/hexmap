@@ -3,4 +3,6 @@ __pycache__/
 .DS_Store
 build/
 dist/
+node_modules/
+*.js.map
 *.egg-info/
