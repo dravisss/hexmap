@@ -1,7 +1,8 @@
 # HexMap 3D — pacote de discovery
 
-Status em 2026-08-29: direção visual escolhida; implementação e signature
-prototype ainda não iniciados.
+Status em 2026-08-31: direção implementada em worktree isolado, signature
+prototype integrado ao mapa canônico e candidato em QA/release. A `main`
+permanece protegida; `qa-report.md` é a fonte de verdade dos gates abertos.
 
 Este diretório transforma a exploração 3D em um contrato de produto. A regra
 central é simples: o renderer 3D projeta o mesmo mapa `schemaVersion: 1.0.0`;

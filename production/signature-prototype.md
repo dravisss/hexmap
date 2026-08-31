@@ -1,6 +1,9 @@
 # Signature prototype — movimento estrutural 3D
 
-Status: **não implementado**. Gate aberto.
+Status em 2026-08-31: **implementado e integrado**. O protótipo isolado vive em
+`signature-prototype/`; a mesma assinatura foi incorporada ao adapter
+`renderers/three-view.js`. Evidência técnica e visual está em `qa-report.md` e
+`evidence/contraprova/`.
 
 ## Pergunta que o protótipo deve responder
 
@@ -52,5 +55,8 @@ drawers. Eles não podem ser usados para esconder uma falha na assinatura.
 
 ## Veredito atual
 
-`PROCEED TO BUILD PROTOTYPE`, não `PASS`. A direção tem caminho técnico
-plausível; ainda não existe medição executável.
+`PASS para integração; release final ainda condicionado aos gates restantes`.
+Origem, lift, destino, confirmação, cancelamento, commit canônico, undo/redo,
+reduced motion, fallback 2D e teardown foram exercitados. A medição no host M4
+Pro passa o budget, mas não substitui hardware M1/mobile físico; esses itens
+continuam explicitamente abertos no relatório de QA.

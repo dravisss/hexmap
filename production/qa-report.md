@@ -7,7 +7,8 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 ## Desktop visual — 1440 × 900
 
 - Renderer: Three.js r185, câmera ortográfica, DPR observado `1.00` (cap `1.50`).
-- Cena rest: `17` draw calls, `117.778–117.786` triângulos, `6` texturas.
+- Cena rest no checkpoint `2585aeb…`: `17` draw calls, `118.650`
+  triângulos e `8` texturas.
 - Safe zone: label superior de Tecnologia em `155px`; faixa de instrução termina em `119px`.
 - Sem erro de renderer observado.
 - Construção visual: base + capa insetada, bevel arredondado, fibra procedural,
@@ -20,7 +21,9 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 - 20 ciclos contínuos de drag/cancel de Autoridade, `78` amostras de render.
 - Render CPU: median `1.00ms`, p95 `1.80ms`.
 - RAF latency p95: `18.60ms`.
-- Estado de assinatura: `19` draw calls, `117.778` triângulos, `6` texturas.
+- Medição histórica do estado de assinatura naquele ciclo: `19` draw calls,
+  `117.778` triângulos e `6` texturas; deve ser repetida no checkpoint final,
+  que adicionou roughness/fibra e inlay geométrico.
 - Texturas e geometria permaneceram estáveis durante todo o ciclo.
 
 ## Interação canônica
@@ -36,8 +39,9 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 ## Lifecycle e recursos
 
 - Um leak de contact-shadow foi encontrado (`7 → 8` texturas por rebuild) e corrigido.
-- Dez alternâncias reais Undo/Redo permaneceram em `7` texturas antes do corte do
-  ARM crítico; depois do corte, baseline atual é `6`.
+- Dez alternâncias reais Undo/Redo permaneceram em `7` texturas antes do corte
+  do ARM crítico. O baseline do checkpoint atual é `8` porque inclui fibra e
+  roughness procedurais além do normal map; repetir o ciclo final continua gate.
 - Calls permaneceram em `17`; triângulos alternaram deterministicamente entre
   `117.778` e `117.786` conforme a topologia.
 - Canvas, controles, botões de confirmação e eventos de contexto agora têm handlers
@@ -81,9 +85,14 @@ Status: gates de runtime parcialmente provados; release final ainda não liberad
 
 ## Mobile visual e interação
 
-- Em 390×844 e 320×720, a câmera usa `zoom=0.460`, DPR `1.00`, sem overflow.
-- A composição mostra territórios em escala tátil e permite pan, em vez de
-  reduzir os seis clusters a miniaturas; títulos fora do frustum são ocultados.
+- No checkpoint `2585aeb08653dbe0dc3dd66f21bb106af26f56ff`, 390×844 usa
+  composição autoral 2×3, `zoom=0.521` e DPR `1.00`.
+- Os 6 clusters, 6 relações e 48 labels ficam dentro do viewport; zero overflow
+  de texto e zero colisão entre títulos de cluster na medição DOM.
+- Resize mobile→desktop→mobile sem reload recompõe slots/câmera e retorna a
+  zero elementos fora do viewport.
+- O inspector vira bottom sheet `374×574px`, mantém as quatro tabs visíveis e
+  não produz overflow horizontal.
 - Cada controle DOM de célula mede `82×44px`.
 - Em 390×844 reduced motion, o drag de Autoridade abriu preview válido
   `(0,-4) → (0,-1)`; a folha de confirmação ocupou `x=14–376`, `y=588–694`,

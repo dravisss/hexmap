@@ -293,6 +293,11 @@ export class HexMapThreeView {
     this.labels.replaceChildren();
     const clusterMap = new Map(this.map.clusters.map((cluster) => [cluster.id, cluster]));
     this.buildPresentationLayout(clusterMap);
+    this.mobilePriorityCells = new Set([...clusterMap.keys()].map((clusterId) => {
+      const center = this.center(clusterId);
+      return this.map.hexagons.filter((cell) => cell.clusterId === clusterId)
+        .sort((a, b) => this.cellPosition(a).distanceToSquared(center) - this.cellPosition(b).distanceToSquared(center))[0]?.id;
+    }).filter(Boolean));
     this.addMembranes(clusterMap);
     this.addRelations(clusterMap);
     const baseGeometry = layerGeometry(SIZE * .965, HEIGHT, .13, .052);
@@ -687,9 +692,10 @@ export class HexMapThreeView {
         for (let attempt = 0; attempt < 5 && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1); attempt += 1) {
           fontSize = Math.max(innerWidth < 700 ? 4.8 : 5.8, fontSize - .55); label.style.fontSize = `${fontSize}px`;
         }
-        const readableZoom = innerWidth < 700 ? .25 : innerWidth < 900 ? .44 : .6;
+        const readableZoom = innerWidth < 700 ? .56 : innerWidth < 900 ? .44 : .6;
         const hiddenByDensity = this.camera.zoom < readableZoom;
-        label.style.opacity = hiddenByDensity && cell.id !== this.selectedId ? '0' : '1';
+        const mobilePriority = innerWidth < 700 && this.mobilePriorityCells?.has(cell.id);
+        label.style.opacity = hiddenByDensity && cell.id !== this.selectedId && !mobilePriority ? '0' : '1';
       }
     }
     if (innerWidth < 700) this.resolveMobileLabelCollisions();
