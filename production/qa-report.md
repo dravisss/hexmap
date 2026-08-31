@@ -89,7 +89,7 @@ Status: gates automatizados e de runtime aprovados; release final aguarda contra
 
 - No candidato pós-`393e9b95…`, a resolução editorial de labels foi medida por
   caixas DOM em 390×844 e 1440×900: zero colisões relação–relação,
-  relação–célula ou título–célula e zero overflow. Labels de relação no mobile
+  relação–célula, relação–título ou título–célula e zero overflow. Labels de relação no mobile
   usam piso de `9px`, cápsula de `17.89px` de altura e deslocamento limitado ao
   redor do anchor quando o midpoint conflita com outro conteúdo.
 
