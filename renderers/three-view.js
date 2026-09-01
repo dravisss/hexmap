@@ -336,8 +336,10 @@ export class HexMapThreeView {
     this.map.hexagons.forEach((cell, index) => {
       const clusterColor = cell.visual?.color || clusterMap.get(cell.clusterId)?.color || '#8f775f';
       const tonalVariation = ((index * 17) % 7 - 3) * .014;
-      const capColor = new THREE.Color(clusterColor).offsetHSL(0, -.025, .055 + tonalVariation);
-      const baseColor = capColor.clone().offsetHSL(0, .015, -.095);
+      // Keep the selected hue legible after physical lighting and ACES tone mapping.
+      // The previous near-neutral treatment made muted colors look gray or black.
+      const capColor = new THREE.Color(clusterColor).offsetHSL(0, .14, .16 + tonalVariation);
+      const baseColor = capColor.clone().offsetHSL(0, .04, -.13);
       baseColors.push(baseColor); capColors.push(capColor);
       helper.position.copy(this.basePosition(cell)); helper.updateMatrix(); base.setMatrixAt(index, helper.matrix); base.setColorAt(index, baseColor);
       helper.position.copy(this.capPosition(cell)); helper.updateMatrix(); mesh.setMatrixAt(index, helper.matrix); mesh.setColorAt(index, capColor);
@@ -416,21 +418,26 @@ export class HexMapThreeView {
   }
 
   addTileInlays(clusterMap) {
-    const geometry = hexBandGeometry(SIZE * .735, SIZE * .785, 0);
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: .62, roughness: .82, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const inlays = new THREE.InstancedMesh(geometry, material, this.map.hexagons.length);
-    if (this.map.hexagons.length) inlays.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.map.hexagons.length * 3), 3);
-    const helper = new THREE.Object3D(); const colors = [];
+    const washGeometry = new THREE.CircleGeometry(SIZE * .72, 6); washGeometry.rotateX(-Math.PI / 2);
+    const groups = new Map();
     this.map.hexagons.forEach((cell, index) => {
       const source = cell.visual?.color || clusterMap.get(cell.clusterId)?.color || '#8f775f';
-      const color = new THREE.Color(source).offsetHSL(0, -.09, -.18);
-      colors.push(color); helper.position.copy(this.capPosition(cell)); helper.position.y += CAP_HEIGHT / 2 + .008; helper.updateMatrix();
-      inlays.setMatrixAt(index, helper.matrix); inlays.setColorAt(index, color);
+      if (!groups.has(source)) groups.set(source, []);
+      groups.get(source).push({ cell, index });
     });
-    if (inlays.instanceColor) inlays.instanceColor.needsUpdate = true;
-    inlays.instanceMatrix.setUsage(THREE.DynamicDrawUsage); inlays.renderOrder = 4; this.scene.add(inlays);
+    const helper = new THREE.Object3D(); const decorators = [];
+    for (const [source, entries] of groups) {
+      const material = new THREE.MeshBasicMaterial({ color: source, transparent: true, opacity: .7, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+      const washes = new THREE.InstancedMesh(washGeometry, material, entries.length);
+      entries.forEach(({ cell, index }, localIndex) => {
+        helper.position.copy(this.capPosition(cell)); helper.position.y += CAP_HEIGHT / 2 + .008; helper.updateMatrix();
+        washes.setMatrixAt(localIndex, helper.matrix);
+        decorators[index] = [{ mesh: washes, localIndex, offsetY: CAP_HEIGHT / 2 + .008 }];
+      });
+      washes.instanceMatrix.setUsage(THREE.DynamicDrawUsage); washes.renderOrder = 4; this.scene.add(washes);
+    }
     const capMesh = this.tileMeshes[0];
-    if (capMesh) capMesh.userData.decorators = [{ mesh: inlays, offsetY: CAP_HEIGHT / 2 + .008, colors }];
+    if (capMesh) capMesh.userData.decorators = decorators;
   }
 
   center(clusterId) {
@@ -557,9 +564,9 @@ export class HexMapThreeView {
       helper.position.copy(position); helper.position.y += mesh.userData.partnerOffsetY || 0; helper.scale.setScalar(scale); helper.updateMatrix();
       mesh.userData.partner.setMatrixAt(index, helper.matrix); mesh.userData.partner.instanceMatrix.needsUpdate = true;
     }
-    for (const decoration of mesh.userData.decorators || []) {
+    for (const decoration of mesh.userData.decorators?.[index] || []) {
       helper.position.copy(position); helper.position.y += decoration.offsetY || 0; helper.scale.setScalar(scale); helper.updateMatrix();
-      decoration.mesh.setMatrixAt(index, helper.matrix); decoration.mesh.instanceMatrix.needsUpdate = true;
+      decoration.mesh.setMatrixAt(decoration.localIndex ?? index, helper.matrix); decoration.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
