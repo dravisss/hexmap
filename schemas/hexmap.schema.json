@@ -50,6 +50,7 @@
         "type": { "enum": ["free", "axes"] },
         "mode": { "enum": ["territories", "mosaic", "axes"] },
         "showClusterHulls": { "type": "boolean" },
+        "autoCluster": { "type": "boolean" },
         "viewport": {
           "type": "object",
           "required": ["x", "y", "zoom"],

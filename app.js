@@ -188,6 +188,7 @@ function normalizeMap(input) {
   map.layout.type ||= 'free';
   map.layout.mode ||= map.layout.type === 'axes' ? 'axes' : 'territories';
   map.layout.showClusterHulls ??= map.layout.mode === 'territories';
+  map.layout.autoCluster ??= map.layout.mode === 'territories';
   map.layout.viewport ||= { x: 0, y: 0, zoom: 1 };
   map.layout.axes ||= {
     xLabel: 'Eixo X', xMin: 0, xMax: 10,
@@ -258,6 +259,10 @@ function layoutMode() {
 
 function isMosaic() {
   return layoutMode() === 'mosaic';
+}
+
+function autoClusterEnabled() {
+  return state.map.layout.type !== 'axes' && state.map.layout.autoCluster !== false;
 }
 
 function mapSnapshot() {
@@ -550,7 +555,7 @@ function mergeClusters(clusterIds, preferredId = null, { createNew = false } = {
 }
 
 function splitDisconnectedClusters() {
-  if (state.map.layout.type === 'axes' || isMosaic()) return;
+  if (!autoClusterEnabled()) return;
   const clusters = [...state.map.clusters];
   for (const cluster of clusters) {
     const memberIds = membersOf(cluster.id).map((entity) => entity.id);
@@ -573,7 +578,7 @@ function splitDisconnectedClusters() {
 }
 
 function groupConnectedUngrouped() {
-  if (state.map.layout.type === 'axes' || isMosaic()) return;
+  if (!autoClusterEnabled()) return;
   const ungroupedIds = state.map.hexagons.filter((entity) => !entity.clusterId).map((entity) => entity.id);
   if (ungroupedIds.length < 2) return;
   for (const component of connectedComponents(ungroupedIds)) {
@@ -591,7 +596,7 @@ function clustersTouchingEntity(entity) {
 }
 
 function reconcileEntityMove(entityId) {
-  if (state.map.layout.type === 'axes' || isMosaic()) return;
+  if (!autoClusterEnabled()) return;
   const entity = entityById(entityId);
   if (!entity) return;
   const originalClusterId = entity.clusterId;
@@ -631,7 +636,7 @@ function clustersTouchedByMembers(memberIds, ownClusterId) {
 }
 
 function reconcileClusterMove(clusterId) {
-  if (state.map.layout.type === 'axes' || isMosaic()) return { clusterId, merged: false };
+  if (!autoClusterEnabled()) return { clusterId, merged: false };
   const memberIds = membersOf(clusterId).map((entity) => entity.id);
   const touched = clustersTouchedByMembers(memberIds, clusterId);
   let resultId = clusterId;
@@ -729,7 +734,7 @@ function commitThreeMove(id, q, r) {
   reconcileEntityMove(id);
   remember(before);
   state.selectedEntityId = id;
-  showToast('Topologia 3D atualizada no mapa canônico');
+  showToast(autoClusterEnabled() ? 'Topologia 3D atualizada no mapa canônico' : 'Posição 3D atualizada');
   render();
   return true;
 }
@@ -851,7 +856,7 @@ function renderComponentsForCluster(clusterId) {
 }
 
 function dragTargetClusterIds() {
-  if (state.map.layout.type === 'axes') return [];
+  if (!autoClusterEnabled()) return [];
   if (state.drag?.type === 'entity') {
     const entity = entityById(state.drag.id);
     if (!entity) return [];
@@ -878,21 +883,27 @@ function chooseLabelRect(cluster, geometry, placedRects) {
   const titleWidth = Math.max(220, Math.min(380, cluster.title.length * 11.4 + 96));
   const height = 76;
   const gap = 24;
+  const topY = geometry.minY - height - gap;
+  const centeredX = geometry.center.x - titleWidth / 2;
   const candidates = [
-    { x: geometry.minX + 4, y: geometry.minY - height - gap },
-    { x: geometry.center.x - titleWidth / 2, y: geometry.minY - height - gap },
-    { x: geometry.maxX - titleWidth, y: geometry.minY - height - gap },
-    { x: geometry.minX - titleWidth - gap, y: geometry.center.y - height / 2 },
-    { x: geometry.maxX + gap, y: geometry.center.y - height / 2 },
-    { x: geometry.minX + 4, y: geometry.maxY + gap },
-    { x: geometry.center.x - titleWidth / 2, y: geometry.maxY + gap },
-    { x: geometry.maxX - titleWidth, y: geometry.maxY + gap },
+    { x: geometry.minX + 4, y: topY, penalty: 0 },
+    { x: centeredX, y: topY, penalty: 0 },
+    { x: geometry.maxX - titleWidth, y: topY, penalty: 0 },
+    { x: centeredX + 80, y: topY, penalty: 80 },
+    { x: centeredX - 80, y: topY, penalty: 80 },
+    { x: centeredX + 160, y: topY, penalty: 180 },
+    { x: centeredX - 160, y: topY, penalty: 180 },
+    { x: geometry.minX - titleWidth - gap, y: geometry.center.y - height / 2, penalty: 2400 },
+    { x: geometry.maxX + gap, y: geometry.center.y - height / 2, penalty: 2400 },
+    { x: geometry.minX + 4, y: geometry.maxY + gap, penalty: 3600 },
+    { x: centeredX, y: geometry.maxY + gap, penalty: 3600 },
+    { x: geometry.maxX - titleWidth, y: geometry.maxY + gap, penalty: 3600 },
   ];
   const otherClusters = [...state.clusterGeometry.values()].filter((item) => item !== geometry);
   let best = null;
   for (const candidate of candidates) {
     const rect = { minX: candidate.x, minY: candidate.y, maxX: candidate.x + titleWidth, maxY: candidate.y + height, width: titleWidth, height };
-    let score = Math.hypot(candidate.x + titleWidth / 2 - geometry.center.x, candidate.y + height / 2 - geometry.center.y) * .04;
+    let score = candidate.penalty + Math.hypot(candidate.x + titleWidth / 2 - geometry.center.x, candidate.y + height / 2 - geometry.center.y) * .04;
     for (const placed of placedRects) if (rectsOverlap(rect, placed, 12)) score += 9000;
     for (const other of otherClusters) {
       const bounds = { minX: other.minX, minY: other.minY, maxX: other.maxX, maxY: other.maxY };
@@ -1687,7 +1698,7 @@ function renderMapSettings() {
     panel = `<div class="publish-hero"><span class="publish-icon">◉</span><div><h3>Compartilhe sem servidor</h3><p>Baixe uma página pronta ou uma imagem vetorial. Nada é enviado: os arquivos são gerados neste navegador.</p></div></div><div class="publish-actions"><button id="exportHtmlFromPublish" class="primary">Baixar página HTML</button><button id="exportSvgFromPublish">Baixar SVG</button><button id="openPresentationFromPublish">Ver apresentação</button><button id="exportBundleFromPublish">Pacote editável</button></div><div class="drawer-section"><h3>Qual escolher?</h3><p class="drawer-note"><strong>HTML</strong> abre em qualquer navegador. <strong>SVG</strong> serve para documentos e impressão. O <strong>pacote editável</strong> leva o mapa e suas notas para outro HexMap.</p></div>`;
   } else {
     const mode = layoutMode();
-    panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Modo do mapa</label><select class="field-input" id="settingsLayoutType"><option value="territories" ${mode === 'territories' ? 'selected' : ''}>Territórios</option><option value="mosaic" ${mode === 'mosaic' ? 'selected' : ''}>Mosaico</option><option value="axes" ${mode === 'axes' ? 'selected' : ''}>Eixos</option></select><p class="drawer-note">Territórios destaca grupos. Mosaico mantém hexágonos contínuos sem confundir proximidade com pertencimento. Eixos posiciona por dois valores.</p></div><div class="drawer-section"><label class="check-row"><input type="checkbox" id="showClusterHulls" ${state.map.layout.showClusterHulls ? 'checked' : ''}><span>Mostrar contornos dos grupos</span></label></div><div class="axes-settings" ${mode === 'axes' ? '' : 'hidden'}><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div></div>`;
+    panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Modo do mapa</label><select class="field-input" id="settingsLayoutType"><option value="territories" ${mode === 'territories' ? 'selected' : ''}>Territórios</option><option value="mosaic" ${mode === 'mosaic' ? 'selected' : ''}>Mosaico</option><option value="axes" ${mode === 'axes' ? 'selected' : ''}>Eixos</option></select><p class="drawer-note">Territórios destaca grupos. Mosaico favorece tiling e caminhos. Eixos posiciona por dois valores.</p></div><div class="drawer-section"><label class="check-row"><input type="checkbox" id="autoCluster" ${state.map.layout.autoCluster ? 'checked' : ''} ${mode === 'axes' ? 'disabled' : ''}><span>Agrupar automaticamente ao encostar</span></label><p class="drawer-note">Desligue para conectar hexágonos como tiles ou caminhos sem criar clusters. Clusters existentes permanecem até serem desmontados.</p></div><div class="drawer-section"><label class="check-row"><input type="checkbox" id="showClusterHulls" ${state.map.layout.showClusterHulls ? 'checked' : ''}><span>Mostrar contornos dos grupos</span></label></div><div class="axes-settings" ${mode === 'axes' ? '' : 'hidden'}><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div></div>`;
   }
   drawerContent.innerHTML = `<div class="drawer-kicker">CONFIGURAÇÃO DO MAPA</div><h2>${escapeHtml(state.map.title)}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
   bindDrawerTabs();
@@ -1701,6 +1712,7 @@ function renderMapSettings() {
     $('#applyGroupByField').addEventListener('click', () => { const key = $('#groupByField').value; if (!key) { showToast('Escolha um campo'); return; } groupByField(key); });
   } else if (state.drawerTab === 'layout') {
     $('#settingsLayoutType').addEventListener('change', () => changeLayout($('#settingsLayoutType').value));
+    $('#autoCluster').addEventListener('change', () => { const before = mapSnapshot(); state.map.layout.autoCluster = $('#autoCluster').checked; remember(before); render(); showToast(state.map.layout.autoCluster ? 'Agrupamento automático ativado' : 'Tiling livre ativado'); });
     $('#showClusterHulls').addEventListener('change', () => { const before = mapSnapshot(); state.map.layout.showClusterHulls = $('#showClusterHulls').checked; remember(before); render(); });
     bindTextChange('#xAxisLabel', axes.xLabel, (value) => { axes.xLabel = value || 'Eixo X'; });
     bindTextChange('#yAxisLabel', axes.yLabel, (value) => { axes.yLabel = value || 'Eixo Y'; });
@@ -2395,7 +2407,7 @@ function onPointerUp() {
     const drag = state.drag; state.drag = null;
     if (state.moved) {
       if (state.map.layout.type !== 'axes') reconcileEntityMove(drag.id);
-      remember(drag.before); showToast(state.map.layout.type === 'axes' ? 'Posição X/Y atualizada' : isMosaic() ? 'Posição atualizada' : 'Topologia atualizada'); render();
+      remember(drag.before); showToast(state.map.layout.type === 'axes' ? 'Posição X/Y atualizada' : autoClusterEnabled() ? 'Topologia atualizada' : 'Posição atualizada'); render();
     }
   } else if (state.drag?.type === 'cluster') {
     const drag = state.drag; state.drag = null;
@@ -2495,7 +2507,7 @@ function addHexAt(event, axialCandidate = null) {
     axisPosition: state.map.layout.type === 'axes' ? axisPositionFromWorld(worldPoint) : null,
   };
   state.map.hexagons.push(entity);
-  if (layoutMode() === 'territories') {
+  if (autoClusterEnabled()) {
     const adjacent = adjacentEntities(entity);
     if (adjacent.length) {
       const adjacentClusters = [...new Set(adjacent.map((item) => item.clusterId).filter(Boolean))];
@@ -2586,6 +2598,8 @@ function changeLayout(type) {
   state.map.layout.mode = type;
   if (type === 'territories') state.map.layout.showClusterHulls = true;
   else if (type === 'mosaic') state.map.layout.showClusterHulls = false;
+  if (type === 'territories') state.map.layout.autoCluster = true;
+  else if (type === 'mosaic') state.map.layout.autoCluster = false;
   remember(before);
   clearSelection();
   state.settingsOpen = true;

@@ -47,6 +47,12 @@ with sync_playwright() as p:
     report['initial_clusters'] = page.locator('.cluster-contour').count()
     report['initial_relations'] = page.locator('.relation-path').count()
     report['initial_annotations'] = page.locator('.canvas-annotation').count()
+    report['governance_label_above'] = page.evaluate('''() => {
+      const label = document.querySelector('[data-cluster-label="gov"]');
+      const nodes = [...document.querySelectorAll('.hex-node[data-cluster="gov"]')];
+      if (!label || !nodes.length) return false;
+      return label.getBoundingClientRect().bottom < Math.min(...nodes.map(node => node.getBoundingClientRect().top));
+    }''')
     routing_report = page.evaluate('HexMapStudio.routingReport()')
     report['auto_route_hard_collisions'] = sum(item['hardCollisions'] for item in routing_report)
     report['auto_route_crossings'] = sum(item['crossings'] for item in routing_report)
@@ -139,6 +145,35 @@ with sync_playwright() as p:
     final_offset = (after_box['x'] + after_box['width'] / 2) - end_x
     report['drag_offset_delta_px'] = round(abs(final_offset - initial_offset), 2)
     report['drag_preserves_grab_offset'] = report['drag_offset_delta_px'] <= 18
+    reset()
+
+    print('STAGE free tiling without automatic clusters', flush=True)
+    tiling_map = page.evaluate('HexMapStudio.getMap()')
+    first = dict(tiling_map['hexagons'][0], id='tile-a', q=0, r=0, clusterId=None)
+    tiling_map['hexagons'] = [first]
+    tiling_map['clusters'] = []
+    tiling_map['relations'] = []
+    tiling_map['layout']['mode'] = 'territories'
+    tiling_map['layout']['autoCluster'] = False
+    page.evaluate('(value) => HexMapStudio.setMap(value, {fit: false})', tiling_map)
+    page.wait_for_timeout(220)
+    page.locator('#mapSettingsBtn').click()
+    page.locator('[data-drawer-tab="layout"]').click()
+    report['auto_cluster_toggle_visible'] = page.locator('#autoCluster').is_visible()
+    report['auto_cluster_toggle_off'] = not page.locator('#autoCluster').is_checked()
+    page.screenshot(path=str(audit / 'tiling-setting.png'))
+    close_drawer()
+    tile_a = page.locator('[data-entity="tile-a"]').bounding_box()
+    page.locator('[data-tool="add"]').click()
+    page.mouse.click(tile_a['x'] + tile_a['width'] * 1.42, tile_a['y'] + tile_a['height'] / 2)
+    page.wait_for_timeout(260)
+    report['tiling_stays_clusterless'] = page.evaluate('''() => {
+      const map = HexMapStudio.getMap(); const [a, b] = map.hexagons;
+      const distance = Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.abs((-a.q-a.r)-(-b.q-b.r)));
+      return distance === 1 && map.clusters.length === 0 && map.hexagons.every(h => !h.clusterId);
+    }''')
+    page.mouse.move(0, 0); page.wait_for_timeout(80)
+    page.screenshot(path=str(audit / 'tiling-without-clusters.png'))
     reset()
 
     print('STAGE markdown', flush=True)
@@ -414,6 +449,7 @@ assert report['initial_nodes'] == 48
 assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6
 assert report['initial_annotations'] == 0
+assert report['governance_label_above'] is True
 assert report['auto_route_hard_collisions'] == 0
 assert report['three_cluster_click_opens_drawer'] is True
 assert report['three_cluster_color_changed'] is True
@@ -426,6 +462,9 @@ assert report['three_add_created'] is True
 assert report['three_add_opens_editor'] is True
 assert report['three_new_cell_has_label'] is True
 assert report['drag_preserves_grab_offset'] is True
+assert report['auto_cluster_toggle_visible'] is True
+assert report['auto_cluster_toggle_off'] is True
+assert report['tiling_stays_clusterless'] is True
 assert report['tooltip_visible'] is True
 assert report['entity_drawer'] is True
 assert report['markdown_preview'] is True
