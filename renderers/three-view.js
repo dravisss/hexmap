@@ -150,11 +150,12 @@ function withColor(geometry, color) {
 }
 
 export class HexMapThreeView {
-  constructor({ canvas, labels, confirmBar, onSelect, onDragStart, onMove, onClusterMove, onAdd, onUnavailable }) {
+  constructor({ canvas, labels, confirmBar, onSelect, onSelectCluster, onDragStart, onMove, onClusterMove, onAdd, onUnavailable }) {
     this.startedAt = performance.now();
     this.canvas = canvas;
     this.labels = labels;
     this.onSelect = onSelect;
+    this.onSelectCluster = onSelectCluster;
     this.onDragStart = onDragStart;
     this.onMove = onMove;
     this.onClusterMove = onClusterMove;
@@ -193,6 +194,7 @@ export class HexMapThreeView {
     this.tool = 'move';
     this.drag = null;
     this.suppressClick = false;
+    this.suppressClusterClick = false;
     this.mapSignature = '';
     this.selectedId = null;
     this.renderDurations = [];
@@ -280,7 +282,7 @@ export class HexMapThreeView {
 
   update(map, selectedId = null) {
     this.map = map;
-    const signature = JSON.stringify({ hexagons: map.hexagons.map(({ id, q, r, clusterId }) => ({ id, q, r, clusterId })), clusters: map.clusters, relations: map.relations });
+    const signature = JSON.stringify({ hexagons: map.hexagons.map(({ id, q, r, clusterId, visual }) => ({ id, q, r, clusterId, color: visual?.color || null })), clusters: map.clusters, relations: map.relations });
     if (signature !== this.mapSignature) {
       this.mapSignature = signature;
       this.rebuild();
@@ -332,7 +334,7 @@ export class HexMapThreeView {
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.cells = this.map.hexagons; mesh.renderOrder = 3; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.userData.partner = base; mesh.userData.partnerOffsetY = -(HEIGHT / 2 + CAP_HEIGHT / 2 + .012);
     const helper = new THREE.Object3D();
     this.map.hexagons.forEach((cell, index) => {
-      const clusterColor = clusterMap.get(cell.clusterId)?.color || '#8f775f';
+      const clusterColor = cell.visual?.color || clusterMap.get(cell.clusterId)?.color || '#8f775f';
       const tonalVariation = ((index * 17) % 7 - 3) * .014;
       const capColor = new THREE.Color(clusterColor).offsetHSL(0, -.025, .055 + tonalVariation);
       const baseColor = capColor.clone().offsetHSL(0, .015, -.095);
@@ -420,7 +422,7 @@ export class HexMapThreeView {
     if (this.map.hexagons.length) inlays.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.map.hexagons.length * 3), 3);
     const helper = new THREE.Object3D(); const colors = [];
     this.map.hexagons.forEach((cell, index) => {
-      const source = clusterMap.get(cell.clusterId)?.color || '#8f775f';
+      const source = cell.visual?.color || clusterMap.get(cell.clusterId)?.color || '#8f775f';
       const color = new THREE.Color(source).offsetHSL(0, -.09, -.18);
       colors.push(color); helper.position.copy(this.capPosition(cell)); helper.position.y += CAP_HEIGHT / 2 + .008; helper.updateMatrix();
       inlays.setMatrixAt(index, helper.matrix); inlays.setColorAt(index, color);
@@ -454,9 +456,10 @@ export class HexMapThreeView {
 
   createLabels(clusterMap) {
     for (const [id, cluster] of clusterMap) {
-      const label = document.createElement('div'); label.className = 'three-cluster-label'; label.dataset.cluster = id; label.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cluster-label'; label.dataset.cluster = id; label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`);
       label.innerHTML = `<strong>${cluster.title}</strong><span>${this.map.hexagons.filter((h) => h.clusterId === id).length} hexágonos</span>`;
       label.addEventListener('pointerdown', (event) => this.clusterPointerDown(event, id));
+      label.addEventListener('click', (event) => { event.stopPropagation(); if (!this.suppressClusterClick) this.onSelectCluster?.(id); });
       this.labels.append(label);
     }
     for (const relation of this.map.relations) {
@@ -495,10 +498,13 @@ export class HexMapThreeView {
   clusterPointerUp() {
     if (!this.clusterDrag) return;
     const pending = this.clusterDrag; this.clusterDrag = null; this.controls.enabled = true;
+    this.suppressClusterClick = true;
+    setTimeout(() => { this.suppressClusterClick = false; }, 0);
     const base = this.center(pending.id); const visualDelta = axial(pending.delta.q, pending.delta.r, 0);
     const accepted = pending.moved && this.onClusterMove?.(pending.id, pending.delta.q, pending.delta.r, { x: base.x + visualDelta.x, z: base.z + visualDelta.z, compact: innerWidth < 700 });
+    if (!pending.moved) this.onSelectCluster?.(pending.id);
     this.canvas.dataset.lastInteraction = `${accepted ? 'cluster-commit' : 'cluster-cancel'}:${pending.id}`;
-    if (!accepted) this.rebuild(); this.invalidate();
+    if (pending.moved && !accepted) this.rebuild(); this.invalidate();
   }
 
   createSelectionRing() {

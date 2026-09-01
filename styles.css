@@ -167,7 +167,8 @@ html[data-hexmap-preset="causal"] .relation-path { stroke-width: 3.6; }
 .three-viewport[hidden] { display:none; }
 .three-viewport canvas { display:block; width:100%; height:100%; touch-action:none; }
 .three-labels { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
-.three-cluster-label { position:absolute; min-width:140px; transform:translate(-50%,-50%); text-align:center; text-shadow:0 2px 10px #eee8dc; pointer-events:auto; cursor:grab; user-select:none; }
+.three-cluster-label { position:absolute; min-width:140px; padding:4px 8px; border:0; border-radius:10px; background:transparent; color:inherit; transform:translate(-50%,-50%); text-align:center; text-shadow:0 2px 10px #eee8dc; pointer-events:auto; cursor:grab; user-select:none; }
+.three-cluster-label:hover, .three-cluster-label:focus-visible { background:rgba(255,250,242,.78); box-shadow:0 0 0 1px rgba(63,51,42,.1); outline:0; }
 .three-cluster-label:active { cursor:grabbing; }
 .three-cluster-label strong { display:block; font-family:Georgia,serif; font-size:16px; letter-spacing:-.015em; }
 .three-cluster-label span { display:block; margin-top:3px; font-size:9px; letter-spacing:.1em; text-transform:uppercase; opacity:.58; }
@@ -361,6 +362,11 @@ html[data-view-mode="3d"] .drawer:not(.wide):not(.focus) .drawer-tab { min-width
 .metric-grid span, .routing-metrics span { display: block; margin-bottom: 4px; color: #8c8177; font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
 .metric-grid strong, .routing-metrics strong { font-size: 12px; }
 .color-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.color-editor { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.color-editor input[type="color"] { width:46px; height:38px; padding:3px; border:1px solid rgba(63,51,42,.14); border-radius:10px; background:#fffaf2; cursor:pointer; }
+.color-editor button { min-height:38px; border:0; border-radius:10px; padding:0 12px; background:rgba(73,59,48,.08); cursor:pointer; font-size:10px; font-weight:750; }
+.color-editor button:disabled { opacity:.42; cursor:default; }
+.color-editor span { color:#756a61; font-size:11px; }
 .color-choice { width: 30px; height: 30px; border: 3px solid #fffaf2; border-radius: 9px; background: var(--choice); box-shadow: 0 0 0 1px rgba(63,51,42,.12); cursor: pointer; }
 .color-choice.active { box-shadow: 0 0 0 2px #302b27; }
 .drawer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 24px; }

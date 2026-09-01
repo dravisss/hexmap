@@ -52,6 +52,35 @@ with sync_playwright() as p:
     report['auto_route_crossings'] = sum(item['crossings'] for item in routing_report)
     page.screenshot(path=str(previews / 'default.png'))
 
+    print('STAGE 3d cluster and color editing', flush=True)
+    page.locator('#viewModeBtn').click()
+    page.wait_for_timeout(520)
+    cluster_label = page.locator('.three-cluster-label').first
+    cluster_id = cluster_label.get_attribute('data-cluster')
+    cluster_label.click()
+    page.wait_for_timeout(180)
+    report['three_cluster_click_opens_drawer'] = page.locator('#drawer').evaluate('e => e.classList.contains("open")') and page.locator('.drawer-kicker').inner_text().startswith('CLUSTER')
+    page.locator('[data-drawer-tab="appearance"]').click()
+    page.locator('#clusterColorInput').fill('#245f73')
+    page.locator('#clusterColorInput').dispatch_event('change')
+    page.wait_for_timeout(180)
+    report['three_cluster_color_changed'] = page.evaluate('(id) => HexMapStudio.getMap().clusters.find(c => c.id === id).color', cluster_id) == '#245f73'
+    close_drawer()
+    cell_label = page.locator('.three-cell-label').first
+    cell_id = cell_label.get_attribute('data-cell')
+    cell_label.click()
+    page.wait_for_timeout(150)
+    page.locator('[data-drawer-tab="appearance"]').click()
+    page.locator('#entityColor').fill('#b4472d')
+    page.locator('#entityColor').dispatch_event('change')
+    page.wait_for_timeout(180)
+    report['three_hex_color_changed'] = page.evaluate('(id) => HexMapStudio.getMap().hexagons.find(h => h.id === id).visual.color', cell_id) == '#b4472d'
+    report['three_hex_inherit_available'] = page.locator('#inheritEntityColor').is_enabled()
+    page.screenshot(path=str(audit / '3d-color-editing.png'))
+    close_drawer()
+    page.locator('#viewModeBtn').click()
+    page.wait_for_timeout(260)
+
     print('STAGE 3d new-map editing', flush=True)
     sparse_map = page.evaluate('HexMapStudio.getMap()')
     sparse_map['hexagons'] = [dict(sparse_map['hexagons'][0], q=0, r=0, clusterId=None, fields={})]
@@ -375,6 +404,10 @@ assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6
 assert report['initial_annotations'] == 0
 assert report['auto_route_hard_collisions'] == 0
+assert report['three_cluster_click_opens_drawer'] is True
+assert report['three_cluster_color_changed'] is True
+assert report['three_hex_color_changed'] is True
+assert report['three_hex_inherit_available'] is True
 assert report['three_sparse_cell_visible'] is True
 assert report['three_add_created'] is True
 assert report['three_add_opens_editor'] is True

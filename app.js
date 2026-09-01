@@ -1205,6 +1205,7 @@ function ensureColorMap(fieldKey) {
 }
 
 function visualColorFor(entity, cluster) {
+  if (entity.visual?.color) return entity.visual.color;
   const fieldKey = state.map.styleRules.colorByField;
   if (fieldKey) {
     ensureColorMap(fieldKey);
@@ -1518,7 +1519,9 @@ function renderEntityDrawer(entity) {
       <div class="drawer-section"><h3>Novo campo no mapa</h3>${newFieldForm()}</div>`;
   } else if (state.drawerTab === 'appearance') {
     const visual = entity.visual || { mode: 'text', image: {} };
-    panel = `<div class="drawer-section"><label class="field-label" for="visualMode">Composição do hexágono</label><select class="field-input" id="visualMode">
+    const inheritedColor = visualColorFor({ ...entity, visual: { ...visual, color: null } }, cluster);
+    panel = `<div class="drawer-section"><label class="field-label" for="entityColor">Cor do hexágono</label><div class="color-editor"><input type="color" id="entityColor" value="${escapeAttr(visual.color || inheritedColor)}" aria-label="Cor do hexágono"><button id="inheritEntityColor" ${visual.color ? '' : 'disabled'}>Herdar do cluster</button></div><p class="drawer-note">${visual.color ? 'Esta cor substitui a cor do cluster e qualquer regra do mapa.' : 'Este hexágono herda a cor do cluster ou da regra ativa.'}</p></div>
+      <div class="drawer-section"><label class="field-label" for="visualMode">Composição do hexágono</label><select class="field-input" id="visualMode">
         <option value="text" ${visual.mode === 'text' ? 'selected' : ''}>Somente texto</option>
         <option value="icon" ${visual.mode === 'icon' ? 'selected' : ''}>Imagem/ícone + texto</option>
         <option value="cover" ${visual.mode === 'cover' ? 'selected' : ''}>Imagem de fundo + texto</option>
@@ -1546,6 +1549,8 @@ function renderEntityDrawer(entity) {
     bindTextChange('#entityTags', (entity.tags || []).join(', '), (value) => { entity.tags = value.split(',').map((tag) => tag.trim()).filter(Boolean); });
     bindCustomFieldInputs(entity); bindNewFieldForm();
   } else if (state.drawerTab === 'appearance') {
+    $('#entityColor').addEventListener('change', () => { const before = mapSnapshot(); entity.visual.color = $('#entityColor').value; remember(before); render(); });
+    $('#inheritEntityColor').addEventListener('click', () => { const before = mapSnapshot(); entity.visual.color = null; remember(before); render(); });
     $('#visualMode').addEventListener('change', () => { const before = mapSnapshot(); entity.visual.mode = $('#visualMode').value; remember(before); render(); });
     bindTextChange('#imageUrl', entity.visual.image?.src || '', (value) => { entity.visual.image.src = value; });
     $('#imageFit').addEventListener('change', () => { const before = mapSnapshot(); entity.visual.image.fit = $('#imageFit').value; remember(before); render(); });
@@ -1575,7 +1580,7 @@ function renderClusterDrawer(cluster) {
   } else if (state.drawerTab === 'fields') {
     panel = `<div class="drawer-section"><label class="field-label" for="clusterTags">Tags</label><input class="field-input" id="clusterTags" value="${escapeAttr((cluster.tags || []).join(', '))}"></div><div class="custom-fields">${state.map.fieldDefinitions.map((definition) => fieldInputHtml(definition, cluster.fields?.[definition.key], 'cluster')).join('')}</div>${newFieldForm()}`;
   } else if (state.drawerTab === 'appearance') {
-    panel = `<div class="drawer-section"><h3>Cor do cluster</h3><div class="color-grid">${PALETTE.map((color) => `<button class="color-choice${color === cluster.color ? ' active' : ''}" style="--choice:${color}" data-color="${color}" title="${color}"></button>`).join('')}</div></div><p class="drawer-note">O título editorial é posicionado automaticamente para evitar hexágonos, outros títulos e relações.</p>`;
+    panel = `<div class="drawer-section"><label class="field-label" for="clusterColorInput">Cor do cluster</label><div class="color-editor"><input type="color" id="clusterColorInput" value="${escapeAttr(cluster.color)}" aria-label="Cor do cluster"><span>Escolha qualquer cor</span></div><div class="color-grid" aria-label="Cores sugeridas">${PALETTE.map((color) => `<button class="color-choice${color === cluster.color ? ' active' : ''}" style="--choice:${color}" data-color="${color}" title="Usar ${color}" aria-label="Usar cor ${color}"></button>`).join('')}</div></div><p class="drawer-note">Os hexágonos sem cor própria herdam esta cor. O título editorial é posicionado automaticamente.</p>`;
   } else {
     panel = `<div class="metric-grid"><div><span>Hexágonos</span><strong>${members.length}</strong></div><div><span>Entradas</span><strong>${incoming.length}</strong></div><div><span>Saídas</span><strong>${outgoing.length}</strong></div></div><div class="drawer-section"><h3>Composição</h3><p class="neighbor-list">${members.map((entity) => escapeHtml(entity.title)).join(' · ')}</p></div><div class="drawer-section"><h3>Relações</h3><div class="relation-cards">${[...incoming, ...outgoing].map((relation) => `<button data-focus-relation="${relation.id}"><strong>${escapeHtml(relation.label)}</strong><span>${escapeHtml(clusterById(relation.source)?.title || '')} → ${escapeHtml(clusterById(relation.target)?.title || '')}</span></button>`).join('') || '<p class="empty-note">Nenhuma relação.</p>'}</div></div><div class="drawer-actions"><button id="dissolveCluster">Desmontar cluster</button><button class="primary" id="startRelation">Criar relação</button></div>`;
   }
@@ -1592,6 +1597,7 @@ function renderClusterDrawer(cluster) {
     bindTextChange('#clusterTags', (cluster.tags || []).join(', '), (value) => { cluster.tags = value.split(',').map((tag) => tag.trim()).filter(Boolean); });
     bindCustomFieldInputs(cluster); bindNewFieldForm();
   } else if (state.drawerTab === 'appearance') {
+    $('#clusterColorInput').addEventListener('change', () => { const before = mapSnapshot(); cluster.color = $('#clusterColorInput').value; remember(before); render(); });
     $$('.color-choice').forEach((button) => button.addEventListener('click', () => { const before = mapSnapshot(); cluster.color = button.dataset.color; remember(before); render(); }));
   } else {
     drawerContent.querySelectorAll('[data-focus-relation]').forEach((button) => button.addEventListener('click', () => { clearSelection(); state.selectedRelationId = button.dataset.focusRelation; state.drawerTab = 'routing'; render(); }));
@@ -2920,6 +2926,14 @@ try {
       if (!entityById(id)) return;
       clearSelection();
       state.selectedEntityId = id;
+      state.drawerTab = 'content';
+      state.drawerMode = 'peek';
+      render();
+    },
+    onSelectCluster: (id) => {
+      if (!clusterById(id)) return;
+      clearSelection();
+      state.selectedClusterId = id;
       state.drawerTab = 'content';
       state.drawerMode = 'peek';
       render();
