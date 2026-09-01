@@ -78,7 +78,6 @@ const recoveryBanner = $('#recoveryBanner');
 const threeViewport = $('#threeViewport');
 const threeCanvas = $('#threeCanvas');
 const threeLabels = $('#threeLabels');
-const threeMoveConfirm = $('#threeMoveConfirm');
 let threeView = null;
 
 function loadViewMode() {
@@ -711,10 +710,9 @@ async function runThreeLifecycleQA(cycles = 20) {
   const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-2000px;top:0;width:640px;height:480px;'; document.body.append(host);
   const samples = [];
   for (let index = 0; index < cycles; index += 1) {
-    const canvas = document.createElement('canvas'); const labels = document.createElement('div'); const confirmBar = document.createElement('div');
-    confirmBar.hidden = true; confirmBar.innerHTML = '<span id="threeMoveCopy"></span><button data-three-cancel>Cancelar</button><button data-three-confirm>Confirmar</button>';
-    host.append(canvas, labels, confirmBar);
-    const instance = new HexMapThreeView({ canvas, labels, confirmBar }); instance.setActive(true); instance.update(state.map, null);
+    const canvas = document.createElement('canvas'); const labels = document.createElement('div');
+    host.append(canvas, labels);
+    const instance = new HexMapThreeView({ canvas, labels }); instance.setActive(true); instance.update(state.map, null);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     samples.push({ cycle: index + 1, textures: instance.renderer.info.memory.textures, geometries: instance.renderer.info.memory.geometries, programs: instance.renderer.info.programs?.length || 0 });
     instance.dispose(); host.replaceChildren();
@@ -2920,7 +2918,6 @@ try {
   threeView = new HexMapThreeView({
     canvas: threeCanvas,
     labels: threeLabels,
-    confirmBar: threeMoveConfirm,
     onDragStart: () => { clearSelection(); renderDrawer(); },
     onSelect: (id) => {
       if (!entityById(id)) return;

@@ -92,6 +92,17 @@ with sync_playwright() as p:
     page.locator('#viewModeBtn').click()
     page.wait_for_timeout(520)
     report['three_sparse_cell_visible'] = page.locator('.three-cell-label').evaluate('e => Boolean(e.style.left && e.style.top)')
+    sparse_before_move = page.evaluate('() => { const h = HexMapStudio.getMap().hexagons[0]; return [h.q, h.r]; }')
+    sparse_label_box = page.locator('.three-cell-label').bounding_box()
+    page.locator('.three-cell-label').evaluate('e => { e.style.pointerEvents = "none"; }')
+    page.mouse.move(sparse_label_box['x'] + sparse_label_box['width'] / 2, sparse_label_box['y'] + sparse_label_box['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(sparse_label_box['x'] + sparse_label_box['width'] / 2 + 150, sparse_label_box['y'] + sparse_label_box['height'] / 2, steps=10)
+    page.mouse.up()
+    page.wait_for_timeout(320)
+    sparse_after_move = page.evaluate('() => { const h = HexMapStudio.getMap().hexagons[0]; return [h.q, h.r]; }')
+    report['three_move_commits_on_drop'] = sparse_after_move != sparse_before_move
+    report['three_move_has_no_confirmation'] = page.locator('#threeMoveConfirm').count() == 0
     before_three_add = page.evaluate('HexMapStudio.getMap().hexagons.length')
     page.locator('[data-tool="add"]').click()
     canvas_box = page.locator('#threeCanvas').bounding_box()
@@ -409,6 +420,8 @@ assert report['three_cluster_color_changed'] is True
 assert report['three_hex_color_changed'] is True
 assert report['three_hex_inherit_available'] is True
 assert report['three_sparse_cell_visible'] is True
+assert report['three_move_commits_on_drop'] is True
+assert report['three_move_has_no_confirmation'] is True
 assert report['three_add_created'] is True
 assert report['three_add_opens_editor'] is True
 assert report['three_new_cell_has_label'] is True

@@ -150,7 +150,7 @@ function withColor(geometry, color) {
 }
 
 export class HexMapThreeView {
-  constructor({ canvas, labels, confirmBar, onSelect, onSelectCluster, onDragStart, onMove, onClusterMove, onAdd, onUnavailable }) {
+  constructor({ canvas, labels, onSelect, onSelectCluster, onDragStart, onMove, onClusterMove, onAdd, onUnavailable }) {
     this.startedAt = performance.now();
     this.canvas = canvas;
     this.labels = labels;
@@ -161,7 +161,6 @@ export class HexMapThreeView {
     this.onClusterMove = onClusterMove;
     this.onAdd = onAdd;
     this.onUnavailable = onUnavailable;
-    this.confirmBar = confirmBar;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#eee8dc');
     this.scene.fog = new THREE.FogExp2('#eee8dc', .006);
@@ -225,12 +224,8 @@ export class HexMapThreeView {
       clusterpointermove: (event) => this.clusterPointerMove(event),
       clusterpointerup: (event) => this.clusterPointerUp(event),
       cancel: () => { if (this.drag) this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`; this.cancelMove(); },
-      confirm: () => this.confirmMove(),
     };
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) canvas.addEventListener(type, this.handlers[type.replace('webgl', '')]);
-    this.cancelButton = confirmBar?.querySelector('[data-three-cancel]'); this.confirmButton = confirmBar?.querySelector('[data-three-confirm]');
-    this.cancelButton?.addEventListener('click', this.handlers.cancel);
-    this.confirmButton?.addEventListener('click', this.handlers.confirm);
     document.addEventListener('visibilitychange', this.handlers.visibilitychange);
     document.addEventListener('pointermove', this.handlers.clusterpointermove);
     document.addEventListener('pointerup', this.handlers.clusterpointerup);
@@ -558,7 +553,7 @@ export class HexMapThreeView {
   }
 
   pointerDown(event) {
-    if (!this.active || !this.interactive || event.button !== 0 || !this.confirmBar?.hidden) return;
+    if (!this.active || !this.interactive || event.button !== 0) return;
     this.canvas.dataset.lastPointer = `${Math.round(event.clientX)},${Math.round(event.clientY)}`;
     const hit = this.hitAt(event); const cell = hit?.object?.userData?.cells?.[hit.instanceId];
     this.canvas.dataset.lastPointerHit = cell?.id || 'none';
@@ -598,14 +593,7 @@ export class HexMapThreeView {
     this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.suppressClick = true; setTimeout(() => { this.suppressClick = false; }, 0);
     if (!this.drag.moved) { const selectedId = this.drag.cell.id; this.canvas.dataset.lastInteraction = `select:${selectedId}`; this.cancelMove(); this.onSelect?.(selectedId); return; }
     if (!this.drag.valid) { this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`; this.cancelMove(); return; }
-    this.confirmBar.querySelector('#threeMoveCopy').textContent = `${this.drag.cell.title}: (${this.drag.cell.q}, ${this.drag.cell.r}) → (${this.drag.candidate.q}, ${this.drag.candidate.r})`;
-    this.confirmBar.hidden = false; this.confirmBar.querySelector('[data-three-confirm]').focus(); this.invalidate();
-    this.canvas.dataset.lastInteraction = `preview:${this.drag.cell.id}`;
-  }
-
-  confirmMove() {
-    if (!this.drag?.valid) return;
-    const pending = this.drag; this.drag = null; this.confirmBar.hidden = true; this.originIndicator.visible = false; this.destinationIndicator.visible = false; this.dragShadow.visible = false; this.dragGuide.visible = false;
+    const pending = this.drag; this.drag = null; this.originIndicator.visible = false; this.destinationIndicator.visible = false; this.dragShadow.visible = false; this.dragGuide.visible = false;
     const accepted = this.onMove?.(pending.cell.id, pending.candidate.q, pending.candidate.r);
     this.canvas.dataset.lastInteraction = `${accepted ? 'commit' : 'reject'}:${pending.cell.id}`;
     if (!accepted) this.setInstancePosition(pending.mesh, pending.index, pending.origin);
@@ -614,7 +602,7 @@ export class HexMapThreeView {
 
   cancelMove() {
     if (this.drag) this.setInstancePosition(this.drag.mesh, this.drag.index, this.drag.origin);
-    this.drag = null; if (this.confirmBar) this.confirmBar.hidden = true;
+    this.drag = null;
     if (this.originIndicator) this.originIndicator.visible = false; if (this.destinationIndicator) this.destinationIndicator.visible = false; if (this.dragShadow) this.dragShadow.visible = false; if (this.dragGuide) this.dragGuide.visible = false;
     this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.invalidate();
   }
@@ -793,7 +781,6 @@ export class HexMapThreeView {
   dispose() {
     this.disposed = true; cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this.handleControlsChange); this.controls.dispose();
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) this.canvas.removeEventListener(type, this.handlers[type.replace('webgl', '')]);
-    this.cancelButton?.removeEventListener('click', this.handlers.cancel); this.confirmButton?.removeEventListener('click', this.handlers.confirm);
     document.removeEventListener('visibilitychange', this.handlers.visibilitychange);
     document.removeEventListener('pointermove', this.handlers.clusterpointermove); document.removeEventListener('pointerup', this.handlers.clusterpointerup);
     this.scene.traverse((object) => { object.geometry?.dispose(); if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose()); else object.material?.dispose(); });

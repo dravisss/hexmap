@@ -11,6 +11,8 @@
   "three_hex_color_changed": true,
   "three_hex_inherit_available": true,
   "three_sparse_cell_visible": true,
+  "three_move_commits_on_drop": true,
+  "three_move_has_no_confirmation": true,
   "three_add_created": true,
   "three_add_opens_editor": true,
   "three_new_cell_has_label": true,
