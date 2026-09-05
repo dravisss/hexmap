@@ -12,6 +12,11 @@
 - títulos curtos de cluster preservam a posição superior preferencial;
 - a captura determinística passou a localizar Chromium ou Chrome também no macOS;
 - smoke visual ampliado para foco, Escape, tabs, contexto 2D/3D, 920 px, mobile 390 px e ações antes inacessíveis.
+- chrome intermediário sem colisão entre `601–680 px`, com gate sobre os filhos visíveis do cabeçalho;
+- telas estreitas ou baixas usam enquadramento focal em vez de um overview cortado;
+- no 3D horizontal baixo, Busca reenquadra o território escolhido e os rótulos fora de foco deixam a ordem assistiva;
+- Projeto, Busca, Configurações, Ajuda, ferramentas e drawer passaram a anunciar estado e contexto dinâmicos;
+- recovery agora tem contraprova real de restaurar, persistir e descartar em origem de navegador normal.
 
 ## 10.2.0 — 2026-08-29
 
