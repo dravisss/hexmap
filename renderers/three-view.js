@@ -198,6 +198,7 @@ export class HexMapThreeView {
     this.suppressClusterClick = false;
     this.mapSignature = '';
     this.selectedId = null;
+    this.multiSelectedIds = new Set();
     this.focusedId = null;
     this.focalViewport = this.isFocalViewport();
     this.renderDurations = [];
@@ -317,15 +318,18 @@ export class HexMapThreeView {
     this.invalidate();
   }
 
-  update(map, selectedId = null) {
+  update(map, selectedId = null, multiSelectedIds = []) {
     this.map = map;
     const signature = JSON.stringify({ hexagons: map.hexagons.map(({ id, q, r, clusterId, visual }) => ({ id, q, r, clusterId, color: visual?.color || null })), clusters: map.clusters, relations: map.relations });
     if (signature !== this.mapSignature) {
       this.mapSignature = signature;
       this.rebuild();
     }
-    if (selectedId !== this.selectedId) {
+    const nextMultiSelectedIds = new Set(multiSelectedIds);
+    const multiSelectionChanged = nextMultiSelectedIds.size !== this.multiSelectedIds.size || [...nextMultiSelectedIds].some((id) => !this.multiSelectedIds.has(id));
+    if (selectedId !== this.selectedId || multiSelectionChanged) {
       this.selectedId = selectedId;
+      this.multiSelectedIds = nextMultiSelectedIds;
       this.paintSelection();
     }
     this.invalidate();
@@ -501,7 +505,7 @@ export class HexMapThreeView {
 
   createLabels(clusterMap) {
     for (const [id, cluster] of clusterMap) {
-      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cluster-label'; label.dataset.cluster = id; label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`);
+      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cluster-label'; label.dataset.cluster = id; label.dataset.longTitle = String(/\S{18,}/.test(cluster.title)); label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`);
       label.innerHTML = `<strong>${cluster.title}</strong><span>${this.map.hexagons.filter((h) => h.clusterId === id).length} hexágonos</span>`;
       label.addEventListener('pointerdown', (event) => this.clusterPointerDown(event, id));
       label.addEventListener('click', (event) => { event.stopPropagation(); if (!this.suppressClusterClick) this.onSelectCluster?.(id); });
@@ -511,7 +515,7 @@ export class HexMapThreeView {
       const label = document.createElement('div'); label.className = 'three-relation-label'; label.dataset.relation = relation.id; label.textContent = relation.label; label.setAttribute('aria-hidden', 'true'); this.labels.append(label);
     }
     this.map.hexagons.forEach((cell, index) => {
-      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cell-label'; label.dataset.cell = cell.id; label.dataset.priority = String(index % 2 === 0); label.textContent = cell.title; label.setAttribute('aria-label', `Selecionar hexágono ${cell.title}`); label.setAttribute('aria-pressed', 'false'); label.addEventListener('click', () => this.onSelect?.(cell.id)); label.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.onSelect?.(cell.id); } }); this.labels.append(label);
+      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cell-label'; label.dataset.cell = cell.id; label.dataset.priority = String(index % 2 === 0); label.textContent = cell.title; label.setAttribute('aria-label', `Selecionar hexágono ${cell.title}`); label.setAttribute('aria-pressed', 'false'); label.addEventListener('click', (event) => this.onSelect?.(cell.id, { shiftKey: event.shiftKey })); label.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.onSelect?.(cell.id, { shiftKey: event.shiftKey }); } }); this.labels.append(label);
     });
   }
 
@@ -558,6 +562,14 @@ export class HexMapThreeView {
     };
     this.selectionRings = [makeBand(SIZE * .73, SIZE * .775, '#fbfaf5', 1), makeBand(SIZE * .79, SIZE * .845, '#2689bd', .98)];
     this.selectionRings.forEach((ring) => { ring.visible = false; ring.renderOrder = 12; this.scene.add(ring); });
+    this.multiSelectionMesh = new THREE.InstancedMesh(
+      hexBandGeometry(SIZE * .78, SIZE * .89, HEIGHT + CAP_HEIGHT + .068),
+      new THREE.MeshBasicMaterial({ color: '#237dac', transparent: true, opacity: .98, depthTest: false, side: THREE.DoubleSide }),
+      Math.max(1, this.map.hexagons.length),
+    );
+    this.multiSelectionMesh.count = 0;
+    this.multiSelectionMesh.renderOrder = 13;
+    this.scene.add(this.multiSelectionMesh);
   }
 
   createMoveIndicators() {
@@ -575,11 +587,24 @@ export class HexMapThreeView {
     for (const mesh of this.tileMeshes) {
       mesh.userData.cells.forEach((cell, index) => {
         const color = mesh.userData.baseColors[index].clone();
+        if (this.multiSelectedIds.has(cell.id)) color.lerp(new THREE.Color('#237dac'), .48);
         mesh.setColorAt(index, color);
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-    for (const label of this.labels?.querySelectorAll('.three-cell-label') || []) label.setAttribute('aria-pressed', String(label.dataset.cell === this.selectedId));
+    for (const label of this.labels?.querySelectorAll('.three-cell-label') || []) label.setAttribute('aria-pressed', String(label.dataset.cell === this.selectedId || this.multiSelectedIds.has(label.dataset.cell)));
+    this.canvas.dataset.multiSelected = String(this.multiSelectedIds.size);
+    if (this.multiSelectionMesh) {
+      const helper = new THREE.Object3D(); let index = 0;
+      for (const cell of this.map?.hexagons || []) {
+        if (!this.multiSelectedIds.has(cell.id)) continue;
+        helper.position.copy(this.cellPosition(cell, 0)); helper.updateMatrix();
+        this.multiSelectionMesh.setMatrixAt(index, helper.matrix); index += 1;
+      }
+      this.multiSelectionMesh.count = index;
+      this.multiSelectionMesh.instanceMatrix.needsUpdate = true;
+      this.canvas.dataset.multiSelectionMarkers = String(index);
+    }
     const selected = this.map?.hexagons.find((cell) => cell.id === this.selectedId);
     for (const ring of this.selectionRings || []) {
       ring.visible = Boolean(selected);
@@ -646,7 +671,7 @@ export class HexMapThreeView {
     if (!this.drag || event.pointerId !== this.drag.pointerId) return;
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
     this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.suppressClick = true; setTimeout(() => { this.suppressClick = false; }, 0);
-    if (!this.drag.moved) { const selectedId = this.drag.cell.id; this.canvas.dataset.lastInteraction = `select:${selectedId}`; this.cancelMove(); this.onSelect?.(selectedId); return; }
+    if (!this.drag.moved) { const selectedId = this.drag.cell.id; this.canvas.dataset.lastInteraction = `select:${selectedId}`; this.cancelMove(); this.onSelect?.(selectedId, { shiftKey: event.shiftKey }); return; }
     if (!this.drag.valid) { this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`; this.cancelMove(); return; }
     const pending = this.drag; this.drag = null; this.originIndicator.visible = false; this.destinationIndicator.visible = false; this.dragShadow.visible = false; this.dragGuide.visible = false;
     const accepted = this.onMove?.(pending.cell.id, pending.candidate.q, pending.candidate.r);
@@ -671,7 +696,7 @@ export class HexMapThreeView {
     }
     const hit = this.hitAt(event);
     const cell = hit?.object?.userData?.cells?.[hit.instanceId];
-    if (cell) this.onSelect?.(cell.id);
+    if (cell) this.onSelect?.(cell.id, { shiftKey: event.shiftKey });
   }
 
   resetCamera() {
@@ -755,7 +780,7 @@ export class HexMapThreeView {
       const relationIndex = isRelation ? this.map.relations.indexOf(relation) : -1;
       const relationStep = Math.max(1, Math.ceil(this.map.relations.length / 8));
       const priorityRelation = !isRelation || relationIndex % relationStep === 0 || relation?.id === this.selectedId;
-      const inLabelLod = !denseOverview || (cell ? this.mobilePriorityCells.has(cell.id) || cell.id === this.selectedId : priorityRelation);
+      const inLabelLod = !denseOverview || (cell ? this.mobilePriorityCells.has(cell.id) || cell.id === this.selectedId || this.multiSelectedIds.has(cell.id) : priorityRelation);
       const labelVisible = inFocalTerritory && inLabelLod;
       if (!labelVisible || isRelation) label.setAttribute('aria-hidden', 'true');
       else label.removeAttribute('aria-hidden');

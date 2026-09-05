@@ -663,8 +663,131 @@ with sync_playwright() as p:
     page.evaluate('document.querySelector("#toast").hidden = true')
     report['presentation_read_only'] = page.locator('body').evaluate('e => e.classList.contains("presentation-mode") && e.classList.contains("read-only-mode")')
     report['presentation_chrome_clean'] = page.locator('#toolHint').is_hidden() and page.locator('.statusbar').is_hidden() and page.locator('#moreBtn').is_hidden()
+    report['presentation_titles_preserve_words'] = page.locator('[data-cluster-label]:not([data-long-title="true"]) strong').evaluate_all("els => els.every(e => getComputedStyle(e).overflowWrap === 'normal' && getComputedStyle(e).wordBreak === 'normal')")
+    report['presentation_titles_unclipped'] = page.locator('[data-cluster-label]:not([data-long-title="true"]) strong').evaluate_all("els => els.every(e => e.scrollHeight <= Math.ceil(parseFloat(getComputedStyle(e).lineHeight) * 2) + 2)")
+    presentation_label_rects = [page.locator('[data-cluster-label]').nth(index).bounding_box() for index in range(page.locator('[data-cluster-label]').count())]
+    report['presentation_cluster_labels_inside'] = all(rect and rect['x'] >= 8 and rect['y'] >= 76 and rect['x'] + rect['width'] <= 760 and rect['y'] + rect['height'] <= 1016 for rect in presentation_label_rects)
+    presentation_nodes = page.locator('.hex-node')
+    presentation_node_rects = [presentation_nodes.nth(index).bounding_box() for index in range(presentation_nodes.count())]
+    rightmost_node_index = max(range(len(presentation_node_rects)), key=lambda index: presentation_node_rects[index]['x'] if presentation_node_rects[index] else -1)
+    presentation_nodes.nth(rightmost_node_index).hover(); page.wait_for_timeout(80)
+    presentation_tooltip_rect = page.locator('#tooltip').bounding_box()
+    report['presentation_tooltip_inside'] = page.locator('#tooltip').is_visible() and presentation_tooltip_rect and presentation_tooltip_rect['x'] >= 12 and presentation_tooltip_rect['y'] >= 12 and presentation_tooltip_rect['x'] + presentation_tooltip_rect['width'] <= 756 and presentation_tooltip_rect['y'] + presentation_tooltip_rect['height'] <= 1012
+    page.mouse.move(8, 88); page.wait_for_timeout(60)
     page.screenshot(path=str(audit / 'presentation-tablet.png'))
     page.locator('#presentationBtn').click()
+
+    print('STAGE 3d workflow parity and history', flush=True)
+    workflow_page = browser.new_page(viewport={'width': 1280, 'height': 800})
+    workflow_errors = []
+    workflow_page.on('console', lambda msg: workflow_errors.append(f'workflow-console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    workflow_page.on('pageerror', lambda exc: workflow_errors.append(f'workflow-pageerror:{exc}'))
+    workflow_page.route('https://hexmap-workflow.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    workflow_page.goto('https://hexmap-workflow.test/?qa=1', wait_until='load')
+    workflow_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '3d')")
+    workflow_page.reload(wait_until='load'); workflow_page.wait_for_timeout(620)
+    workflow_cells = workflow_page.locator('.three-cell-label:not([aria-hidden="true"])')
+    first_workflow_id = workflow_cells.nth(0).get_attribute('data-cell')
+    second_workflow_id = workflow_cells.nth(1).get_attribute('data-cell')
+    workflow_cells.nth(0).focus(); workflow_cells.nth(0).press('Shift+Enter'); workflow_page.wait_for_timeout(80)
+    workflow_page.locator(f'.three-cell-label[data-cell="{second_workflow_id}"]').focus(); workflow_page.locator(f'.three-cell-label[data-cell="{second_workflow_id}"]').press('Shift+Enter'); workflow_page.wait_for_timeout(120)
+    report['three_keyboard_multiselect'] = workflow_page.locator('#selectionToolbar').is_visible() and workflow_page.locator('#selectionCount').inner_text() == '2 selecionados'
+    report['three_multiselect_visual_state'] = workflow_page.locator('#threeCanvas').get_attribute('data-multi-selected') == '2' and workflow_page.locator('#threeCanvas').get_attribute('data-multi-selection-markers') == '2' and workflow_page.locator(f'.three-cell-label[data-cell="{first_workflow_id}"]').get_attribute('aria-pressed') == 'true' and workflow_page.locator(f'.three-cell-label[data-cell="{second_workflow_id}"]').get_attribute('aria-pressed') == 'true'
+    report['multiselect_announced'] = workflow_page.locator('#selectionCount').get_attribute('aria-live') == 'polite'
+    workflow_page.screenshot(path=str(audit / 'workflow-3d-multiselect.png'))
+    workflow_page.keyboard.press('Escape'); workflow_page.wait_for_timeout(100)
+    report['multiselect_escape_clears'] = workflow_page.locator('#selectionToolbar').is_hidden() and workflow_page.locator('#threeCanvas').get_attribute('data-multi-selected') == '0'
+    workflow_page.locator(f'.three-cell-label[data-cell="{first_workflow_id}"]').click(modifiers=['Shift']); workflow_page.wait_for_timeout(60)
+    workflow_page.locator(f'.three-cell-label[data-cell="{second_workflow_id}"]').click(modifiers=['Shift']); workflow_page.wait_for_timeout(80)
+    workflow_page.locator('#makeClusterBtn').click(); workflow_page.wait_for_timeout(180)
+    report['three_multiselect_forms_cluster'] = workflow_page.evaluate('''() => {
+      const map = HexMapStudio.getMap();
+      const cluster = map.clusters.find((item) => item.title.startsWith('Novo cluster'));
+      return Boolean(cluster) && map.hexagons.filter((item) => item.clusterId === cluster.id).length === 2;
+    }''') and workflow_page.locator('.drawer-kicker').inner_text().startswith('CLUSTER')
+    workflow_page.screenshot(path=str(audit / 'workflow-3d-cluster.png'))
+    workflow_page.keyboard.press('Meta+z'); workflow_page.wait_for_timeout(160)
+    report['history_undo_cluster'] = workflow_page.evaluate("!HexMapStudio.getMap().clusters.some((item) => item.title.startsWith('Novo cluster'))")
+
+    relation_count_before = workflow_page.evaluate('HexMapStudio.getMap().relations.length')
+    connect_pair = workflow_page.evaluate('''() => {
+      const map = HexMapStudio.getMap();
+      for (const source of map.clusters) for (const target of map.clusters) {
+        if (source.id === target.id) continue;
+        if (!map.relations.some((item) => item.source === source.id && item.target === target.id)) return [source.id, target.id];
+      }
+      return null;
+    }''')
+    workflow_page.locator('.tool[data-tool="connect"]').click()
+    workflow_page.locator(f'.three-cluster-label[data-cluster="{connect_pair[0]}"]').click(); workflow_page.wait_for_timeout(80)
+    report['three_connect_source_feedback'] = workflow_page.locator('#connectBanner').is_visible() and 'destino' in workflow_page.locator('#connectText').inner_text().lower()
+    workflow_page.locator(f'.three-cluster-label[data-cluster="{connect_pair[1]}"]').click(); workflow_page.wait_for_timeout(160)
+    report['three_connect_creates_relation'] = workflow_page.evaluate('HexMapStudio.getMap().relations.length') == relation_count_before + 1 and workflow_page.locator('#drawer').is_visible() and workflow_page.locator('.drawer-kicker').inner_text() == 'RELAÇÃO'
+    report['three_connect_returns_to_move'] = 'active' in (workflow_page.locator('.tool[data-tool="move"]').get_attribute('class') or '') and workflow_page.locator('#connectBanner').is_hidden()
+    workflow_page.screenshot(path=str(audit / 'workflow-3d-connect.png'))
+    workflow_page.keyboard.press('Meta+z'); workflow_page.wait_for_timeout(140)
+    report['history_undo_relation'] = workflow_page.evaluate('HexMapStudio.getMap().relations.length') == relation_count_before
+    workflow_page.keyboard.press('Meta+Shift+z'); workflow_page.wait_for_timeout(140)
+    report['history_redo_relation'] = workflow_page.evaluate('HexMapStudio.getMap().relations.length') == relation_count_before + 1
+
+    workflow_page.keyboard.press('Escape'); workflow_page.wait_for_timeout(100)
+    delete_pair = workflow_page.evaluate('''() => {
+      const map = HexMapStudio.getMap();
+      const key = (q, r) => `${q},${r}`;
+      const directions = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+      const connectedWithout = (candidate) => {
+        const cells = map.hexagons.filter((item) => item.clusterId === candidate.clusterId && item.id !== candidate.id);
+        if (cells.length < 2) return false;
+        const byPosition = new Map(cells.map((item) => [key(item.q, item.r), item]));
+        const seen = new Set([cells[0].id]);
+        const queue = [cells[0]];
+        while (queue.length) {
+          const current = queue.shift();
+          for (const [dq, dr] of directions) {
+            const neighbor = byPosition.get(key(current.q + dq, current.r + dr));
+            if (neighbor && !seen.has(neighbor.id)) { seen.add(neighbor.id); queue.push(neighbor); }
+          }
+        }
+        return seen.size === cells.length;
+      };
+      for (const source of map.hexagons.filter((item) => item.clusterId && connectedWithout(item))) {
+        const target = map.hexagons.find((item) => item.clusterId !== source.clusterId && !map.relations.some((relation) => relation.source === source.id && relation.target === item.id));
+        if (target) return [source.id, target.id];
+      }
+      return null;
+    }''')
+    hex_relation_count_before = workflow_page.evaluate('HexMapStudio.getMap().relations.length')
+    workflow_page.locator('.tool[data-tool="connect"]').click()
+    workflow_page.locator(f'.three-cell-label[data-cell="{delete_pair[0]}"]').click(); workflow_page.wait_for_timeout(70)
+    workflow_page.locator(f'.three-cell-label[data-cell="{delete_pair[1]}"]').click(); workflow_page.wait_for_timeout(150)
+    delete_relation_id = workflow_page.evaluate('''([source, target]) => HexMapStudio.getMap().relations.find((relation) => relation.source === source && relation.target === target)?.id''', delete_pair)
+    report['three_hex_connect_creates_relation'] = bool(delete_relation_id) and workflow_page.evaluate('HexMapStudio.getMap().relations.length') == hex_relation_count_before + 1
+    workflow_page.keyboard.press('Escape'); workflow_page.wait_for_timeout(90)
+    workflow_page.locator(f'.three-cell-label[data-cell="{delete_pair[0]}"]').click(); workflow_page.wait_for_timeout(100)
+    report['entity_delete_from_content_context'] = workflow_page.locator('#drawer-tab-content').get_attribute('aria-selected') == 'true' and workflow_page.locator('#deleteEntity').count() == 0
+    workflow_page.keyboard.press('Delete'); workflow_page.wait_for_timeout(150)
+    deleted_integrity = workflow_page.evaluate('''([entityId, relationId]) => {
+      const map = HexMapStudio.getMap();
+      const endpointIds = new Set([...map.hexagons.map((item) => item.id), ...map.clusters.map((item) => item.id)]);
+      return {
+        entityGone: !map.hexagons.some((item) => item.id === entityId),
+        relationGone: !map.relations.some((item) => item.id === relationId),
+        noDangling: map.relations.every((item) => endpointIds.has(item.source) && endpointIds.has(item.target)),
+      };
+    }''', [delete_pair[0], delete_relation_id])
+    delete_toast = workflow_page.locator('#toast').inner_text()
+    report['entity_delete_cascades_relations'] = deleted_integrity['entityGone'] and deleted_integrity['relationGone'] and deleted_integrity['noDangling']
+    report['entity_delete_explains_undo'] = 'relação vinculada' in delete_toast and 'Desfazer' in delete_toast
+    workflow_page.screenshot(path=str(audit / 'workflow-delete-undo.png'))
+    workflow_page.keyboard.press('Meta+z'); workflow_page.wait_for_timeout(160)
+    report['history_undo_entity_delete'] = workflow_page.evaluate('''([entityId, relationId, expectedRelations]) => {
+      const map = HexMapStudio.getMap();
+      return map.hexagons.some((item) => item.id === entityId)
+        && map.relations.some((item) => item.id === relationId)
+        && map.relations.length === expectedRelations;
+    }''', [delete_pair[0], delete_relation_id, hex_relation_count_before + 1])
+    errors.extend(workflow_errors)
+    workflow_page.close()
 
     print('STAGE recovery and 3d context-loss fallback', flush=True)
     qa_page = browser.new_page(viewport={'width': 1440, 'height': 900})
@@ -1012,6 +1135,26 @@ assert report['closed_drawer_hidden'] is True
 assert report['tablet_overflow_menu'] is True
 assert report['presentation_read_only'] is True
 assert report['presentation_chrome_clean'] is True
+assert report['presentation_titles_preserve_words'] is True
+assert report['presentation_titles_unclipped'] is True
+assert report['presentation_cluster_labels_inside'] is True
+assert report['presentation_tooltip_inside'] is True
+assert report['three_keyboard_multiselect'] is True
+assert report['three_multiselect_visual_state'] is True
+assert report['multiselect_announced'] is True
+assert report['multiselect_escape_clears'] is True
+assert report['three_multiselect_forms_cluster'] is True
+assert report['history_undo_cluster'] is True
+assert report['three_connect_source_feedback'] is True
+assert report['three_connect_creates_relation'] is True
+assert report['three_connect_returns_to_move'] is True
+assert report['history_undo_relation'] is True
+assert report['history_redo_relation'] is True
+assert report['three_hex_connect_creates_relation'] is True
+assert report['entity_delete_from_content_context'] is True
+assert report['entity_delete_cascades_relations'] is True
+assert report['entity_delete_explains_undo'] is True
+assert report['history_undo_entity_delete'] is True
 assert report['corrupt_storage_not_overwritten'] is True
 assert report['corrupt_storage_prior_backup_preserved'] is True
 assert report['corrupt_storage_backup_preserved'] is True
