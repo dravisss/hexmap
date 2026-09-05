@@ -219,7 +219,7 @@ export function createWorkspaceMap(notes, manifest = {}, project = {}, options =
       id: note.id, title: note.title, summary: note.summary, description: note.summary,
       bodyMarkdown: note.bodyMarkdown, tags: note.tags, fields: note.fields,
       hasFrontmatter: note.hasFrontmatter, derivedTitle: note.derivedTitle,
-      visual: { ...defaultVisual(), ...(previous.visual || {}), ...(note.visual || {}) },
+      visual: { ...defaultVisual(), ...(note.visual || {}), ...(previous.visual || {}) },
       q, r, clusterId: note.cluster || previous.clusterId || null,
       axisPosition: previous.axisPosition || null, sourcePath: note.sourcePath,
     };
@@ -274,9 +274,10 @@ export function createLayoutManifest(map) {
   return {
     workspaceVersion: WORKSPACE_VERSION, schemaVersion: map.schemaVersion, id: map.id, title: map.title,
     description: map.description || '', createdAt: map.createdAt, updatedAt: new Date().toISOString(),
-    layout: map.layout, activeViewId, views, fieldDefinitions: map.fieldDefinitions, styleRules: map.styleRules,
-    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition, visual })),
-    clusters: map.clusters, relations: map.relations, annotations: map.annotations,
+    layout: structuredClone(map.layout), activeViewId, views,
+    fieldDefinitions: structuredClone(map.fieldDefinitions), styleRules: structuredClone(map.styleRules),
+    hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition: structuredClone(axisPosition), visual: structuredClone(visual) })),
+    clusters: structuredClone(map.clusters), relations: structuredClone(map.relations), annotations: structuredClone(map.annotations),
   };
 }
 
@@ -431,6 +432,37 @@ export async function selectWorkspaceView(workspace, viewId, options = {}) {
   return workspace.map;
 }
 
+export function synchronizeWorkspaceNotes(workspace, map) {
+  if (!workspace) return [];
+  const previous = new Map((workspace.notes || []).map((note) => [note.id, note]));
+  workspace.notes = map.hexagons.map((entity) => {
+    const note = previous.get(entity.id) || {};
+    return {
+      ...note,
+      id: entity.id,
+      title: entity.title,
+      summary: entity.summary || entity.description || '',
+      cluster: entity.clusterId || null,
+      tags: structuredClone(entity.tags || []),
+      fields: structuredClone(entity.fields || {}),
+      bodyMarkdown: entity.bodyMarkdown || '',
+      sourcePath: entity.sourcePath,
+      hasFrontmatter: entity.hasFrontmatter ?? note.hasFrontmatter ?? true,
+      derivedTitle: entity.derivedTitle || note.derivedTitle || entity.title,
+      wikilinks: extractWikilinks(entity.bodyMarkdown || ''),
+    };
+  });
+  return workspace.notes;
+}
+
+function preservedViewTitle(viewId, map, manifests, fallback) {
+  const stored = manifests.get(viewId);
+  return stored?.views?.find((view) => view.id === viewId)?.title
+    || map.views?.find((view) => view.id === viewId)?.title
+    || stored?.title
+    || fallback;
+}
+
 export async function saveDirectoryWorkspace(workspace, map, options = {}) {
   const nextFingerprints = new Map(workspace.fingerprints || []);
   const pendingNotes = [];
@@ -445,20 +477,33 @@ export async function saveDirectoryWorkspace(workspace, map, options = {}) {
     nextFingerprints.set(path, fingerprintText(serialized));
   }
   const activeViewId = options.viewId || map.activeViewId || workspace.activeViewId || DEFAULT_VIEW_ID;
-  const manifest = createLayoutManifest({ ...map, activeViewId });
-  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+  const viewManifests = workspace.viewManifests instanceof Map ? new Map(workspace.viewManifests) : new Map();
+  const activeManifest = createLayoutManifest({ ...map, activeViewId });
+  activeManifest.title = preservedViewTitle(activeViewId, map, viewManifests, activeManifest.title);
+  viewManifests.set(activeViewId, activeManifest);
+  if (!viewManifests.has(DEFAULT_VIEW_ID)) {
+    const defaultManifest = activeViewId === DEFAULT_VIEW_ID ? activeManifest : createLayoutManifest({ ...map, activeViewId: DEFAULT_VIEW_ID });
+    defaultManifest.title = preservedViewTitle(DEFAULT_VIEW_ID, map, viewManifests, defaultManifest.title);
+    viewManifests.set(DEFAULT_VIEW_ID, defaultManifest);
+  }
+  const descriptors = [...viewManifests].map(([id, stored]) => normalizeView(id, id === activeViewId ? activeManifest : stored));
+  const compiledManifests = new Map([...viewManifests].map(([id, stored]) => [id, {
+    ...(id === activeViewId ? activeManifest : stored),
+    activeViewId: id,
+    views: descriptors,
+  }]));
   const projectText = `${stringifyYaml({ version: WORKSPACE_VERSION, id: map.id, title: map.title, description: map.description || '', notes: ['**/*.md'], manifest: MANIFEST_PATH, activeView: activeViewId })}\n`;
   await writeTransaction(workspace.directoryHandle, [
     ...pendingNotes.map(({ path, serialized }) => ({ path, text: serialized })),
-    { path: viewManifestPath(activeViewId), text: manifestText },
+    ...[...compiledManifests].map(([id, manifest]) => ({ path: viewManifestPath(id), text: `${JSON.stringify(manifest, null, 2)}\n` })),
     { path: PROJECT_PATH, text: projectText },
   ]);
-  workspace.viewManifests ||= new Map();
-  workspace.viewManifests.set(activeViewId, manifest);
+  synchronizeWorkspaceNotes(workspace, map);
+  workspace.viewManifests = compiledManifests;
   workspace.activeViewId = activeViewId;
-  workspace.manifest = manifest;
+  workspace.manifest = compiledManifests.get(activeViewId);
   workspace.fingerprints = nextFingerprints;
-  return { savedAt: new Date().toISOString(), files: map.hexagons.length + 1 };
+  return { savedAt: new Date().toISOString(), files: pendingNotes.length + compiledManifests.size + 1 };
 }
 
 export function createPortableBundle(map, originals = new Map(), options = {}) {
@@ -467,8 +512,9 @@ export function createPortableBundle(map, originals = new Map(), options = {}) {
     return [path, serializeNote(entity, originals.get(entity.id) || {})];
   }));
   const activeViewId = options.activeViewId || map.activeViewId || DEFAULT_VIEW_ID;
-  const activeManifest = createLayoutManifest({ ...map, activeViewId });
   const suppliedViews = options.viewManifests instanceof Map ? new Map(options.viewManifests) : new Map();
+  const activeManifest = createLayoutManifest({ ...map, activeViewId });
+  activeManifest.title = preservedViewTitle(activeViewId, map, suppliedViews, activeManifest.title);
   if ((map.views?.length || 0) > 1 && !suppliedViews.size) throw new Error('Catálogo de views necessário para exportar um workspace com múltiplas views');
   for (const view of map.views || []) {
     if (view.id !== activeViewId && !suppliedViews.has(view.id)) throw new Error(`Manifesto ausente para a view: ${view.id}`);
@@ -503,5 +549,5 @@ export function openPortableBundle(bundle) {
   const requestedViewId = project.activeView || defaultManifest.activeViewId || DEFAULT_VIEW_ID;
   const activeViewId = viewManifests.has(requestedViewId) ? requestedViewId : DEFAULT_VIEW_ID;
   const manifest = viewManifests.get(activeViewId);
-  return { name: manifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, viewManifests, activeViewId, sourceKind: 'bundle', project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project, { viewManifests, activeViewId }) };
+  return { name: project.title || defaultManifest.title || 'Workspace portátil', directoryHandle: null, notes, originals: new Map(notes.map((note) => [note.id, note.originalFrontmatter])), manifest, viewManifests, activeViewId, sourceKind: 'bundle', project, diagnostics: workspaceDiagnostics(notes, manifest), map: createWorkspaceMap(notes, manifest, project, { viewManifests, activeViewId }) };
 }

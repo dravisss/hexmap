@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayoutManifest, createPortableBundle, createWorkspaceMap, createWikilinkRelations, listWorkspaceViews, openDirectoryWorkspace, openPortableBundle, parseNote, saveDirectoryWorkspace, selectWorkspaceView, serializeNote, stableNoteId, validateSourcePath, workspaceDiagnostics } from '../workspace.js';
+import { createLayoutManifest, createPortableBundle, createWorkspaceMap, createWikilinkRelations, listWorkspaceViews, openDirectoryWorkspace, openPortableBundle, parseNote, saveDirectoryWorkspace, selectWorkspaceView, serializeNote, stableNoteId, synchronizeWorkspaceNotes, validateSourcePath, workspaceDiagnostics } from '../workspace.js';
 
 class MemoryFile {
   constructor(text = '') { this.kind = 'file'; this.text = text; }
@@ -87,14 +87,17 @@ test('portable bundle round-trips notes, unknown frontmatter and layout', () => 
   const originals = new Map(notes.map((note) => [note.id, note.originalFrontmatter]));
   const restored = openPortableBundle(createPortableBundle(map, originals));
   assert.equal(restored.map.title, 'Projeto');
+  assert.equal(restored.name, 'Projeto');
   assert.equal(restored.map.hexagons.find((item) => item.id === 'autonomia').fields['propriedade-desconhecida'], 'preservada');
   assert.match(serializeNote(restored.map.hexagons[0], restored.originals.get('autonomia')), /propriedade-desconhecida: preservada/);
 });
 
 test('portable bundle round-trips multiple views without duplicating Markdown', async () => {
   const defaultMap = createWorkspaceMap(notes, {}, { id: 'projeto', title: 'Projeto' });
+  defaultMap.hexagons[0].visual.color = '#335577';
   const defaultManifest = createLayoutManifest(defaultMap);
   const journeyMap = structuredClone(defaultMap);
+  journeyMap.hexagons[0].visual.color = '#aa5522';
   journeyMap.activeViewId = 'jornada';
   journeyMap.layout = { ...journeyMap.layout, mode: 'mosaic', showClusterHulls: false, viewport: { x: 90, y: 40, zoom: 1.4 } };
   journeyMap.views = [
@@ -110,12 +113,20 @@ test('portable bundle round-trips multiple views without duplicating Markdown', 
   assert.deepEqual(JSON.parse(bundle.files['.hexmap/map.json']).views.map((view) => view.id), ['default', 'jornada']);
   const restored = openPortableBundle(bundle);
   assert.equal(restored.activeViewId, 'jornada');
+  assert.equal(restored.name, 'Projeto');
   assert.deepEqual(listWorkspaceViews(restored).map((view) => view.id), ['default', 'jornada']);
+  assert.equal(listWorkspaceViews(restored).find((view) => view.id === 'jornada').title, 'Jornada');
   assert.equal(restored.map.layout.mode, 'mosaic');
+  restored.map.hexagons[0].title = 'Autonomia revisada';
+  restored.map.hexagons[0].bodyMarkdown = '# Autonomia revisada\n\nConteúdo editado antes da troca.';
+  synchronizeWorkspaceNotes(restored, restored.map);
   const defaultView = await selectWorkspaceView(restored, 'default');
   assert.equal(defaultView.activeViewId, 'default');
   assert.equal(defaultView.layout.mode, 'territories');
   assert.equal(defaultView.hexagons.length, notes.length);
+  assert.equal(defaultView.hexagons[0].title, 'Autonomia revisada');
+  assert.match(defaultView.hexagons[0].bodyMarkdown, /Conteúdo editado antes da troca/);
+  assert.equal(defaultView.hexagons[0].visual.color, '#335577');
   assert.throws(() => createPortableBundle(journeyMap), /Catálogo de views necessário/);
 });
 
@@ -187,9 +198,13 @@ test('directory workspace keeps one Markdown corpus across default and extra vie
   assert.equal(loaded.map.layout.mode, 'mosaic');
   assert.deepEqual(listWorkspaceViews(loaded).map((view) => view.id), ['default', 'jornada']);
   loaded.map.layout.viewport.x = 99;
+  loaded.viewManifests.get('default').layout.viewport.y = 77;
   await saveDirectoryWorkspace(loaded, loaded.map);
+  assert.equal(JSON.parse(viewsDirectory.children.get('jornada.json').text).title, 'Jornada');
   assert.equal(JSON.parse(viewsDirectory.children.get('jornada.json').text).layout.viewport.x, 99);
   assert.equal(JSON.parse(internal.children.get('map.json').text).layout.viewport.x, defaultManifest.layout.viewport.x);
+  assert.equal(JSON.parse(internal.children.get('map.json').text).layout.viewport.y, 77);
+  assert.deepEqual(JSON.parse(internal.children.get('map.json').text).views.map((view) => view.id), ['default', 'jornada']);
   assert.equal([...notesDirectory.children.keys()].filter((name) => name.endsWith('.md')).length, 1);
   assert.match(notesDirectory.children.get('passo.md').text, /Conteúdo único/);
 });

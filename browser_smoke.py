@@ -1,4 +1,5 @@
 from pathlib import Path
+import base64
 import json
 import subprocess
 from playwright.sync_api import sync_playwright
@@ -381,6 +382,15 @@ with sync_playwright() as p:
     report['export_has_viewport'] = 'viewport' in exported['layout']
 
     print('STAGE publish', flush=True)
+    publication_icon = 'data:image/svg+xml;base64,' + base64.b64encode((root / 'assets' / 'icons' / 'autonomy.svg').read_bytes()).decode('ascii')
+    page.evaluate('''(icon) => {
+      const map = HexMapStudio.getMap();
+      map.hexagons[0].visual = { mode: 'icon', color: null, image: { src: icon, fit: 'contain', position: '50% 50%', overlay: .38 } };
+      map.annotations = [{ id: 'publication-note', type: 'text', title: 'Hipótese publicada', bodyMarkdown: '## Evidência\\n\\nA publicação preserva esta anotação.', x: 1420, y: 970, width: 330, style: { variant: 'note', fontSize: 18, align: 'left' } }];
+      map.nextAnnotation = 2;
+      HexMapStudio.setMap(map, { fit: false });
+    }''', publication_icon)
+    page.wait_for_timeout(180)
     page.locator('#mapSettingsBtn').click(); page.locator('[data-drawer-tab="publish"]').click(); page.wait_for_timeout(120)
     with page.expect_download() as html_download_info:
         page.locator('#exportHtmlFromPublish').click()
@@ -390,15 +400,27 @@ with sync_playwright() as p:
         page.locator('#exportSvgFromPublish').click()
     svg_text = Path(svg_download_info.value.path()).read_text(encoding='utf-8')
     report['published_svg_standalone'] = svg_text.startswith('<svg') and '<title' in svg_text and '<polygon' in svg_text
+    report['published_svg_preserves_image'] = publication_icon in svg_text and 'data-published-entity' in svg_text
+    report['published_svg_preserves_annotation'] = 'data-published-annotation="publication-note"' in svg_text and 'Hipótese publicada' in svg_text and 'preserva' in svg_text and 'anotação' in svg_text
+    publication_page = browser.new_page(viewport={'width': 1280, 'height': 900})
+    publication_page.set_content(html_text, wait_until='load'); publication_page.wait_for_timeout(180)
+    report['published_html_renders_fidelity'] = publication_page.locator('[data-published-entity] image').evaluate_all("els => els.some((element) => element.getAttribute('href')?.startsWith('data:image'))") and publication_page.locator('[data-published-annotation="publication-note"]').count() == 1 and 'Hipótese publicada' in (publication_page.locator('[data-published-annotation="publication-note"]').text_content() or '')
+    publication_page.screenshot(path=str(audit / 'publication-fidelity.png'), full_page=True)
+    publication_page.close()
 
     # Re-import a complete exported JSON through the actual file input.
     import_fixture = previews / 'import-smoke.json'
     imported_payload = json.loads(json.dumps(exported))
     imported_payload['title'] = 'Mapa reimportado'
+    imported_payload['layout']['viewport'] = {'x': 321, 'y': 222, 'zoom': 0.73}
     import_fixture.write_text(json.dumps(imported_payload, ensure_ascii=False), encoding='utf-8')
     page.locator('#importInput').set_input_files(str(import_fixture))
     page.wait_for_timeout(420)
     report['import_roundtrip'] = page.evaluate('HexMapStudio.getMap().title') == 'Mapa reimportado'
+    report['import_preserves_viewport'] = page.evaluate('''() => {
+      const viewport = HexMapStudio.getMap().layout.viewport;
+      return viewport.x === 321 && viewport.y === 222 && viewport.zoom === .73;
+    }''')
     import_fixture.unlink(missing_ok=True)
 
     print('STAGE local-first workspace', flush=True)
@@ -422,9 +444,78 @@ with sync_playwright() as p:
     report['workspace_bundle_connected'] = page.evaluate('HexMapStudio.workspace().connected')
     with page.expect_download() as workspace_download_info:
         page.locator('#exportWorkspaceBundle').click()
+    page.wait_for_timeout(100)
     workspace_export = json.loads(Path(workspace_download_info.value.path()).read_text(encoding='utf-8'))
     report['workspace_export_format'] = workspace_export.get('format')
     report['workspace_export_markdown'] = any(path.endswith('.md') for path in workspace_export.get('files', {}))
+    report['workspace_panel_status_after_initial_export'] = page.locator('.workspace-state small').inner_text()
+    report['workspace_bundle_export_marks_clean'] = 'Tudo em dia' in report['workspace_panel_status_after_initial_export']
+
+    page.locator('#newWorkspaceView').click(); page.wait_for_timeout(140)
+    new_view_id = page.evaluate('HexMapStudio.getMap().activeViewId')
+    close_drawer()
+    page.locator('#layoutSelect').select_option('mosaic'); page.wait_for_timeout(220)
+    page.evaluate('HexMapStudio.selectHexagon("autonomia")'); page.wait_for_timeout(100)
+    page.locator('[data-start-edit]').click()
+    page.locator('#entityTitle').fill('Autonomia revisada entre leituras'); page.locator('#entityTitle').dispatch_event('change'); page.wait_for_timeout(100)
+    page.locator('#entityMarkdown').fill('# Autonomia revisada\n\nConteúdo preservado ao trocar de leitura.'); page.locator('#entityMarkdown').dispatch_event('change'); page.wait_for_timeout(100)
+    close_drawer()
+    page.locator('#projectBtn').click(); page.wait_for_timeout(80)
+    report['workspace_bundle_dirty_announced'] = 'mudanças' in page.locator('.workspace-state small').inner_text().lower()
+    close_drawer()
+
+    blocked_import_fixture = previews / 'import-while-workspace-dirty.json'
+    blocked_payload = json.loads(json.dumps(exported)); blocked_payload['title'] = 'Não deve substituir o workspace'
+    blocked_import_fixture.write_text(json.dumps(blocked_payload, ensure_ascii=False), encoding='utf-8')
+    page.locator('#importInput').set_input_files(str(blocked_import_fixture)); page.wait_for_timeout(220)
+    report['dirty_workspace_blocks_json_import'] = page.evaluate('HexMapStudio.workspace().connected && HexMapStudio.getMap().hexagons.some((item) => item.title === "Autonomia revisada entre leituras")') and 'Exporte o bundle' in page.locator('#toast').inner_text()
+    page.locator('#resetBtn').evaluate('e => e.click()'); page.wait_for_timeout(120)
+    report['dirty_workspace_blocks_reset'] = page.evaluate('HexMapStudio.workspace().connected && HexMapStudio.getMap().activeViewId') == new_view_id
+
+    page.locator('#projectBtn').click(); page.wait_for_timeout(100)
+    page.locator('#detachWorkspace').click(); page.wait_for_timeout(100)
+    report['dirty_workspace_blocks_detach'] = page.evaluate('HexMapStudio.workspace().connected') and 'Exporte o bundle' in page.locator('#toast').inner_text()
+    page.locator('#workspaceViewSelect').select_option('default'); page.wait_for_timeout(220)
+    report['workspace_content_survives_view_switch'] = page.evaluate('''() => {
+      const entity = HexMapStudio.getMap().hexagons.find((item) => item.id === 'autonomia');
+      return entity?.title === 'Autonomia revisada entre leituras' && entity.bodyMarkdown.includes('Conteúdo preservado');
+    }''')
+    report['workspace_default_view_preserved'] = page.evaluate('HexMapStudio.getMap().layout.mode') == 'territories'
+    page.locator('#workspaceViewSelect').select_option(new_view_id); page.wait_for_timeout(220)
+    report['workspace_new_view_preserved'] = page.evaluate('HexMapStudio.getMap().layout.mode') == 'mosaic'
+    report['workspace_dirty_survives_view_switch'] = 'mudanças' in page.locator('.workspace-state small').inner_text().lower()
+
+    with page.expect_download() as updated_workspace_download_info:
+        page.locator('#exportWorkspaceBundle').click()
+    page.wait_for_timeout(100)
+    updated_workspace_path = Path(updated_workspace_download_info.value.path())
+    updated_workspace = json.loads(updated_workspace_path.read_text(encoding='utf-8'))
+    report['workspace_multiview_export_complete'] = '.hexmap/map.json' in updated_workspace['files'] and f'.hexmap/views/{new_view_id}.json' in updated_workspace['files'] and 'Autonomia revisada entre leituras' in updated_workspace['files']['notas/autonomia.md'] and 'Conteúdo preservado' in updated_workspace['files']['notas/autonomia.md']
+    report['workspace_updated_export_marks_clean'] = 'Tudo em dia' in page.locator('.workspace-state small').inner_text()
+
+    workspace_roundtrip_page = browser.new_page(viewport={'width': 1180, 'height': 780})
+    workspace_roundtrip_errors = []
+    workspace_roundtrip_page.on('console', lambda msg: workspace_roundtrip_errors.append(f'workspace-roundtrip-console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    workspace_roundtrip_page.on('pageerror', lambda exc: workspace_roundtrip_errors.append(f'workspace-roundtrip-pageerror:{exc}'))
+    workspace_roundtrip_page.route('https://hexmap-workspace-roundtrip.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    workspace_roundtrip_page.goto('https://hexmap-workspace-roundtrip.test/?qa=1', wait_until='load')
+    workspace_roundtrip_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d')")
+    workspace_roundtrip_page.reload(wait_until='load'); workspace_roundtrip_page.wait_for_timeout(260)
+    workspace_roundtrip_page.locator('#workspaceBundleInput').set_input_files(str(updated_workspace_path)); workspace_roundtrip_page.wait_for_timeout(320)
+    report['workspace_multiview_reimport_active'] = workspace_roundtrip_page.evaluate('(expected) => HexMapStudio.getMap().activeViewId === expected && HexMapStudio.getMap().layout.mode === "mosaic"', new_view_id)
+    report['workspace_multiview_reimport_content'] = workspace_roundtrip_page.evaluate('''() => {
+      const entity = HexMapStudio.getMap().hexagons.find((item) => item.id === 'autonomia');
+      return entity?.title === 'Autonomia revisada entre leituras' && entity.bodyMarkdown.includes('Conteúdo preservado');
+    }''')
+    report['workspace_view_title_preserved'] = workspace_roundtrip_page.locator('#workspaceViewSelect').input_value() == new_view_id and workspace_roundtrip_page.locator('#workspaceViewSelect option:checked').inner_text() == 'Leitura 2'
+    report['workspace_project_title_preserved'] = workspace_roundtrip_page.locator('#drawerContent h2').inner_text() == 'Exemplo Local-first'
+    report['workspace_reimport_status_clean'] = 'Tudo em dia' in workspace_roundtrip_page.locator('.workspace-state small').inner_text()
+    workspace_label_box = workspace_roundtrip_page.locator('.workspace-view-row .sr-only').bounding_box()
+    report['workspace_view_label_visually_hidden'] = bool(workspace_label_box and workspace_label_box['width'] <= 1 and workspace_label_box['height'] <= 1)
+    workspace_roundtrip_page.screenshot(path=str(audit / 'workspace-multiview-roundtrip.png'))
+    errors.extend(workspace_roundtrip_errors)
+    workspace_roundtrip_page.close()
+    blocked_import_fixture.unlink(missing_ok=True)
 
     print('STAGE responsive and accessibility', flush=True)
     # Responsive chrome, keyboard discovery and presentation mode. The 320 px
@@ -432,6 +523,7 @@ with sync_playwright() as p:
     close_drawer()
     page.locator('#resetBtn').evaluate('e => e.click()')
     page.wait_for_timeout(320)
+    report['clean_reset_disconnects_workspace'] = not page.evaluate('HexMapStudio.workspace().connected') and page.locator('#mapTitle').inner_text() == 'Sistema organizacional'
     page.evaluate('document.querySelector("#toast").hidden = true')
     print('STAGE onboarding modal', flush=True)
     page.set_viewport_size({'width': 1280, 'height': 720})
@@ -1075,7 +1167,11 @@ assert report['export_has_visuals'] is True
 assert report['export_has_viewport'] is True
 assert report['published_html_standalone'] is True
 assert report['published_svg_standalone'] is True
+assert report['published_svg_preserves_image'] is True
+assert report['published_svg_preserves_annotation'] is True
+assert report['published_html_renders_fidelity'] is True
 assert report['import_roundtrip'] is True
+assert report['import_preserves_viewport'] is True
 assert report['workspace_panel'] is True
 assert report['project_disclosure_semantics'] is True
 assert report['search_result_count'] == 1
@@ -1086,6 +1182,24 @@ assert report['workspace_bundle_title'] == 'Exemplo Local-first'
 assert report['workspace_bundle_connected'] is True
 assert report['workspace_export_format'] == 'hexmap-workspace'
 assert report['workspace_export_markdown'] is True
+assert report['workspace_bundle_export_marks_clean'] is True
+assert report['workspace_bundle_dirty_announced'] is True
+assert report['dirty_workspace_blocks_json_import'] is True
+assert report['dirty_workspace_blocks_reset'] is True
+assert report['dirty_workspace_blocks_detach'] is True
+assert report['workspace_content_survives_view_switch'] is True
+assert report['workspace_default_view_preserved'] is True
+assert report['workspace_new_view_preserved'] is True
+assert report['workspace_dirty_survives_view_switch'] is True
+assert report['workspace_multiview_export_complete'] is True
+assert report['workspace_updated_export_marks_clean'] is True
+assert report['workspace_multiview_reimport_active'] is True
+assert report['workspace_multiview_reimport_content'] is True
+assert report['workspace_view_title_preserved'] is True
+assert report['workspace_project_title_preserved'] is True
+assert report['workspace_reimport_status_clean'] is True
+assert report['workspace_view_label_visually_hidden'] is True
+assert report['clean_reset_disconnects_workspace'] is True
 assert report['onboarding_modal_inert'] is True
 assert report['onboarding_focus_inside'] is True
 assert report['onboarding_footer_visible_when_scrolls'] is True
