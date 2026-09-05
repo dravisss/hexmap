@@ -37,6 +37,8 @@ const WORLD = { width: 2200, height: 1400, origin: { x: 1100, y: 700 } };
 const STORAGE_KEY = 'hexmap-studio-v9';
 const ONBOARDING_KEY = 'hexmap-studio-onboarding-v1';
 const RECOVERY_KEY = 'hexmap-studio-recovery-v1';
+const CORRUPT_BACKUP_KEY = 'hexmap-studio-corrupt-backup-v1';
+let storageLoadIssue = null;
 const COMPACT_SLOTS = [
   {q:0,r:0},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1},
   {q:2,r:-1},{q:2,r:0},{q:1,r:1},{q:0,r:2},{q:-1,r:2},{q:-2,r:2},{q:-2,r:1},{q:-2,r:0},
@@ -146,6 +148,7 @@ const state = {
   workspaceBusy: false,
   searchOpen: false,
   searchQuery: '',
+  searchLimit: 80,
   presentation: false,
   readOnly: false,
   onboardingOpen: false,
@@ -339,12 +342,25 @@ function loadMap() {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.hexagons) || !Array.isArray(parsed.clusters)) throw new Error('invalid');
     return normalizeMap(parsed);
-  } catch {
+  } catch (error) {
+    let backupSaved = false;
+    const backup = JSON.stringify({ raw, savedAt: new Date().toISOString(), reason: error?.message || 'invalid' });
+    try {
+      const existing = localStorage.getItem(CORRUPT_BACKUP_KEY);
+      if (!existing) { localStorage.setItem(CORRUPT_BACKUP_KEY, backup); backupSaved = true; }
+      else backupSaved = JSON.parse(existing)?.raw === raw;
+    } catch {}
+    if (!backupSaved) try { sessionStorage.setItem(CORRUPT_BACKUP_KEY, backup); backupSaved = true; } catch {}
+    storageLoadIssue = { raw, backupSaved, downloaded: false };
     return normalizeMap(createInitialMap());
   }
 }
 
 function saveMap() {
+  if (storageLoadIssue) {
+    saveStatus.innerHTML = '<i class="conflict"></i> dados locais aguardam recuperação';
+    return;
+  }
   state.map.updatedAt = new Date().toISOString();
   state.map.layout.viewport = { x: state.tx, y: state.ty, zoom: state.scale };
   try {
@@ -1389,6 +1405,32 @@ function renderEmptyState() {
 
 function renderRecoveryBanner() {
   if (!recoveryBanner) return;
+  if (storageLoadIssue) {
+    recoveryBanner.hidden = false;
+    recoveryBanner.setAttribute('aria-label', 'Recuperação do armazenamento local');
+    recoveryBanner.innerHTML = `<div><strong>O mapa local não pôde ser lido e não foi sobrescrito.</strong><span>${storageLoadIssue.backupSaved ? 'Uma cópia bruta foi isolada neste navegador.' : 'Baixe o dado bruto antes de iniciar um novo mapa.'}</span></div><div class="recovery-actions"><button class="primary" id="downloadCorruptStorage">Baixar dado bruto</button><button id="replaceCorruptStorage" ${storageLoadIssue.backupSaved || storageLoadIssue.downloaded ? '' : 'disabled'}>Começar novo mapa</button></div>`;
+    $('#downloadCorruptStorage')?.addEventListener('click', () => {
+      downloadBlob(new Blob([storageLoadIssue.raw], { type: 'application/json' }), 'hexmap-dado-local-corrompido.json');
+      storageLoadIssue.downloaded = true;
+      renderRecoveryBanner();
+      showToast('Cópia bruta baixada');
+    });
+    $('#replaceCorruptStorage')?.addEventListener('click', () => {
+      if (!storageLoadIssue.backupSaved && !storageLoadIssue.downloaded) { showToast('Baixe o dado bruto antes de continuar'); return; }
+      const issue = storageLoadIssue;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.map));
+        storageLoadIssue = null;
+        renderRecoveryBanner(); saveMap();
+        showToast('Novo mapa iniciado; a cópia bruta foi preservada');
+      } catch {
+        storageLoadIssue = issue;
+        showToast('O armazenamento continua indisponível; o dado original foi mantido');
+      }
+    });
+    return;
+  }
+  recoveryBanner.setAttribute('aria-label', 'Recuperação de sessão');
   recoveryBanner.hidden = !state.recoveryOpen;
   if (!state.recoveryOpen) return;
   const when = state.recoveryCandidate?.savedAt ? new Date(state.recoveryCandidate.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -1612,7 +1654,7 @@ function renderEntityDrawer(entity) {
       <div class="drawer-section"><h3>Vizinhança imediata</h3><p class="neighbor-list">${adjacent.map((item) => escapeHtml(item.title)).join(' · ') || 'Nenhum hexágono adjacente.'}</p></div>
       <div class="drawer-actions"><button id="detachEntity">Retirar do cluster</button><button class="danger" id="deleteEntity">Excluir hexágono</button></div>`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">HEXÁGONO${cluster ? ` · ${escapeHtml(cluster.title).toUpperCase()}` : ' · SEM CLUSTER'}</div><h2>${escapeHtml(entity.title)}</h2><p class="drawer-lede">${escapeHtml(entity.summary || entity.description || '')}</p>${drawerTabs(tabs)}${drawerPanel(panel)}`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">HEXÁGONO${cluster ? ` · ${escapeHtml(cluster.title).toUpperCase()}` : ' · SEM CLUSTER'}</div><h2 title="${escapeAttr(entity.title)}">${escapeHtml(entity.title)}</h2><p class="drawer-lede">${escapeHtml(entity.summary || entity.description || '')}</p>${drawerTabs(tabs)}${drawerPanel(panel)}`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') {
     $('[data-start-edit]')?.addEventListener('click', () => { state.markdownMode = 'edit'; renderDrawer(); });
@@ -2177,12 +2219,16 @@ async function refreshCurrentWorkspace() {
   finally { state.workspaceBusy = false; }
 }
 
+function normalizeSearchText(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+}
+
 function entitySearchText(entity) {
-  return [entity.title, entity.summary, entity.bodyMarkdown, ...(entity.tags || []), ...Object.values(entity.fields || {})].flat().join(' ').toLocaleLowerCase('pt-BR');
+  return normalizeSearchText([entity.title, entity.summary, entity.bodyMarkdown, ...(entity.tags || []), ...Object.values(entity.fields || {})].flat().join(' '));
 }
 
 function matchingEntities(query = state.searchQuery) {
-  const terms = query.toLocaleLowerCase('pt-BR').trim().split(/\s+/).filter(Boolean);
+  const terms = normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
   return terms.length ? state.map.hexagons.filter((entity) => terms.every((term) => entitySearchText(entity).includes(term))) : state.map.hexagons;
 }
 
@@ -2196,8 +2242,12 @@ function applySearchFilter() {
 
 function renderSearchResults() {
   const matches = matchingEntities();
-  searchSummary.textContent = state.searchQuery.trim() ? `${matches.length} resultado${matches.length === 1 ? '' : 's'}` : `${state.map.hexagons.length} hexágonos no projeto`;
-  searchResults.innerHTML = matches.slice(0, 80).map((entity) => `<button data-search-entity="${escapeAttr(entity.id)}"><strong>${escapeHtml(entity.title)}</strong><span>${escapeHtml(clusterById(entity.clusterId)?.title || 'Sem cluster')} · ${escapeHtml((entity.tags || []).slice(0, 3).join(' · '))}</span></button>`).join('');
+  const visible = matches.slice(0, state.searchLimit);
+  const totalLabel = state.searchQuery.trim() ? `${matches.length} resultado${matches.length === 1 ? '' : 's'}` : `${state.map.hexagons.length} hexágonos no projeto`;
+  searchSummary.textContent = matches.length > visible.length ? `${totalLabel} · mostrando ${visible.length}` : totalLabel;
+  searchResults.innerHTML = visible.map((entity) => `<button data-search-entity="${escapeAttr(entity.id)}"><strong>${escapeHtml(entity.title)}</strong><span>${escapeHtml(clusterById(entity.clusterId)?.title || 'Sem cluster')} · ${escapeHtml((entity.tags || []).slice(0, 3).join(' · '))}</span></button>`).join('')
+    + (matches.length > visible.length ? `<button class="search-more" id="showMoreSearch">Mostrar mais ${Math.min(80, matches.length - visible.length)}</button>` : '');
+  $('#showMoreSearch')?.addEventListener('click', () => { state.searchLimit += 80; renderSearchResults(); });
   searchResults.querySelectorAll('[data-search-entity]').forEach((button) => button.addEventListener('click', () => {
     const entity = entityById(button.dataset.searchEntity); if (!entity) return;
     drawerReturnTarget = drawerTarget('control', 'searchBtn');
@@ -2216,7 +2266,7 @@ function toggleSearch(force) {
   $('#searchBtn').classList.toggle('active-context', state.searchOpen);
   $('#searchBtn').setAttribute('aria-expanded', String(state.searchOpen));
   if (state.searchOpen) {
-    if (!wasOpen) searchPreviousFocus = document.activeElement;
+    if (!wasOpen) { searchPreviousFocus = document.activeElement; state.searchLimit = 80; }
     renderSearchResults();
     requestAnimationFrame(() => mapSearch.focus());
   } else {
@@ -2811,6 +2861,9 @@ function applyTransform() {
     : 0;
   world.style.transform = `translate(${state.tx - drawerCompensation}px, ${state.ty}px) scale(${state.scale})`;
   document.documentElement.dataset.hexmapLod = state.scale < .48 ? 'overview' : state.scale < .72 ? 'medium' : 'detail';
+  const denseOverview = state.map.hexagons.length > 96 && state.scale < .22;
+  document.documentElement.dataset.hexmapDensity = denseOverview ? 'dense-overview' : 'normal';
+  world.style.setProperty('--overview-label-scale', denseOverview ? String(Math.min(3.5, Math.max(1, .42 / state.scale))) : '1');
   zoomPct.textContent = `${Math.round(state.scale * 100)}%`;
 }
 
@@ -2872,10 +2925,12 @@ function fitMap(animate = true) {
   }
   document.documentElement.dataset.fitMode = 'overview';
   const bounds = mapBounds();
-  const available = { left: 24, top: 126, right: window.innerWidth - 24, bottom: window.innerHeight - 46 };
+  const denseMap = state.map.hexagons.length > 96;
+  const available = { left: 24, top: 126, right: window.innerWidth - 24, bottom: window.innerHeight - (denseMap ? 80 : 46) };
   const width = bounds.maxX - bounds.minX;
   const height = bounds.maxY - bounds.minY;
-  state.scale = Math.max(.36, Math.min((available.right - available.left) / width, (available.bottom - available.top) / height, 1.05));
+  const minimumScale = denseMap ? .1 : .36;
+  state.scale = Math.max(minimumScale, Math.min((available.right - available.left) / width, (available.bottom - available.top) / height, 1.05));
   const centerX = (bounds.minX + bounds.maxX) / 2;
   const centerY = (bounds.minY + bounds.maxY) / 2;
   state.tx = (available.left + available.right) / 2 - centerX * state.scale;
@@ -3041,7 +3096,7 @@ $('#redoBtn').addEventListener('click', redo);
 $('#projectBtn').addEventListener('click', () => { drawerReturnTarget = drawerTarget('control', 'projectBtn'); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
 $('#searchBtn').addEventListener('click', () => toggleSearch());
 $('#closeSearch').addEventListener('click', () => toggleSearch(false));
-mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
+mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; state.searchLimit = 80; renderSearchResults(); });
   $('#fitBtn').addEventListener('click', () => state.viewMode === '3d' ? threeView?.fit() : fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
 $('#presentationBtn')?.addEventListener('click', () => togglePresentation());

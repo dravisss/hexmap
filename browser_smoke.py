@@ -411,6 +411,8 @@ with sync_playwright() as p:
     page.locator('#mapSearch').fill('autonomia'); page.wait_for_timeout(100)
     report['search_result_count'] = page.locator('[data-search-entity]').count()
     report['search_dims_nonmatches'] = page.locator('.hex-node.search-hidden').count() > 0
+    page.locator('#mapSearch').fill('vigilancia'); page.wait_for_timeout(100)
+    report['search_ignores_diacritics'] = page.locator('[data-search-entity="surveillance"]').count() == 1
     page.locator('#closeSearch').click()
 
     bundle_fixture = root / 'examples' / 'workspace-bundle.json'
@@ -673,6 +675,22 @@ with sync_playwright() as p:
     qa_page.goto('https://hexmap.test/?qa=1', wait_until='load')
     qa_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d'); sessionStorage.removeItem('hexmap-studio-recovery-v1')")
     qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(320)
+    corrupt_raw = '{"title":"mapa interrompido","hexagons":['
+    qa_page.evaluate("value => { localStorage.setItem('hexmap-studio-v9', value); localStorage.setItem('hexmap-studio-corrupt-backup-v1', JSON.stringify({ raw: 'backup anterior', savedAt: '2026-09-04T00:00:00.000Z' })); }", corrupt_raw)
+    qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(240)
+    report['corrupt_storage_not_overwritten'] = qa_page.evaluate("value => localStorage.getItem('hexmap-studio-v9') === value", corrupt_raw)
+    report['corrupt_storage_prior_backup_preserved'] = qa_page.evaluate("JSON.parse(localStorage.getItem('hexmap-studio-corrupt-backup-v1')).raw === 'backup anterior'")
+    report['corrupt_storage_backup_preserved'] = qa_page.evaluate("value => JSON.parse(sessionStorage.getItem('hexmap-studio-corrupt-backup-v1')).raw === value", corrupt_raw)
+    report['corrupt_storage_named_recovery'] = qa_page.locator('#recoveryBanner').is_visible() and qa_page.locator('#recoveryBanner').get_attribute('aria-label') == 'Recuperação do armazenamento local'
+    qa_page.set_viewport_size({'width': 390, 'height': 844})
+    qa_page.screenshot(path=str(audit / 'corrupt-storage-recovery-390x844.png'))
+    with qa_page.expect_download() as corrupt_download_info:
+        qa_page.locator('#downloadCorruptStorage').click()
+    report['corrupt_storage_download_exact'] = Path(corrupt_download_info.value.path()).read_text(encoding='utf-8') == corrupt_raw
+    qa_page.locator('#replaceCorruptStorage').click(); qa_page.wait_for_timeout(180)
+    report['corrupt_storage_new_map_after_backup'] = qa_page.evaluate("() => { const map = JSON.parse(localStorage.getItem('hexmap-studio-v9')); return map.hexagons.length === 48 && Boolean(localStorage.getItem('hexmap-studio-corrupt-backup-v1')); }")
+    report['corrupt_storage_recovery_closes'] = qa_page.locator('#recoveryBanner').is_hidden()
+
     qa_page.evaluate('''() => {
       const candidate = structuredClone(HexMapStudio.getMap());
       candidate.title = 'Mapa recuperado pelo gate';
@@ -731,6 +749,136 @@ with sync_playwright() as p:
     qa_page.screenshot(path=str(audit / '3d-context-loss-fallback.png'))
     errors.extend(qa_errors)
     qa_page.close()
+
+    print('STAGE scale and malformed input', flush=True)
+    scale_page = browser.new_page(viewport={'width': 1440, 'height': 900}, accept_downloads=True)
+    scale_errors = []
+    scale_page.on('console', lambda msg: scale_errors.append(f'scale-console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    scale_page.on('pageerror', lambda exc: scale_errors.append(f'scale-pageerror:{exc}'))
+    scale_page.route('https://hexmap-scale.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    scale_page.goto('https://hexmap-scale.test/?qa=1', wait_until='load')
+    scale_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d')")
+    scale_page.reload(wait_until='load'); scale_page.wait_for_timeout(260)
+    scale_render_ms = scale_page.evaluate('''() => {
+      const base = HexMapStudio.getMap();
+      const offsets = [[0,0],[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1],[2,-1]];
+      const clusters = [];
+      const hexagons = [];
+      const relations = [];
+      for (let clusterIndex = 0; clusterIndex < 24; clusterIndex += 1) {
+        const clusterId = `scale-c${clusterIndex}`;
+        const column = clusterIndex % 6;
+        const row = Math.floor(clusterIndex / 6);
+        clusters.push({
+          ...structuredClone(base.clusters[clusterIndex % base.clusters.length]),
+          id: clusterId,
+          title: clusterIndex === 0 ? `TerritorioDeEscalaSemQuebra${'MuitoLongo'.repeat(9)}` : `Território de escala ${clusterIndex + 1}`,
+          view3d: undefined,
+          view3dMobile: undefined,
+        });
+        offsets.forEach(([dq, dr], itemIndex) => {
+          const id = `scale-${clusterIndex}-${itemIndex}`;
+          hexagons.push({
+            ...structuredClone(base.hexagons[(clusterIndex * offsets.length + itemIndex) % base.hexagons.length]),
+            id,
+            title: clusterIndex === 0 && itemIndex === 0 ? `Vigilância ${'ExtremamenteLongaSemQuebra'.repeat(8)}` : `Item de escala ${clusterIndex}-${itemIndex}`,
+            summary: `Conteúdo de escala ${clusterIndex}-${itemIndex}`,
+            bodyMarkdown: `## Item ${clusterIndex}-${itemIndex}\n\nConteúdo extremo, persistente e pesquisável.`,
+            tags: ['escala', `grupo-${clusterIndex}`],
+            clusterId,
+            q: column * 12 + dq,
+            r: row * 10 + dr,
+            visual: { mode: 'text', image: { src: '', fit: 'cover', position: '50% 50%', overlay: .38 } },
+          });
+        });
+        relations.push({ id: `scale-r${clusterIndex}`, source: clusterId, target: `scale-c${(clusterIndex + 1) % 24}`, sourceType: 'cluster', targetType: 'cluster', style: 'curve', label: `fluxo ${clusterIndex + 1}`, routing: { mode: 'auto', offset: { along: 0, perpendicular: .2 } } });
+      }
+      const map = { ...structuredClone(base), id: 'scale-map', title: `Mapa ${'ExtremamenteLongoSemQuebra'.repeat(10)}`, hexagons, clusters, relations, annotations: [], layout: { ...structuredClone(base.layout), type: 'free', mode: 'territories' } };
+      const started = performance.now();
+      HexMapStudio.setMap(map);
+      return performance.now() - started;
+    }''')
+    scale_page.wait_for_timeout(320)
+    report['scale_2d_render_ms'] = round(scale_render_ms, 1)
+    report['scale_2d_nodes'] = scale_page.locator('.hex-node').count()
+    report['scale_2d_clusters'] = scale_page.locator('.cluster-contour').count()
+    report['scale_2d_fit_below_legacy_floor'] = float(scale_page.locator('#zoomPct').inner_text().replace('%', '')) < 36
+    scale_status_box = scale_page.locator('.statusbar').bounding_box()
+    scale_topbar_box = scale_page.locator('.topbar').bounding_box()
+    scale_territory_rects = [scale_page.locator('.cluster-contour').nth(index).bounding_box() for index in range(scale_page.locator('.cluster-contour').count())]
+    report['scale_2d_territories_unobscured'] = all(
+        rect and rect['y'] >= scale_topbar_box['y'] + scale_topbar_box['height'] + 4 and rect['y'] + rect['height'] <= scale_status_box['y'] - 4
+        for rect in scale_territory_rects
+    )
+    report['scale_2d_semantic_overview'] = scale_page.locator('html').get_attribute('data-hexmap-density') == 'dense-overview' and scale_page.locator('.hex-label').first.evaluate("e => getComputedStyle(e).opacity === '0'")
+    report['scale_2d_cluster_titles_legible'] = scale_page.locator('[data-cluster-label] strong').first.bounding_box()['height'] >= 10
+    report['scale_header_title_contained'] = scale_page.locator('#mapTitle').evaluate("e => e.scrollWidth > e.clientWidth && e.getBoundingClientRect().right <= document.querySelector('.topbar').getBoundingClientRect().right")
+    long_cluster_height = scale_page.locator('[data-cluster-label="scale-c0"] strong').bounding_box()['height']
+    report['scale_long_cluster_title_clamped'] = long_cluster_height <= 56
+    scale_page.screenshot(path=str(audit / 'scale-2d-192.png'))
+
+    scale_page.locator('#searchBtn').click(); scale_page.wait_for_timeout(80)
+    report['scale_search_initial_window'] = scale_page.locator('[data-search-entity]').count() == 80 and scale_page.locator('#searchSummary').inner_text().endswith('MOSTRANDO 80')
+    scale_page.locator('#showMoreSearch').click(); scale_page.wait_for_timeout(60)
+    report['scale_search_second_window'] = scale_page.locator('[data-search-entity]').count() == 160
+    scale_page.locator('#showMoreSearch').click(); scale_page.wait_for_timeout(60)
+    report['scale_search_complete_window'] = scale_page.locator('[data-search-entity]').count() == 192 and scale_page.locator('#showMoreSearch').count() == 0
+    scale_page.locator('#mapSearch').fill('vigilancia'); scale_page.wait_for_timeout(80)
+    report['scale_search_accentless_unique'] = scale_page.locator('[data-search-entity="scale-0-0"]').count() == 1 and scale_page.locator('[data-search-entity]').count() == 1
+    scale_page.locator('[data-search-entity="scale-0-0"]').click(); scale_page.wait_for_timeout(100)
+    scale_page.set_viewport_size({'width': 390, 'height': 844}); scale_page.wait_for_timeout(180)
+    drawer_box = scale_page.locator('#drawer').bounding_box()
+    drawer_title_box = scale_page.locator('#drawerContent > h2').bounding_box()
+    report['scale_long_drawer_title_contained'] = drawer_title_box['x'] >= drawer_box['x'] and drawer_title_box['x'] + drawer_title_box['width'] <= drawer_box['x'] + drawer_box['width']
+    report['scale_long_drawer_title_clamped'] = drawer_title_box['height'] <= 170
+    scale_page.screenshot(path=str(audit / 'scale-long-content-drawer-390x844.png'))
+    scale_page.locator('#drawerClose').click(); scale_page.wait_for_timeout(80)
+
+    scale_page.set_viewport_size({'width': 1440, 'height': 900}); scale_page.wait_for_timeout(180)
+    with scale_page.expect_download() as scale_download_info:
+        scale_page.locator('#exportBtn').click()
+    scale_export = json.loads(Path(scale_download_info.value.path()).read_text(encoding='utf-8'))
+    report['scale_export_complete'] = len(scale_export['hexagons']) == 192 and len(scale_export['clusters']) == 24 and len(scale_export['relations']) == 24
+    malformed_fixture = previews / 'malformed-scale-import.json'
+    malformed_fixture.write_text('{"hexagons":[],"clusters":[],"relations":"not-an-array"}', encoding='utf-8')
+    scale_page.locator('#importInput').set_input_files(str(malformed_fixture)); scale_page.wait_for_timeout(120)
+    report['malformed_import_preserves_map'] = scale_page.evaluate("HexMapStudio.getMap().hexagons.length === 192") and 'Falha ao importar' in scale_page.locator('#toast').inner_text()
+    malformed_fixture.unlink(missing_ok=True)
+    report['scale_local_storage_complete'] = scale_page.evaluate("JSON.parse(localStorage.getItem('hexmap-studio-v9')).hexagons.length === 192")
+
+    scale_page.locator('#viewModeBtn').click(); scale_page.wait_for_timeout(900)
+    scale_page.wait_for_function("document.querySelector('#threeCanvas')?.dataset.firstRenderMs")
+    scale_clusters = scale_page.locator('.three-cluster-label')
+    scale_cluster_rects = [scale_clusters.nth(index).bounding_box() for index in range(scale_clusters.count())]
+    report['scale_3d_cluster_count'] = scale_clusters.count()
+    report['scale_3d_long_cluster_title_clamped'] = scale_clusters.first.locator('strong').bounding_box()['height'] <= 30
+    report['scale_3d_cluster_labels_inside'] = all(rect and rect['x'] >= 0 and rect['y'] >= 0 and rect['x'] + rect['width'] <= 1440 and rect['y'] + rect['height'] <= 900 for rect in scale_cluster_rects)
+    report['scale_3d_cluster_labels_nonoverlap'] = all(
+        min(a['x'] + a['width'], b['x'] + b['width']) - max(a['x'], b['x']) <= 1 or min(a['y'] + a['height'], b['y'] + b['height']) - max(a['y'], b['y']) <= 1
+        for index, a in enumerate(scale_cluster_rects) for b in scale_cluster_rects[index + 1:]
+    )
+    visible_scale_cells = scale_page.locator('.three-cell-label:not([aria-hidden="true"])').count()
+    report['scale_3d_label_lod'] = scale_page.locator('#threeCanvas').get_attribute('data-label-lod') == 'cluster-priority' and 24 <= visible_scale_cells <= 48
+    report['scale_3d_first_render_ms'] = float(scale_page.locator('#threeCanvas').get_attribute('data-first-render-ms'))
+    scale_page.screenshot(path=str(audit / 'scale-3d-192.png'))
+
+    scale_page.set_viewport_size({'width': 390, 'height': 844}); scale_page.wait_for_timeout(700)
+    visible_focal_labels = scale_page.locator('.three-cell-label:not([aria-hidden="true"]), .three-cluster-label:not([aria-hidden="true"])')
+    scale_focus_cluster = scale_page.locator('.three-cluster-label:not([aria-hidden="true"])').get_attribute('data-cluster')
+    report['scale_3d_mobile_focal'] = scale_page.locator('#threeCanvas').get_attribute('data-fit-mode') == 'focal' and scale_focus_cluster == 'scale-c0' and visible_focal_labels.count() == 9
+    scale_page.locator('#moreBtn').click(); scale_page.locator('[data-action="searchBtn"]').click(); scale_page.locator('#mapSearch').fill('Item de escala 23-0'); scale_page.wait_for_timeout(100)
+    scale_page.locator('[data-search-entity="scale-23-0"]').click(); scale_page.wait_for_timeout(140)
+    scale_page.locator('#drawerClose').click(); scale_page.wait_for_timeout(180)
+    report['scale_3d_mobile_search_reframes'] = scale_page.locator('.three-cluster-label:not([aria-hidden="true"])').get_attribute('data-cluster') == 'scale-c23'
+    mobile_cluster_rect = scale_page.locator('.three-cluster-label:not([aria-hidden="true"])').bounding_box()
+    mobile_cell_rects = [scale_page.locator('.three-cell-label:not([aria-hidden="true"])').nth(index).bounding_box() for index in range(scale_page.locator('.three-cell-label:not([aria-hidden="true"])').count())]
+    report['scale_3d_mobile_cluster_title_unobscured'] = scale_page.locator('.three-cluster-label:not([aria-hidden="true"])').get_attribute('data-position') == 'pinned' and all(
+        min(mobile_cluster_rect['x'] + mobile_cluster_rect['width'], rect['x'] + rect['width']) - max(mobile_cluster_rect['x'], rect['x']) <= 1 or min(mobile_cluster_rect['y'] + mobile_cluster_rect['height'], rect['y'] + rect['height']) - max(mobile_cluster_rect['y'], rect['y']) <= 1
+        for rect in mobile_cell_rects
+    )
+    scale_page.screenshot(path=str(audit / 'scale-3d-mobile-search-390x844.png'))
+    errors.extend(scale_errors)
+    scale_page.close()
 
     # localStorage is exercised by the application when served from a normal origin;
     # navigation to local origins is blocked in this execution environment.
@@ -809,6 +957,7 @@ assert report['workspace_panel'] is True
 assert report['project_disclosure_semantics'] is True
 assert report['search_result_count'] == 1
 assert report['search_dims_nonmatches'] is True
+assert report['search_ignores_diacritics'] is True
 assert report['workspace_bundle_nodes'] == 2
 assert report['workspace_bundle_title'] == 'Exemplo Local-first'
 assert report['workspace_bundle_connected'] is True
@@ -863,6 +1012,13 @@ assert report['closed_drawer_hidden'] is True
 assert report['tablet_overflow_menu'] is True
 assert report['presentation_read_only'] is True
 assert report['presentation_chrome_clean'] is True
+assert report['corrupt_storage_not_overwritten'] is True
+assert report['corrupt_storage_prior_backup_preserved'] is True
+assert report['corrupt_storage_backup_preserved'] is True
+assert report['corrupt_storage_named_recovery'] is True
+assert report['corrupt_storage_download_exact'] is True
+assert report['corrupt_storage_new_map_after_backup'] is True
+assert report['corrupt_storage_recovery_closes'] is True
 assert report['recovery_banner_named_region'] is True
 assert report['recovery_banner_inside_mobile'] is True
 assert report['recovery_restore_roundtrip'] is True
@@ -878,4 +1034,31 @@ assert report['three_lifecycle_peak_geometries'] <= 16
 assert report['three_context_loss_hook_called'] is True
 assert report['three_context_loss_falls_back_to_2d'] is True
 assert report['three_context_loss_explained'] is True
+assert 0 < report['scale_2d_render_ms'] < 2500
+assert report['scale_2d_nodes'] == 192
+assert report['scale_2d_clusters'] == 24
+assert report['scale_2d_fit_below_legacy_floor'] is True
+assert report['scale_2d_territories_unobscured'] is True
+assert report['scale_2d_semantic_overview'] is True
+assert report['scale_2d_cluster_titles_legible'] is True
+assert report['scale_header_title_contained'] is True
+assert report['scale_long_cluster_title_clamped'] is True
+assert report['scale_search_initial_window'] is True
+assert report['scale_search_second_window'] is True
+assert report['scale_search_complete_window'] is True
+assert report['scale_search_accentless_unique'] is True
+assert report['scale_long_drawer_title_contained'] is True
+assert report['scale_long_drawer_title_clamped'] is True
+assert report['scale_export_complete'] is True
+assert report['malformed_import_preserves_map'] is True
+assert report['scale_local_storage_complete'] is True
+assert report['scale_3d_cluster_count'] == 24
+assert report['scale_3d_long_cluster_title_clamped'] is True
+assert report['scale_3d_cluster_labels_inside'] is True
+assert report['scale_3d_cluster_labels_nonoverlap'] is True
+assert report['scale_3d_label_lod'] is True
+assert 0 < report['scale_3d_first_render_ms'] < 2500
+assert report['scale_3d_mobile_focal'] is True
+assert report['scale_3d_mobile_search_reframes'] is True
+assert report['scale_3d_mobile_cluster_title_unobscured'] is True
 assert report['errors'] == []

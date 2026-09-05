@@ -189,6 +189,8 @@ export class HexMapThreeView {
     this.tileMeshes = [];
     this.frame = 0;
     this.active = false;
+    this.requestedActive = false;
+    this.activationStartedAt = null;
     this.interactive = true;
     this.tool = 'move';
     this.drag = null;
@@ -253,6 +255,10 @@ export class HexMapThreeView {
   }
 
   setActive(active) {
+    if (active && !this.requestedActive) {
+      this.activationStartedAt = performance.now();
+      delete this.canvas.dataset.firstRenderMs;
+    }
     this.requestedActive = active;
     this.active = active && !document.hidden;
     if (this.active) { this.resize(); this.invalidate(); }
@@ -278,7 +284,13 @@ export class HexMapThreeView {
   }
 
   isFocalViewport() {
-    return innerHeight <= 500 && innerWidth >= 700;
+    return (innerHeight <= 500 && innerWidth >= 700) || (innerWidth < 700 && (this.map?.hexagons?.length || 0) > 96);
+  }
+
+  minimumZoom() {
+    if (this.isFocalViewport()) return .34;
+    if (innerWidth < 700 || (this.map?.hexagons?.length || 0) > 96) return .2;
+    return .58;
   }
 
   focusClusterId() {
@@ -320,6 +332,7 @@ export class HexMapThreeView {
   }
 
   rebuild() {
+    const rebuildStartedAt = performance.now();
     for (const object of [...this.scene.children]) {
       if (object.userData.persistent || object.isLight) continue;
       this.scene.remove(object); object.geometry?.dispose();
@@ -374,6 +387,7 @@ export class HexMapThreeView {
     this.paintSelection();
     this.centerCameraOnMap();
     this.fitCameraToMap();
+    this.canvas.dataset.rebuildMs = (performance.now() - rebuildStartedAt).toFixed(2);
   }
 
   buildPresentationLayout(clusterMap) {
@@ -381,12 +395,23 @@ export class HexMapThreeView {
     const compact = innerWidth < 700;
     const desktopSlots = [[-7.1,-4.25],[0,-4.25],[7.1,-4.25],[-7.1,4.25],[0,4.25],[7.1,4.25]];
     const compactSlots = [[-3.3,-5.25],[3.3,-5.25],[-3.3,0],[3.3,0],[-3.3,5.25],[3.3,5.25]];
-    const slots = compact ? compactSlots : desktopSlots;
+    const clusters = [...clusterMap.values()];
+    const makeGridSlots = () => {
+      const columns = compact ? 2 : Math.ceil(Math.sqrt(clusters.length * 1.5));
+      const rows = Math.ceil(clusters.length / columns);
+      const spacingX = compact ? 6.6 : 7.1;
+      const spacingZ = compact ? 5.25 : 8.5;
+      return clusters.map((_, index) => [
+        (index % columns - (columns - 1) / 2) * spacingX,
+        (Math.floor(index / columns) - (rows - 1) / 2) * spacingZ,
+      ]);
+    };
+    const slots = clusters.length <= 6 ? (compact ? compactSlots : desktopSlots) : makeGridSlots();
     const titles = ['organizacao do trabalho','governanca','tecnologia','coordenacao','informacao','recursos'];
-    const namedSlots = new Map(titles.map((title, index) => [title, slots[index]]));
+    const namedSlots = new Map(clusters.length <= 6 ? titles.map((title, index) => [title, slots[index]]) : []);
     this.compactLayout = compact;
     this.clusterOffsets = new Map();
-    [...clusterMap.values()].forEach((cluster, index) => {
+    clusters.forEach((cluster, index) => {
       const cells = this.map.hexagons.filter((cell) => cell.clusterId === cluster.id);
       const source = cells.reduce((sum, cell) => sum.add(axial(cell.q, cell.r, 0)), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, cells.length));
       const authored = compact ? cluster.view3dMobile : cluster.view3d;
@@ -664,7 +689,7 @@ export class HexMapThreeView {
     this.focalViewport = focalViewport;
     const height = 17; const aspect = rect.width / rect.height;
     this.camera.left = -height * aspect / 2; this.camera.right = height * aspect / 2; this.camera.top = height / 2; this.camera.bottom = -height / 2;
-    this.controls.minZoom = innerWidth < 700 ? .2 : focalViewport ? .34 : .58;
+    this.controls.minZoom = this.minimumZoom();
     if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom;
     this.camera.updateProjectionMatrix(); this.renderer.setSize(rect.width, rect.height, false);
     if (this.map && this.compactLayout !== (innerWidth < 700)) { this.rebuild(); this.invalidate(); return; }
@@ -694,10 +719,11 @@ export class HexMapThreeView {
     const compact = innerWidth < 700;
     const factor = Math.min((compact ? .76 : focalViewport ? .72 : .88) / maxX, (compact ? .68 : focalViewport ? .5 : .76) / maxY);
     if (Number.isFinite(factor) && Math.abs(factor - 1) > .01) {
-      this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, focalViewport ? .34 : .2, focalViewport ? 1.45 : .9);
+      this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, this.minimumZoom(), focalViewport ? 1.45 : .9);
       this.camera.updateProjectionMatrix();
     }
     this.canvas.dataset.fitMode = focalViewport ? 'focal' : 'overview';
+    this.canvas.parentElement.dataset.fitMode = focalViewport ? 'focal' : 'overview';
     const note = this.canvas.parentElement.querySelector('.three-mode-note');
     if (note) note.textContent = focalViewport
       ? 'Território em foco · use Buscar para navegar'
@@ -709,6 +735,9 @@ export class HexMapThreeView {
     const tilePixels = SIZE * 1.75 * pixelsPerWorldUnit;
     const focalViewport = this.isFocalViewport();
     const focusClusterId = this.focusClusterId();
+    const denseOverview = !focalViewport && this.map.hexagons.length > 96;
+    this.canvas.dataset.labelLod = denseOverview ? 'cluster-priority' : 'all';
+    this.canvas.parentElement.dataset.labelLod = this.canvas.dataset.labelLod;
     for (const label of this.labels.children) {
       const isCluster = Boolean(label.dataset.cluster);
       const isRelation = Boolean(label.dataset.relation);
@@ -723,17 +752,33 @@ export class HexMapThreeView {
       } else p = dragging ? this.drag.position.clone() : this.capPosition(cell).add(new THREE.Vector3(0, .055, 0));
       const previewClusterId = isCluster ? label.dataset.cluster : cell?.clusterId;
       const inFocalTerritory = !focalViewport || (!isRelation && previewClusterId === focusClusterId);
-      if (!inFocalTerritory || isRelation) label.setAttribute('aria-hidden', 'true');
+      const relationIndex = isRelation ? this.map.relations.indexOf(relation) : -1;
+      const relationStep = Math.max(1, Math.ceil(this.map.relations.length / 8));
+      const priorityRelation = !isRelation || relationIndex % relationStep === 0 || relation?.id === this.selectedId;
+      const inLabelLod = !denseOverview || (cell ? this.mobilePriorityCells.has(cell.id) || cell.id === this.selectedId : priorityRelation);
+      const labelVisible = inFocalTerritory && inLabelLod;
+      if (!labelVisible || isRelation) label.setAttribute('aria-hidden', 'true');
       else label.removeAttribute('aria-hidden');
-      if (label.matches('button')) label.tabIndex = inFocalTerritory ? 0 : -1;
-      if (!inFocalTerritory) { label.style.opacity = '0'; continue; }
+      if (label.matches('button')) label.tabIndex = labelVisible ? 0 : -1;
+      if (!labelVisible) { label.style.opacity = '0'; continue; }
       if (this.clusterDrag && this.clusterDrag.id === previewClusterId) p.add(axial(this.clusterDrag.delta.q, this.clusterDrag.delta.r, 0));
       if (isCluster) p.y = .6;
       p.project(this.camera);
       let left = (p.x * .5 + .5) * this.canvas.clientWidth; let top = (-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? (focalViewport ? -42 : innerWidth < 700 ? -30 : -68) : 0);
       const mobileClusterVisible = !isCluster || innerWidth >= 700 || (Math.abs(p.x) < 1.04 && Math.abs(p.y) < 1.04);
-      if (isCluster && innerWidth < 700) { const halfWidth = Math.max(72, label.offsetWidth / 2 + 8); left = THREE.MathUtils.clamp(left, halfWidth, this.canvas.clientWidth - halfWidth); top = THREE.MathUtils.clamp(top, 222, this.canvas.clientHeight - 120); }
-      if (isCluster) top -= focalViewport ? 12 : innerWidth < 700 ? 10 : 28;
+      if (isCluster && focalViewport && innerWidth < 700) {
+        left = this.canvas.clientWidth / 2;
+        top = 38;
+        label.dataset.position = 'pinned';
+      } else if (isCluster) delete label.dataset.position;
+      if (isCluster && innerWidth < 700 && label.dataset.position !== 'pinned') { const halfWidth = Math.max(72, label.offsetWidth / 2 + 8); left = THREE.MathUtils.clamp(left, halfWidth, this.canvas.clientWidth - halfWidth); top = THREE.MathUtils.clamp(top, 222, this.canvas.clientHeight - 120); }
+      if (isCluster && label.dataset.position !== 'pinned') top -= focalViewport ? 12 : innerWidth < 700 ? 10 : 28;
+      if (isCluster) {
+        const halfWidth = label.offsetWidth / 2 + 8;
+        const halfHeight = label.offsetHeight / 2 + 8;
+        left = THREE.MathUtils.clamp(left, halfWidth, this.canvas.clientWidth - halfWidth);
+        top = THREE.MathUtils.clamp(top, halfHeight, this.canvas.clientHeight - halfHeight);
+      }
       label.style.left = `${left}px`; label.style.top = `${top}px`;
       if (isCluster) label.style.opacity = mobileClusterVisible ? '1' : '0';
       if (isRelation) label.style.opacity = innerWidth < 700 ? '.88' : '1';
@@ -782,17 +827,34 @@ export class HexMapThreeView {
     const visible = (selector) => [...this.labels.querySelectorAll(selector)].filter((label) => label.style.opacity !== '0');
     const intersects = (a, b, gap = 3) => a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap;
     const cells = visible('.three-cell-label').map((label) => label.getBoundingClientRect());
-    const clusters = visible('.three-cluster-label');
+    const clusters = visible('.three-cluster-label').sort((a, b) => {
+      const ar = a.getBoundingClientRect(); const br = b.getBoundingClientRect();
+      return ar.top - br.top || ar.left - br.left;
+    });
+    const clusterRects = [];
     if (innerWidth >= 700) {
+      const clusterOffsets = [[0,0],[0,-22],[0,22],[0,-44],[0,44],[-28,0],[28,0],[-28,-22],[28,-22],[-28,22],[28,22],[0,66],[0,-66]];
       for (const label of clusters) {
-        let rect = label.getBoundingClientRect();
-        for (let attempt = 0; attempt < 6 && cells.some((cell) => intersects(rect, cell, 5)); attempt += 1) {
-          label.style.top = `${Number.parseFloat(label.style.top) - 12}px`;
-          rect = label.getBoundingClientRect();
+        const originLeft = Number.parseFloat(label.style.left); const originTop = Number.parseFloat(label.style.top);
+        let best = { score: Number.POSITIVE_INFINITY, dx: 0, dy: 0 };
+        for (const [dx, dy] of clusterOffsets) {
+          const halfWidth = label.offsetWidth / 2 + 8; const halfHeight = label.offsetHeight / 2 + 8;
+          label.style.left = `${THREE.MathUtils.clamp(originLeft + dx, halfWidth, this.canvas.clientWidth - halfWidth)}px`;
+          label.style.top = `${THREE.MathUtils.clamp(originTop + dy, halfHeight, this.canvas.clientHeight - halfHeight)}px`;
+          const rect = label.getBoundingClientRect();
+          const clusterCollisions = clusterRects.reduce((total, other) => total + (intersects(rect, other, 6) ? 1 : 0), 0);
+          const cellCollisions = cells.reduce((total, other) => total + (intersects(rect, other, 4) ? 1 : 0), 0);
+          const score = clusterCollisions * 10000 + cellCollisions * 1000 + Math.hypot(dx, dy);
+          if (score < best.score) best = { score, dx, dy };
         }
+        const halfWidth = label.offsetWidth / 2 + 8; const halfHeight = label.offsetHeight / 2 + 8;
+        label.style.left = `${THREE.MathUtils.clamp(originLeft + best.dx, halfWidth, this.canvas.clientWidth - halfWidth)}px`;
+        label.style.top = `${THREE.MathUtils.clamp(originTop + best.dy, halfHeight, this.canvas.clientHeight - halfHeight)}px`;
+        clusterRects.push(label.getBoundingClientRect());
       }
+    } else {
+      clusterRects.push(...clusters.map((label) => label.getBoundingClientRect()));
     }
-    const clusterRects = clusters.map((label) => label.getBoundingClientRect());
     const placed = [];
     const offsets = [[0,0],[0,-18],[0,18],[-24,0],[24,0],[-18,-15],[18,15],[-18,15],[18,-15],[0,-32],[0,32],[-38,0],[38,0],[-30,-24],[30,24],[-30,24],[30,-24],[0,-50],[0,50],[-48,-42],[48,-42],[-48,42],[48,42],[-64,-30],[64,-30],[-64,30],[64,30],[0,-68],[0,68],[0,86],[0,104]];
     for (const label of visible('.three-relation-label')) {
@@ -818,7 +880,7 @@ export class HexMapThreeView {
     const queuedAt = performance.now();
     this.frame = requestAnimationFrame(() => {
       const startedAt = performance.now(); this.frame = 0; this.controls.update(); this.canvas.dataset.cameraZoom = this.camera.zoom.toFixed(3); this.updateLabels(); this.renderer.render(this.scene, this.camera);
-      if (!this.canvas.dataset.firstRenderMs) this.canvas.dataset.firstRenderMs = (performance.now() - this.startedAt).toFixed(2);
+      if (!this.canvas.dataset.firstRenderMs) this.canvas.dataset.firstRenderMs = (performance.now() - (this.activationStartedAt || this.startedAt)).toFixed(2);
       this.frameLatencies.push(startedAt - queuedAt); this.renderDurations.push(performance.now() - startedAt);
       if (this.renderDurations.length > 120) { this.renderDurations.shift(); this.frameLatencies.shift(); }
       const percentile = (values, p) => { const sorted = [...values].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))] || 0; };
