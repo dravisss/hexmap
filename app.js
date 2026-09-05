@@ -797,7 +797,11 @@ function commitThreeClusterMove(clusterId, q, r, view3d) {
 }
 
 function renderControls() {
-  $$('.tool').forEach((button) => button.classList.toggle('active', button.dataset.tool === state.tool));
+  $$('.tool').forEach((button) => {
+    const active = button.dataset.tool === state.tool;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
   workspace.classList.toggle('connecting', state.tool === 'connect');
   workspace.classList.toggle('adding', state.tool === 'add');
   workspace.classList.toggle('adding-text', state.tool === 'text');
@@ -808,6 +812,7 @@ function renderControls() {
   $('#redoBtn').disabled = state.future.length === 0;
   $('#projectBtn').classList.toggle('active-context', Boolean(state.workspace));
   $('#searchBtn').classList.toggle('active-context', state.searchOpen);
+  $('#searchBtn').setAttribute('aria-expanded', String(state.searchOpen));
   $('#presentationBtn')?.classList.toggle('active-context', state.presentation);
   $('#presentationBtn')?.setAttribute('aria-label', state.presentation ? 'Sair da apresentação' : 'Abrir apresentação');
   $('#presentationBtn')?.setAttribute('title', state.presentation ? 'Sair da apresentação (Esc)' : 'Abrir apresentação (P)');
@@ -1800,9 +1805,28 @@ function renderDrawer() {
   drawer.setAttribute('aria-hidden', String(!open));
   drawer.classList.toggle('wide', state.drawerMode === 'wide');
   drawer.classList.toggle('focus', state.drawerMode === 'focus');
+  $('#projectBtn').setAttribute('aria-expanded', String(open && state.workspaceOpen));
+  $('#mapSettingsBtn').setAttribute('aria-expanded', String(open && state.settingsOpen));
+  let drawerLabel = 'Detalhes do mapa';
+  if (state.workspaceOpen) drawerLabel = 'Projeto local-first';
+  else if (state.settingsOpen) drawerLabel = 'Configurações do mapa';
+  else if (state.selectedEntityId) drawerLabel = `Detalhes do hexágono ${entityById(state.selectedEntityId)?.title || ''}`.trim();
+  else if (state.selectedClusterId) drawerLabel = `Detalhes do cluster ${clusterById(state.selectedClusterId)?.title || ''}`.trim();
+  else if (state.selectedRelationId) {
+    const relation = relationById(state.selectedRelationId);
+    const source = relation ? relationEndpoint(relation, 'source') : null;
+    const target = relation ? relationEndpoint(relation, 'target') : null;
+    drawerLabel = `Detalhes da relação ${relation?.label || [source?.title, target?.title].filter(Boolean).join(' para ')}`.trim();
+  } else if (state.selectedAnnotationId) {
+    const annotation = state.map.annotations.find((item) => item.id === state.selectedAnnotationId);
+    drawerLabel = `Detalhes da anotação ${annotation?.title || 'sem título'}`;
+  }
+  drawer.setAttribute('aria-label', drawerLabel);
+  const expandAction = state.drawerMode === 'focus' ? 'Reduzir leitura' : 'Expandir leitura';
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';
   $('#drawerExpand').setAttribute('aria-expanded', String(state.drawerMode !== 'peek'));
-  $('#drawerExpand').setAttribute('aria-label', state.drawerMode === 'focus' ? 'Reduzir leitura' : 'Expandir leitura');
+  $('#drawerExpand').setAttribute('aria-label', expandAction);
+  $('#drawerExpand').setAttribute('title', expandAction);
   drawerWasOpen = open;
   if (opening && (drawerReturnTarget?.keyboard || keyboardNavigation)) requestAnimationFrame(() => $('#drawerClose')?.focus());
   if (!open) {
@@ -2179,7 +2203,8 @@ function renderSearchResults() {
     drawerReturnTarget = drawerTarget('control', 'searchBtn');
     searchPreviousFocus = null;
     state.selectedEntityId = entity.id; state.searchOpen = false; searchPanel.hidden = true; state.searchQuery = ''; mapSearch.value = ''; render();
-    const point = positionOf(entity); state.scale = Math.max(state.scale, .9); state.tx = innerWidth / 2 - point.x * state.scale; state.ty = innerHeight / 2 - point.y * state.scale; applyTransform();
+    if (state.viewMode === '3d') threeView?.fit(entity.id);
+    else { const point = positionOf(entity); state.scale = Math.max(state.scale, .9); state.tx = innerWidth / 2 - point.x * state.scale; state.ty = innerHeight / 2 - point.y * state.scale; applyTransform(); }
   }));
   applySearchFilter();
 }
@@ -2189,6 +2214,7 @@ function toggleSearch(force) {
   state.searchOpen = typeof force === 'boolean' ? force : !state.searchOpen;
   searchPanel.hidden = !state.searchOpen;
   $('#searchBtn').classList.toggle('active-context', state.searchOpen);
+  $('#searchBtn').setAttribute('aria-expanded', String(state.searchOpen));
   if (state.searchOpen) {
     if (!wasOpen) searchPreviousFocus = document.activeElement;
     renderSearchResults();
@@ -2761,6 +2787,7 @@ function restoreDrawerFocus() {
 
 function toggleHelp(force) {
   const open = typeof force === 'boolean' ? force : helpPopover.hidden;
+  $('#helpBtn').setAttribute('aria-expanded', String(open));
   if (open) {
     helpPreviousFocus = document.activeElement;
     helpPopover.hidden = false;
@@ -2809,18 +2836,41 @@ function mapBounds() {
 }
 
 function fitMap(animate = true) {
-  if (window.innerWidth < 600 && state.map.hexagons.length) {
+  const compactWidth = window.innerWidth <= 680;
+  const shortViewport = window.innerHeight <= 500;
+  if ((compactWidth || shortViewport) && state.map.hexagons.length) {
     const focus = entityById(state.selectedEntityId) || state.map.hexagons[0];
+    const clusterId = state.selectedClusterId || focus.clusterId;
+    const geometry = clusterId ? state.clusterGeometry.get(clusterId) : null;
+    const label = clusterId ? state.labelGeometry.get(clusterId) : null;
     const point = positionOf(focus);
-    state.scale = .72;
-    state.tx = window.innerWidth / 2 - point.x * state.scale;
-    state.ty = (window.innerHeight + 70) / 2 - point.y * state.scale;
+    const bounds = geometry ? {
+      minX: Math.min(geometry.minX, label?.minX ?? geometry.minX) - 24,
+      minY: Math.min(geometry.minY, label?.minY ?? geometry.minY) - 18,
+      maxX: Math.max(geometry.maxX, label?.maxX ?? geometry.maxX) + 24,
+      maxY: Math.max(geometry.maxY, label?.maxY ?? geometry.maxY) + 18,
+    } : { minX: point.x - 150, minY: point.y - 150, maxX: point.x + 150, maxY: point.y + 150 };
+    const available = {
+      left: 18,
+      top: compactWidth ? 176 : 126,
+      right: window.innerWidth - 18,
+      bottom: window.innerHeight - 46,
+    };
+    const width = Math.max(1, bounds.maxX - bounds.minX);
+    const height = Math.max(1, bounds.maxY - bounds.minY);
+    state.scale = Math.max(.34, Math.min((available.right - available.left) / width, (available.bottom - available.top) / height, compactWidth ? .82 : .66));
+    const centerX = (bounds.minX + bounds.maxX) / 2;
+    const centerY = (bounds.minY + bounds.maxY) / 2;
+    state.tx = (available.left + available.right) / 2 - centerX * state.scale;
+    state.ty = (available.top + available.bottom) / 2 - centerY * state.scale;
+    document.documentElement.dataset.fitMode = 'focal';
     if (animate) world.classList.add('animate');
     applyTransform();
     if (animate) setTimeout(() => world.classList.remove('animate'), 380);
     toolHint.textContent = 'Explore um território por vez. Use Buscar para saltar entre conceitos e clusters.';
     return;
   }
+  document.documentElement.dataset.fitMode = 'overview';
   const bounds = mapBounds();
   const available = { left: 24, top: 126, right: window.innerWidth - 24, bottom: window.innerHeight - 46 };
   const width = bounds.maxX - bounds.minX;
@@ -2921,7 +2971,14 @@ document.addEventListener('pointerdown', (event) => {
 
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
-window.addEventListener('resize', () => fitMap(false));
+window.addEventListener('resize', () => {
+  const mobileActions = $('#mobileActions');
+  if (window.innerWidth > 1100 && !mobileActions.hidden) {
+    mobileActions.hidden = true;
+    $('#moreBtn').setAttribute('aria-expanded', 'false');
+  }
+  fitMap(false);
+});
 window.addEventListener('beforeunload', (event) => {
   if (!hasUnsavedWork()) return;
   persistRecovery();
@@ -2964,7 +3021,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === '?' || (event.key === '/' && event.shiftKey)) { event.preventDefault(); toggleHelp(); }
-  if (event.key === '0') fitMap(true);
+  if (event.key === '0') state.viewMode === '3d' ? threeView?.fit() : fitMap(true);
   if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePresentation(); return; }
   if (event.key.toLowerCase() === 'v') setTool('move');
   if (event.key.toLowerCase() === 'c') setTool('connect');
@@ -2985,7 +3042,7 @@ $('#projectBtn').addEventListener('click', () => { drawerReturnTarget = drawerTa
 $('#searchBtn').addEventListener('click', () => toggleSearch());
 $('#closeSearch').addEventListener('click', () => toggleSearch(false));
 mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
-$('#fitBtn').addEventListener('click', () => fitMap(true));
+  $('#fitBtn').addEventListener('click', () => state.viewMode === '3d' ? threeView?.fit() : fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
 $('#presentationBtn')?.addEventListener('click', () => togglePresentation());
 $('#importBtn').addEventListener('click', () => importInput.click());
@@ -3064,7 +3121,7 @@ window.HexMapStudio = Object.freeze({
     remember(before);
     clearSelection();
     render();
-    if (fit) fitMap(true);
+    if (fit) state.viewMode === '3d' ? threeView?.fit() : fitMap(true);
     return clone(state.map);
   },
   selectHexagon: (id) => {
@@ -3082,7 +3139,7 @@ window.HexMapStudio = Object.freeze({
     if (!new URLSearchParams(location.search).has('qa') || !threeView) return false;
     threeView.forceContextLossForQA(); return true;
   },
-  fit: () => fitMap(true),
+  fit: () => state.viewMode === '3d' ? threeView?.fit() : fitMap(true),
   reset: () => resetMap(),
   routingReport: () => [...state.relationGeometry.entries()].map(([id, geometry]) => ({
     id,

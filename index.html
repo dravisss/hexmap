@@ -22,10 +22,10 @@
       </div>
 
       <div class="tool-switch" role="group" aria-label="Ferramentas">
-        <button class="tool active" data-tool="move" title="Mover e reorganizar (V)"><span>↔</span>Mover</button>
-        <button class="tool" data-tool="connect" title="Criar relação entre clusters (C)"><span>↗</span>Conectar</button>
-        <button class="tool" data-tool="add" title="Adicionar hexágono (H)"><span>＋</span>Hexágono</button>
-        <button class="tool" data-tool="text" title="Adicionar texto livre (T)"><span>¶</span>Texto</button>
+        <button class="tool active" data-tool="move" title="Mover e reorganizar (V)" aria-pressed="true"><span>↔</span>Mover</button>
+        <button class="tool" data-tool="connect" title="Criar relação entre clusters (C)" aria-pressed="false"><span>↗</span>Conectar</button>
+        <button class="tool" data-tool="add" title="Adicionar hexágono (H)" aria-pressed="false"><span>＋</span>Hexágono</button>
+        <button class="tool" data-tool="text" title="Adicionar texto livre (T)" aria-pressed="false"><span>¶</span>Texto</button>
       </div>
 
       <div class="layout-control">
@@ -35,13 +35,13 @@
           <option value="mosaic">Mosaico</option>
           <option value="axes">Eixos</option>
         </select>
-        <button id="mapSettingsBtn" title="Campos, estilos e layout" aria-label="Configurações do mapa">⚙</button>
+        <button id="mapSettingsBtn" title="Campos, estilos e layout" aria-label="Configurações do mapa" aria-haspopup="dialog" aria-controls="drawer" aria-expanded="false">⚙</button>
       </div>
 
       <div class="map-actions">
         <button id="viewModeBtn" title="Alternar visualização 2D/3D" aria-label="Ativar visualização 3D" aria-pressed="false">3D</button>
-        <button id="projectBtn" title="Abrir ou salvar projeto em pasta" aria-label="Projeto">▣</button>
-        <button id="searchBtn" title="Buscar e filtrar hexágonos" aria-label="Buscar">⌕</button>
+        <button id="projectBtn" title="Abrir ou salvar projeto em pasta" aria-label="Projeto" aria-haspopup="dialog" aria-controls="drawer" aria-expanded="false">▣</button>
+        <button id="searchBtn" title="Buscar e filtrar hexágonos" aria-label="Buscar" aria-haspopup="dialog" aria-controls="searchPanel" aria-expanded="false">⌕</button>
         <button id="undoBtn" title="Desfazer (Ctrl/Cmd + Z)" aria-label="Desfazer">↶</button>
         <button id="redoBtn" title="Refazer (Ctrl/Cmd + Shift + Z)" aria-label="Refazer">↷</button>
         <button id="fitBtn" title="Ajustar mapa (0)" aria-label="Ajustar mapa ao viewport">⌗</button>
@@ -49,8 +49,8 @@
         <button id="exportBtn" title="Exportar JSON" aria-label="Exportar mapa JSON">⇩</button>
         <button id="presentationBtn" title="Abrir apresentação (P)" aria-label="Abrir apresentação">◉</button>
         <button id="resetBtn" title="Restaurar demonstração" aria-label="Restaurar demonstração">↺</button>
-        <button id="helpBtn" title="Ajuda" aria-label="Ajuda">?</button>
-        <button id="moreBtn" title="Mais ações" aria-label="Mais ações" aria-expanded="false">•••</button>
+        <button id="helpBtn" title="Ajuda" aria-label="Ajuda" aria-haspopup="dialog" aria-controls="helpPopover" aria-expanded="false">?</button>
+        <button id="moreBtn" title="Mais ações" aria-label="Mais ações" aria-controls="mobileActions" aria-expanded="false">•••</button>
       </div>
     </header>
 
@@ -72,7 +72,7 @@
       </div>
     </main>
 
-    <div class="mobile-actions" id="mobileActions" hidden>
+    <div class="mobile-actions" id="mobileActions" role="group" aria-label="Mais ações" hidden>
       <button data-action="searchBtn">⌕ Buscar no projeto</button><button data-action="mapSettingsBtn">⚙ Configurações do mapa</button>
       <button data-action="undoBtn">↶ Desfazer</button><button data-action="redoBtn">↷ Refazer</button>
       <button data-action="fitBtn">⌗ Ajustar mapa</button><button data-action="importBtn">⇧ Importar JSON</button>
@@ -85,7 +85,7 @@
       Arraste hexágonos para separar, juntar ou recombinar clusters. Arraste o título ou o contorno para mover o cluster inteiro.
     </div>
 
-    <div class="selection-toolbar" id="selectionToolbar" hidden>
+    <div class="selection-toolbar" id="selectionToolbar" role="toolbar" aria-label="Ações da seleção" hidden>
       <strong id="selectionCount">0 selecionados</strong>
       <button id="makeClusterBtn">Formar cluster</button>
       <button id="clearSelectionBtn">Limpar</button>
@@ -99,8 +99,8 @@
       <span id="saveStatus" role="status" aria-live="polite"><i></i> salvo localmente</span>
     </div>
 
-    <div class="connect-banner" id="connectBanner" hidden role="status" aria-live="polite">
-      <span id="connectText">Selecione um hexágono ou cluster de origem</span>
+    <div class="connect-banner" id="connectBanner" hidden>
+      <span id="connectText" role="status" aria-live="polite" aria-atomic="true">Selecione um hexágono ou cluster de origem</span>
       <button id="cancelConnect">Cancelar</button>
     </div>
 
@@ -114,7 +114,7 @@
       <div class="search-results" id="searchResults"></div>
     </section>
 
-    <aside class="drawer" id="drawer" role="dialog" aria-label="Detalhes do mapa" aria-live="polite" aria-hidden="true" inert hidden>
+    <aside class="drawer" id="drawer" role="dialog" aria-label="Detalhes do mapa" aria-hidden="true" inert hidden>
       <div class="drawer-top-actions">
         <button id="drawerExpand" title="Expandir leitura" aria-label="Expandir leitura" aria-expanded="false">⤢</button>
         <button class="drawer-close" id="drawerClose" aria-label="Fechar">×</button>
@@ -139,7 +139,7 @@
       </div>
     </div>
 
-    <div class="recovery-banner" id="recoveryBanner" hidden role="status" aria-live="polite"></div>
+    <div class="recovery-banner" id="recoveryBanner" hidden role="region" aria-label="Recuperação de sessão" aria-live="polite" aria-atomic="true"></div>
 
     <div class="welcome-overlay" id="welcomeOverlay" hidden>
       <section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle" aria-describedby="welcomeDescription">

@@ -405,6 +405,7 @@ with sync_playwright() as p:
     close_drawer()
     page.locator('#projectBtn').click(); page.wait_for_timeout(120)
     report['workspace_panel'] = page.locator('#importWorkspaceBundle').count() == 1
+    report['project_disclosure_semantics'] = page.locator('#projectBtn').get_attribute('aria-expanded') == 'true' and page.locator('#projectBtn').get_attribute('aria-controls') == 'drawer' and page.locator('#drawer').get_attribute('aria-label') == 'Projeto local-first'
     close_drawer()
     page.locator('#searchBtn').click()
     page.locator('#mapSearch').fill('autonomia'); page.wait_for_timeout(100)
@@ -446,22 +447,71 @@ with sync_playwright() as p:
     report['onboarding_modal_closed'] = page.locator('#welcomeOverlay').is_hidden() and page.locator('#workspace').get_attribute('inert') is None
     close_drawer()
     responsive = {}
-    for width, height in ((320, 720), (375, 812), (768, 1024), (1440, 900)):
+    for width, height in ((320, 720), (375, 812), (601, 700), (640, 700), (680, 700), (700, 700), (768, 1024), (844, 390), (1440, 900)):
         page.set_viewport_size({'width': width, 'height': height})
         page.wait_for_timeout(220)
         page.locator('#fitBtn').evaluate('e => e.click()')
         page.wait_for_timeout(220)
         topbar = page.locator('.topbar').bounding_box()
         inside = bool(topbar and topbar['x'] >= -0.5 and topbar['x'] + topbar['width'] <= width + 0.5)
-        responsive[str(width)] = {
+        chrome_clear = page.evaluate('''() => {
+          const visible = (element) => {
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+          };
+          const groups = [...document.querySelector('.topbar').children].filter(visible);
+          const controls = [...document.querySelectorAll('.topbar button, .topbar select')].filter(visible);
+          const rects = [...groups, ...controls].map((element) => ({ element, rect: element.getBoundingClientRect() }));
+          const insideViewport = rects.every(({ rect }) => rect.left >= -0.5 && rect.right <= innerWidth + 0.5 && rect.top >= -0.5 && rect.bottom <= innerHeight + 0.5);
+          const groupRects = groups.map(element => element.getBoundingClientRect());
+          const groupsDoNotOverlap = groupRects.every((a, index) => groupRects.slice(index + 1).every((b) => {
+            const overlapWidth = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            const overlapHeight = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            return overlapWidth <= .5 || overlapHeight <= .5;
+          }));
+          return insideViewport && groupsDoNotOverlap;
+        }''')
+        focal_territory_inside = page.evaluate('''() => {
+          if (document.documentElement.dataset.fitMode !== 'focal') return true;
+          const first = HexMapStudio.getMap().hexagons[0];
+          const elements = [
+            document.querySelector(`[data-cluster-label="${first.clusterId}"]`),
+            ...document.querySelectorAll(`.hex-node[data-cluster="${first.clusterId}"]`),
+          ].filter(Boolean);
+          const chromeBottom = Math.max(
+            document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0,
+            document.querySelector('#toolHint')?.getBoundingClientRect().bottom || 0
+          );
+          return elements.length > 1 && elements.every((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= chromeBottom - 1 && rect.bottom <= innerHeight - 40;
+          });
+        }''')
+        responsive[f'{width}x{height}'] = {
             'topbar_inside_viewport': inside,
+            'chrome_clear': chrome_clear,
+            'fit_mode': page.locator('html').get_attribute('data-fit-mode'),
+            'focal_territory_inside': focal_territory_inside,
             'project_visible': page.locator('#projectBtn').is_visible(),
             'search_visible': page.locator('#searchBtn').is_visible(),
         }
-        page.screenshot(path=str(audit / f'viewport-{width}.png'))
+        page.screenshot(path=str(audit / f'viewport-{width}x{height}.png'))
     report['responsive_viewports'] = responsive
-    report['responsive_all_inside'] = all(item['topbar_inside_viewport'] for item in responsive.values())
-    report['zoom_200_layout_equivalent'] = responsive['320']['topbar_inside_viewport']
+    report['responsive_all_inside'] = all(item['topbar_inside_viewport'] and item['chrome_clear'] and item['focal_territory_inside'] for item in responsive.values())
+    report['responsive_compact_boundary'] = all(responsive[key]['fit_mode'] == 'focal' for key in ('601x700', '640x700', '680x700')) and responsive['700x700']['fit_mode'] == 'overview'
+    report['responsive_short_landscape_focal'] = responsive['844x390']['fit_mode'] == 'focal' and responsive['844x390']['focal_territory_inside']
+    report['zoom_200_layout_equivalent'] = responsive['320x720']['topbar_inside_viewport'] and responsive['320x720']['chrome_clear']
+
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.locator('#fitBtn').evaluate('e => e.click()'); page.wait_for_timeout(180)
+    page.locator('#helpBtn').evaluate('e => e.click()'); page.wait_for_timeout(80)
+    help_rect = page.locator('#helpPopover').bounding_box()
+    report['help_short_mobile_inside'] = bool(help_rect and help_rect['x'] >= 0 and help_rect['y'] >= 0 and help_rect['x'] + help_rect['width'] <= 320 and help_rect['y'] + help_rect['height'] <= 568)
+    report['help_short_mobile_scrollable'] = page.locator('#helpPopover').evaluate("e => getComputedStyle(e).overflowY === 'auto' && e.scrollHeight >= e.clientHeight")
+    report['help_disclosure_semantics'] = page.locator('#helpBtn').get_attribute('aria-expanded') == 'true' and page.locator('#helpBtn').get_attribute('aria-controls') == 'helpPopover'
+    page.screenshot(path=str(audit / 'help-mobile-short-320x568.png'))
+    page.locator('#closeHelp').click(); page.wait_for_timeout(80)
 
     print('STAGE focus, escape and preserved context', flush=True)
     page.set_viewport_size({'width': 1440, 'height': 900})
@@ -475,6 +525,8 @@ with sync_playwright() as p:
     autonomy = page.locator('[data-entity="autonomy"]')
     autonomy.focus(); page.keyboard.press('Enter'); page.wait_for_timeout(120)
     report['drawer_keyboard_focus_enters'] = page.evaluate('document.activeElement?.id === "drawerClose"')
+    report['drawer_context_label'] = page.evaluate("document.querySelector('#drawer').getAttribute('aria-label') === `Detalhes do hexágono ${HexMapStudio.getMap().hexagons.find(item => item.id === 'autonomy').title}`")
+    report['drawer_live_region_scoped'] = page.locator('#drawer').get_attribute('aria-live') is None and page.locator('#connectText').get_attribute('role') == 'status'
     page.locator('[data-drawer-tab="content"]').focus(); page.keyboard.press('ArrowRight'); page.wait_for_timeout(80)
     report['drawer_tabs_arrow_navigation'] = page.evaluate('document.activeElement?.dataset?.drawerTab === "fields" && document.activeElement?.getAttribute("aria-selected") === "true"')
     page.keyboard.press('Home'); page.wait_for_timeout(80)
@@ -484,6 +536,7 @@ with sync_playwright() as p:
 
     page.locator('#searchBtn').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(80)
     report['search_focus_enters'] = page.evaluate('document.activeElement?.id === "mapSearch"')
+    report['search_disclosure_semantics'] = page.locator('#searchBtn').get_attribute('aria-expanded') == 'true' and page.locator('#searchBtn').get_attribute('aria-controls') == 'searchPanel'
     page.locator('#mapSearch').fill('autonomia')
     page.keyboard.press('Escape'); page.wait_for_timeout(80)
     report['search_escape_closes_and_returns'] = page.locator('#searchPanel').is_hidden() and page.evaluate('document.activeElement?.id === "searchBtn"')
@@ -492,6 +545,10 @@ with sync_playwright() as p:
     report['help_focus_enters'] = page.evaluate('document.activeElement?.id === "closeHelp"')
     page.keyboard.press('Escape'); page.wait_for_timeout(80)
     report['help_escape_closes_and_returns'] = page.locator('#helpPopover').is_hidden() and page.evaluate('document.activeElement?.id === "helpBtn"')
+
+    page.locator('.tool[data-tool="connect"]').click(); page.wait_for_timeout(60)
+    report['tool_toggle_semantics'] = page.locator('.tool[data-tool="connect"]').get_attribute('aria-pressed') == 'true' and page.locator('.tool[data-tool="move"]').get_attribute('aria-pressed') == 'false'
+    page.locator('.tool[data-tool="move"]').click(); page.wait_for_timeout(60)
 
     page.locator('[data-entity="platforms"]').click(); page.wait_for_timeout(160)
     selected_rect = page.locator('[data-entity="platforms"]').bounding_box()
@@ -527,6 +584,40 @@ with sync_playwright() as p:
     page.screenshot(path=str(audit / '3d-intermediate-drawer-920.png'))
     page.locator('#drawerClose').click(); page.wait_for_timeout(220)
 
+    page.set_viewport_size({'width': 844, 'height': 390}); page.wait_for_timeout(620)
+    short_three_clear = page.evaluate('''() => {
+      const top = Math.max(document.querySelector('.topbar').getBoundingClientRect().bottom, document.querySelector('#toolHint').getBoundingClientRect().bottom);
+      const bottom = document.querySelector('.statusbar').getBoundingClientRect().top;
+      const allLabels = [...document.querySelectorAll('.three-cell-label, .three-cluster-label')];
+      const labels = allLabels.filter((element) => element.getAttribute('aria-hidden') !== 'true');
+      const focusClusterId = HexMapStudio.getMap().hexagons[0].clusterId;
+      const expected = HexMapStudio.getMap().hexagons.filter((item) => item.clusterId === focusClusterId).length + 1;
+      return {
+        count: allLabels.length,
+        visible: labels.length,
+        expected,
+        fitMode: document.querySelector('#threeCanvas').dataset.fitMode,
+        inside: labels.filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= top - 1 && rect.bottom <= bottom + 1;
+        }).length,
+      };
+    }''')
+    report['three_short_landscape_label_count'] = short_three_clear['count']
+    report['three_short_landscape_focal'] = short_three_clear['fitMode'] == 'focal' and short_three_clear['visible'] == short_three_clear['expected']
+    report['three_short_landscape_unobscured'] = short_three_clear['inside'] == short_three_clear['visible']
+    page.screenshot(path=str(audit / '3d-short-landscape-844x390.png'))
+    initial_focus_cluster = page.locator('.three-cluster-label:not([aria-hidden="true"])').get_attribute('data-cluster')
+    page.locator('#searchBtn').click(); page.locator('#mapSearch').fill('vigilância'); page.wait_for_timeout(100)
+    target_focus_id = page.locator('[data-search-entity="surveillance"]').get_attribute('data-search-entity')
+    page.locator('[data-search-entity="surveillance"]').click(); page.wait_for_timeout(180)
+    page.locator('#drawerClose').click(); page.wait_for_timeout(220)
+    next_focus_cluster = page.locator('.three-cluster-label:not([aria-hidden="true"])').get_attribute('data-cluster')
+    report['three_short_landscape_focus_clusters'] = [initial_focus_cluster, next_focus_cluster]
+    report['three_short_landscape_search_reframes'] = initial_focus_cluster != next_focus_cluster and page.locator(f'.three-cell-label[data-cell="{target_focus_id}"]').get_attribute('aria-hidden') is None
+    report['three_short_landscape_note'] = page.locator('.three-mode-note').inner_text() == 'Território em foco · use Buscar para navegar'
+    page.screenshot(path=str(audit / '3d-short-landscape-search-844x390.png'))
+
     page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(620)
     mobile_three = page.locator('.three-cell-label')
     mobile_three_visible = 0
@@ -554,6 +645,7 @@ with sync_playwright() as p:
     page.keyboard.press('Escape'); page.wait_for_timeout(80)
     page.locator('#moreBtn').click(); page.locator('[data-action="mapSettingsBtn"]').click(); page.wait_for_timeout(120)
     report['mobile_settings_opens'] = page.locator('#drawer').is_visible() and page.locator('#mapTitleInput').is_visible()
+    report['settings_disclosure_semantics'] = page.locator('#mapSettingsBtn').get_attribute('aria-expanded') == 'true' and page.locator('#mapSettingsBtn').get_attribute('aria-controls') == 'drawer' and page.locator('#drawer').get_attribute('aria-label') == 'Configurações do mapa'
     page.locator('#drawerClose').click()
 
     page.set_viewport_size({'width': 768, 'height': 1024})
@@ -572,14 +664,50 @@ with sync_playwright() as p:
     page.screenshot(path=str(audit / 'presentation-tablet.png'))
     page.locator('#presentationBtn').click()
 
-    print('STAGE 3d context-loss fallback', flush=True)
+    print('STAGE recovery and 3d context-loss fallback', flush=True)
     qa_page = browser.new_page(viewport={'width': 1440, 'height': 900})
     qa_errors = []
     qa_page.on('console', lambda msg: qa_errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
     qa_page.on('pageerror', lambda exc: qa_errors.append(f'pageerror:{exc}'))
     qa_page.route('https://hexmap.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
     qa_page.goto('https://hexmap.test/?qa=1', wait_until='load')
-    qa_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '3d')")
+    qa_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d'); sessionStorage.removeItem('hexmap-studio-recovery-v1')")
+    qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(320)
+    qa_page.evaluate('''() => {
+      const candidate = structuredClone(HexMapStudio.getMap());
+      candidate.title = 'Mapa recuperado pelo gate';
+      candidate.hexagons[0].title = 'Conceito recuperado';
+      const snapshot = structuredClone(candidate);
+      delete snapshot.updatedAt;
+      sessionStorage.setItem('hexmap-studio-recovery-v1', JSON.stringify({
+        map: candidate,
+        snapshot: JSON.stringify(snapshot),
+        savedAt: new Date().toISOString(),
+        workspaceName: 'Gate local-first',
+      }));
+    }''')
+    qa_page.set_viewport_size({'width': 320, 'height': 568})
+    qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(320)
+    recovery_rect = qa_page.locator('#recoveryBanner').bounding_box()
+    report['recovery_banner_named_region'] = qa_page.locator('#recoveryBanner').is_visible() and qa_page.locator('#recoveryBanner').get_attribute('role') == 'region' and qa_page.locator('#recoveryBanner').get_attribute('aria-label') == 'Recuperação de sessão'
+    report['recovery_banner_inside_mobile'] = bool(recovery_rect and recovery_rect['x'] >= 0 and recovery_rect['y'] >= 0 and recovery_rect['x'] + recovery_rect['width'] <= 320 and recovery_rect['y'] + recovery_rect['height'] <= 568)
+    qa_page.screenshot(path=str(audit / 'recovery-banner-320x568.png'))
+    qa_page.locator('#restoreRecovery').click(); qa_page.wait_for_timeout(220)
+    report['recovery_restore_roundtrip'] = qa_page.evaluate("HexMapStudio.getMap().title === 'Mapa recuperado pelo gate' && HexMapStudio.getMap().hexagons[0].title === 'Conceito recuperado' && !sessionStorage.getItem('hexmap-studio-recovery-v1')")
+    report['recovery_restore_persisted'] = qa_page.evaluate("JSON.parse(localStorage.getItem('hexmap-studio-v9')).title === 'Mapa recuperado pelo gate'")
+    qa_page.evaluate('''() => {
+      const candidate = structuredClone(HexMapStudio.getMap());
+      candidate.title = 'Este candidato deve ser descartado';
+      const snapshot = structuredClone(candidate);
+      delete snapshot.updatedAt;
+      sessionStorage.setItem('hexmap-studio-recovery-v1', JSON.stringify({ map: candidate, snapshot: JSON.stringify(snapshot), savedAt: new Date().toISOString() }));
+    }''')
+    qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(240)
+    qa_page.locator('#dismissRecovery').click(); qa_page.wait_for_timeout(160)
+    report['recovery_dismiss_preserves_current'] = qa_page.evaluate("HexMapStudio.getMap().title === 'Mapa recuperado pelo gate' && !sessionStorage.getItem('hexmap-studio-recovery-v1')")
+
+    qa_page.set_viewport_size({'width': 1440, 'height': 900})
+    qa_page.evaluate("localStorage.setItem('hexmap-view-mode', '3d')")
     qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(520)
     report['view_mode_persists_on_normal_origin'] = qa_page.locator('html').get_attribute('data-view-mode') == '3d'
     qa_page.wait_for_function("document.querySelector('#threeCanvas')?.dataset.firstRenderMs")
@@ -678,6 +806,7 @@ assert report['published_html_standalone'] is True
 assert report['published_svg_standalone'] is True
 assert report['import_roundtrip'] is True
 assert report['workspace_panel'] is True
+assert report['project_disclosure_semantics'] is True
 assert report['search_result_count'] == 1
 assert report['search_dims_nonmatches'] is True
 assert report['workspace_bundle_nodes'] == 2
@@ -690,22 +819,36 @@ assert report['onboarding_focus_inside'] is True
 assert report['onboarding_footer_visible_when_scrolls'] is True
 assert report['onboarding_modal_closed'] is True
 assert report['responsive_all_inside'] is True
+assert report['responsive_compact_boundary'] is True
+assert report['responsive_short_landscape_focal'] is True
 assert report['zoom_200_layout_equivalent'] is True
+assert report['help_short_mobile_inside'] is True
+assert report['help_short_mobile_scrollable'] is True
+assert report['help_disclosure_semantics'] is True
 assert report['governance_label_top_at_1440'] is True
 assert report['drawer_keyboard_focus_enters'] is True
+assert report['drawer_context_label'] is True
+assert report['drawer_live_region_scoped'] is True
 assert report['drawer_tabs_arrow_navigation'] is True
 assert report['drawer_keyboard_focus_returns'] is True
 assert report['tool_hint_retires_after_use'] is True
 assert report['search_focus_enters'] is True
+assert report['search_disclosure_semantics'] is True
 assert report['search_escape_closes_and_returns'] is True
 assert report['help_focus_enters'] is True
 assert report['help_escape_closes_and_returns'] is True
+assert report['tool_toggle_semantics'] is True
 assert report['drawer_preserves_selected_context'] is True
 assert report['three_drawer_reserves_canvas'] is True
 assert report['three_selected_context_visible'] is True
 assert report['three_intermediate_keeps_canvas'] is True
 assert report['three_intermediate_drawer_flips_left'] is True
 assert report['three_intermediate_selected_visible'] is True
+assert report['three_short_landscape_label_count'] == 54
+assert report['three_short_landscape_focal'] is True
+assert report['three_short_landscape_unobscured'] is True
+assert report['three_short_landscape_search_reframes'] is True
+assert report['three_short_landscape_note'] is True
 assert report['three_mobile_all_cells_inside'] is True
 assert report['three_mobile_cluster_count'] == 6
 assert report['three_mobile_drawer_inside'] is True
@@ -714,11 +857,17 @@ assert report['mobile_search_in_overflow'] is True
 assert report['mobile_settings_in_overflow'] is True
 assert report['mobile_search_opens'] is True
 assert report['mobile_settings_opens'] is True
+assert report['settings_disclosure_semantics'] is True
 assert report['keyboard_help'] is True
 assert report['closed_drawer_hidden'] is True
 assert report['tablet_overflow_menu'] is True
 assert report['presentation_read_only'] is True
 assert report['presentation_chrome_clean'] is True
+assert report['recovery_banner_named_region'] is True
+assert report['recovery_banner_inside_mobile'] is True
+assert report['recovery_restore_roundtrip'] is True
+assert report['recovery_restore_persisted'] is True
+assert report['recovery_dismiss_preserves_current'] is True
 assert report['view_mode_persists_on_normal_origin'] is True
 assert 0 < report['three_first_render_ms'] < 1500
 assert 0 <= report['three_render_p95_ms'] < 100

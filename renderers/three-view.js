@@ -196,6 +196,8 @@ export class HexMapThreeView {
     this.suppressClusterClick = false;
     this.mapSignature = '';
     this.selectedId = null;
+    this.focusedId = null;
+    this.focalViewport = this.isFocalViewport();
     this.renderDurations = [];
     this.frameLatencies = [];
     this.resetCamera();
@@ -273,6 +275,34 @@ export class HexMapThreeView {
   setTool(tool) {
     this.tool = tool || 'move';
     this.canvas.dataset.tool = this.tool;
+  }
+
+  isFocalViewport() {
+    return innerHeight <= 500 && innerWidth >= 700;
+  }
+
+  focusClusterId() {
+    const focused = this.map?.hexagons.find((cell) => cell.id === this.focusedId);
+    const selected = this.map?.hexagons.find((cell) => cell.id === this.selectedId);
+    return focused?.clusterId || selected?.clusterId || this.map?.hexagons[0]?.clusterId || null;
+  }
+
+  focusCells() {
+    const clusterId = this.focusClusterId();
+    return this.isFocalViewport() && clusterId
+      ? this.map.hexagons.filter((cell) => cell.clusterId === clusterId)
+      : this.map.hexagons;
+  }
+
+  fit(selectedId = this.selectedId) {
+    if (selectedId && this.map?.hexagons.some((cell) => cell.id === selectedId)) {
+      this.selectedId = selectedId;
+      this.focusedId = selectedId;
+    }
+    this.centerCameraOnMap();
+    this.fitCameraToMap();
+    this.paintSelection();
+    this.invalidate();
   }
 
   update(map, selectedId = null) {
@@ -629,20 +659,25 @@ export class HexMapThreeView {
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    const focalViewport = this.isFocalViewport();
+    const fitModeChanged = focalViewport !== this.focalViewport;
+    this.focalViewport = focalViewport;
     const height = 17; const aspect = rect.width / rect.height;
     this.camera.left = -height * aspect / 2; this.camera.right = height * aspect / 2; this.camera.top = height / 2; this.camera.bottom = -height / 2;
-    this.controls.minZoom = innerWidth < 700 ? .2 : .58;
+    this.controls.minZoom = innerWidth < 700 ? .2 : focalViewport ? .34 : .58;
     if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom;
     this.camera.updateProjectionMatrix(); this.renderer.setSize(rect.width, rect.height, false);
     if (this.map && this.compactLayout !== (innerWidth < 700)) { this.rebuild(); this.invalidate(); return; }
+    if (this.map && fitModeChanged) this.centerCameraOnMap();
     if (this.map) this.fitCameraToMap(); this.invalidate();
   }
 
   centerCameraOnMap() {
     if (!this.map?.hexagons?.length) return;
-    const box = new THREE.Box3(); this.map.hexagons.forEach((cell) => box.expandByPoint(this.cellPosition(cell, 0)));
+    const cells = this.focusCells();
+    const box = new THREE.Box3(); cells.forEach((cell) => box.expandByPoint(this.cellPosition(cell, 0)));
     const center = box.getCenter(new THREE.Vector3()); center.y = 0;
-    if (innerWidth >= 700) center.z -= 2;
+    if (innerWidth >= 700 && !this.isFocalViewport()) center.z -= 2;
     const offset = this.camera.position.clone().sub(this.controls.target);
     this.controls.target.copy(center); this.camera.position.copy(center).add(offset); this.camera.lookAt(center); this.controls.update();
   }
@@ -651,21 +686,29 @@ export class HexMapThreeView {
     if (!this.map?.hexagons?.length) return;
     this.camera.updateMatrixWorld(); this.camera.updateProjectionMatrix();
     let maxX = .01; let maxY = .01;
-    for (const cell of this.map.hexagons) {
+    const focalViewport = this.isFocalViewport();
+    for (const cell of this.focusCells()) {
       const projected = this.cellPosition(cell, .2).project(this.camera);
       maxX = Math.max(maxX, Math.abs(projected.x)); maxY = Math.max(maxY, Math.abs(projected.y));
     }
     const compact = innerWidth < 700;
-    const factor = Math.min((compact ? .76 : .88) / maxX, (compact ? .68 : .76) / maxY);
+    const factor = Math.min((compact ? .76 : focalViewport ? .72 : .88) / maxX, (compact ? .68 : focalViewport ? .5 : .76) / maxY);
     if (Number.isFinite(factor) && Math.abs(factor - 1) > .01) {
-      this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, .2, .9);
+      this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, focalViewport ? .34 : .2, focalViewport ? 1.45 : .9);
       this.camera.updateProjectionMatrix();
     }
+    this.canvas.dataset.fitMode = focalViewport ? 'focal' : 'overview';
+    const note = this.canvas.parentElement.querySelector('.three-mode-note');
+    if (note) note.textContent = focalViewport
+      ? 'Território em foco · use Buscar para navegar'
+      : 'Visualização 3D conectada ao mesmo mapa local-first';
   }
 
   updateLabels() {
     const pixelsPerWorldUnit = this.canvas.clientHeight * this.camera.zoom / (this.camera.top - this.camera.bottom);
     const tilePixels = SIZE * 1.75 * pixelsPerWorldUnit;
+    const focalViewport = this.isFocalViewport();
+    const focusClusterId = this.focusClusterId();
     for (const label of this.labels.children) {
       const isCluster = Boolean(label.dataset.cluster);
       const isRelation = Boolean(label.dataset.relation);
@@ -679,13 +722,18 @@ export class HexMapThreeView {
         p = start.clone().lerp(end, .5); p.x += -dz / length * (index % 2 ? .34 : -.34); p.z += dx / length * (index % 2 ? .34 : -.34); p.y = .42;
       } else p = dragging ? this.drag.position.clone() : this.capPosition(cell).add(new THREE.Vector3(0, .055, 0));
       const previewClusterId = isCluster ? label.dataset.cluster : cell?.clusterId;
+      const inFocalTerritory = !focalViewport || (!isRelation && previewClusterId === focusClusterId);
+      if (!inFocalTerritory || isRelation) label.setAttribute('aria-hidden', 'true');
+      else label.removeAttribute('aria-hidden');
+      if (label.matches('button')) label.tabIndex = inFocalTerritory ? 0 : -1;
+      if (!inFocalTerritory) { label.style.opacity = '0'; continue; }
       if (this.clusterDrag && this.clusterDrag.id === previewClusterId) p.add(axial(this.clusterDrag.delta.q, this.clusterDrag.delta.r, 0));
       if (isCluster) p.y = .6;
       p.project(this.camera);
-      let left = (p.x * .5 + .5) * this.canvas.clientWidth; let top = (-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? (innerWidth < 700 ? -30 : -68) : 0);
+      let left = (p.x * .5 + .5) * this.canvas.clientWidth; let top = (-p.y * .5 + .5) * this.canvas.clientHeight + (isCluster ? (focalViewport ? -42 : innerWidth < 700 ? -30 : -68) : 0);
       const mobileClusterVisible = !isCluster || innerWidth >= 700 || (Math.abs(p.x) < 1.04 && Math.abs(p.y) < 1.04);
       if (isCluster && innerWidth < 700) { const halfWidth = Math.max(72, label.offsetWidth / 2 + 8); left = THREE.MathUtils.clamp(left, halfWidth, this.canvas.clientWidth - halfWidth); top = THREE.MathUtils.clamp(top, 222, this.canvas.clientHeight - 120); }
-      if (isCluster) top -= innerWidth < 700 ? 10 : 28;
+      if (isCluster) top -= focalViewport ? 12 : innerWidth < 700 ? 10 : 28;
       label.style.left = `${left}px`; label.style.top = `${top}px`;
       if (isCluster) label.style.opacity = mobileClusterVisible ? '1' : '0';
       if (isRelation) label.style.opacity = innerWidth < 700 ? '.88' : '1';
@@ -708,6 +756,11 @@ export class HexMapThreeView {
     }
     if (innerWidth < 700) this.resolveMobileLabelCollisions();
     this.resolveEditorialLabelCollisions();
+    if (focalViewport) {
+      for (const label of this.labels.querySelectorAll('.three-cluster-label:not([aria-hidden="true"])')) {
+        label.style.top = `${THREE.MathUtils.clamp(Number.parseFloat(label.style.top), 28, this.canvas.clientHeight - 28)}px`;
+      }
+    }
   }
 
   resolveMobileLabelCollisions() {
