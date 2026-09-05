@@ -3,6 +3,7 @@
 ## Não publicado — 2026-09-05
 
 - corrigida a ordem de navegação: comandos globais agora vêm antes das dezenas de elementos do canvas;
+- em projeto vazio, “Adicionar conceito” agora prepara e foca o canvas sem criar acidentalmente um hexágono sob o próprio botão;
 - drawer, busca, ajuda e tabs receberam entrada, retorno e navegação por teclado previsíveis;
 - Busca e Configurações voltaram a ser alcançáveis no menu de overflow mobile;
 - o mapa 2D preserva o item selecionado ao abrir o drawer; a cena 3D reserva espaço em desktop largo e, em larguras intermediárias, posiciona o drawer no lado oposto ao item acionado;

@@ -72,6 +72,7 @@ A dica superior agora se aposenta após uso real e reaparece apenas quando uma f
 - `previews/audit/3d-mobile-390.png`
 - `previews/audit/3d-mobile-drawer-390.png`
 - `previews/audit/mobile-overflow-390.png`
+- `previews/audit/3d-context-loss-fallback.png`
 
 ## Gates
 
@@ -80,6 +81,7 @@ A dica superior agora se aposenta após uso real e reaparece apenas quando uma f
 - `npm run validate`: estrutura, sintaxe, Python, schema, skills, instalação, MCP, build inline, navegador, local-first e release;
 - `screenshot.py`: executado com sucesso no macOS após o reparo;
 - `previews/browser-report.json`: evidência estruturada da rodada.
+- contraprova posterior em origem HTTPS controlada: persistência do modo 3D e fallback 2D após perda deliberada de WebGL.
 
 ## Limites externos, não tratados como falsos positivos
 

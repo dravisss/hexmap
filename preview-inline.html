@@ -7724,8 +7724,17 @@ function renderEmptyState() {
     <p>Adicione o primeiro conceito no canvas ou abra a pasta onde suas notas já vivem.</p>
     <div class="empty-state-actions"><button class="primary" id="emptyAddHex">Adicionar conceito</button><button id="emptyOpenProject">Abrir projeto</button></div>
     <span class="empty-state-hint">Dica: pressione H para adicionar um hexágono.</span>`;
-  $('#emptyAddHex')?.addEventListener('click', () => { setTool('add'); showToast('Clique no canvas para posicionar o primeiro conceito'); });
-  $('#emptyOpenProject')?.addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render(); });
+  $('#emptyAddHex')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setTool('add');
+    empty.hidden = true;
+    workspace.focus();
+    showToast('Clique no canvas para posicionar o primeiro conceito');
+  });
+  $('#emptyOpenProject')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; render();
+  });
 }
 
 function renderRecoveryBanner() {

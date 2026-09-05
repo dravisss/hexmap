@@ -9,6 +9,10 @@
   "auto_route_hard_collisions": 0,
   "auto_route_crossings": 0,
   "governance_label_stable_after_small_move": true,
+  "empty_project_action_visible": true,
+  "empty_project_cta_waits_for_canvas": true,
+  "empty_project_canvas_receives_focus": true,
+  "empty_project_first_hex_created": true,
   "three_cluster_click_opens_drawer": true,
   "three_cluster_color_changed": true,
   "three_hex_color_changed": true,
@@ -126,5 +130,9 @@
   "tablet_overflow_menu": true,
   "presentation_read_only": true,
   "presentation_chrome_clean": true,
+  "view_mode_persists_on_normal_origin": true,
+  "three_context_loss_hook_called": true,
+  "three_context_loss_falls_back_to_2d": true,
+  "three_context_loss_explained": true,
   "errors": []
 }

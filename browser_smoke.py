@@ -77,6 +77,24 @@ with sync_playwright() as p:
     page.evaluate('(value) => HexMapStudio.setMap(value, {fit: false})', initial_map)
     page.wait_for_timeout(180)
 
+    print('STAGE empty-project first action', flush=True)
+    empty_map = json.loads(json.dumps(initial_map))
+    empty_map['hexagons'] = []
+    empty_map['clusters'] = []
+    empty_map['relations'] = []
+    empty_map['annotations'] = []
+    page.evaluate('(value) => HexMapStudio.setMap(value)', empty_map)
+    page.wait_for_timeout(160)
+    report['empty_project_action_visible'] = page.locator('#canvasEmptyState').is_visible() and page.locator('#emptyAddHex').is_visible()
+    page.locator('#emptyAddHex').click(); page.wait_for_timeout(100)
+    report['empty_project_cta_waits_for_canvas'] = page.locator('.hex-node').count() == 0 and page.locator('#canvasEmptyState').is_hidden()
+    report['empty_project_canvas_receives_focus'] = page.evaluate('document.activeElement?.id === "workspace"')
+    page.screenshot(path=str(audit / 'empty-project-armed.png'))
+    page.mouse.click(760, 520); page.wait_for_timeout(180)
+    report['empty_project_first_hex_created'] = page.locator('.hex-node').count() == 1 and page.locator('#drawer').is_visible()
+    page.evaluate('(value) => HexMapStudio.setMap(value)', initial_map)
+    page.wait_for_timeout(180)
+
     print('STAGE 3d cluster and color editing', flush=True)
     page.locator('#viewModeBtn').click()
     page.wait_for_timeout(520)
@@ -554,6 +572,29 @@ with sync_playwright() as p:
     page.screenshot(path=str(audit / 'presentation-tablet.png'))
     page.locator('#presentationBtn').click()
 
+    print('STAGE 3d context-loss fallback', flush=True)
+    qa_page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    qa_errors = []
+    qa_page.on('console', lambda msg: qa_errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    qa_page.on('pageerror', lambda exc: qa_errors.append(f'pageerror:{exc}'))
+    qa_page.route('https://hexmap.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    qa_page.goto('https://hexmap.test/?qa=1', wait_until='load')
+    qa_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '3d')")
+    qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(520)
+    report['view_mode_persists_on_normal_origin'] = qa_page.locator('html').get_attribute('data-view-mode') == '3d'
+    report['three_context_loss_hook_called'] = qa_page.evaluate('HexMapStudio.forceThreeContextLossForQA()')
+    qa_page.wait_for_timeout(320)
+    report['three_context_loss_falls_back_to_2d'] = (
+        qa_page.locator('#viewModeBtn').is_hidden()
+        and qa_page.locator('#threeViewport').is_hidden()
+        and qa_page.locator('.hex-node').count() == 48
+        and qa_page.locator('html').get_attribute('data-view-mode') == '2d'
+    )
+    report['three_context_loss_explained'] = 'mapa completo continua no modo 2D' in qa_page.locator('#toast').inner_text()
+    qa_page.screenshot(path=str(audit / '3d-context-loss-fallback.png'))
+    errors.extend(qa_errors)
+    qa_page.close()
+
     # localStorage is exercised by the application when served from a normal origin;
     # navigation to local origins is blocked in this execution environment.
 
@@ -571,6 +612,10 @@ assert report['initial_annotations'] == 0
 assert report['global_controls_precede_canvas'] is True
 assert report['governance_label_above'] is True
 assert report['governance_label_stable_after_small_move'] is True
+assert report['empty_project_action_visible'] is True
+assert report['empty_project_cta_waits_for_canvas'] is True
+assert report['empty_project_canvas_receives_focus'] is True
+assert report['empty_project_first_hex_created'] is True
 assert report['auto_route_hard_collisions'] == 0
 assert report['three_cluster_click_opens_drawer'] is True
 assert report['three_cluster_color_changed'] is True
@@ -665,4 +710,8 @@ assert report['closed_drawer_hidden'] is True
 assert report['tablet_overflow_menu'] is True
 assert report['presentation_read_only'] is True
 assert report['presentation_chrome_clean'] is True
+assert report['view_mode_persists_on_normal_origin'] is True
+assert report['three_context_loss_hook_called'] is True
+assert report['three_context_loss_falls_back_to_2d'] is True
+assert report['three_context_loss_explained'] is True
 assert report['errors'] == []
