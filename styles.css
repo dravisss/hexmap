@@ -373,6 +373,7 @@ html[data-view-mode="3d"] .drawer:not(.wide):not(.focus) .drawer-tab { min-width
 .drawer-section.compact { margin-top: 12px; }
 .drawer-section h3 { margin: 0 0 9px; color: #84786d; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; }
 .field-label { display: flex; justify-content: space-between; margin-bottom: 6px; color: #877b70; font-size: 8.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.field-label output { letter-spacing: 0; text-transform: none; }
 .field-input, .field-textarea { width: 100%; border: 1px solid rgba(74,61,51,.11); border-radius: 12px; background: rgba(255,255,255,.66); color: #302b27; outline: 0; }
 .field-input { height: 40px; padding: 0 12px; }
 .field-textarea { min-height: 94px; padding: 11px 12px; resize: vertical; line-height: 1.45; }
@@ -388,6 +389,9 @@ html[data-view-mode="3d"] .drawer:not(.wide):not(.focus) .drawer-tab { min-width
 .inline-actions > .field-input { flex: 1; }
 .inline-actions button, .new-field-form button { min-height: 38px; border: 0; border-radius: 10px; padding: 0 12px; background: rgba(73,59,48,.08); cursor: pointer; font-size: 10px; font-weight: 750; }
 .new-field-form { display: grid; gap: 8px; }
+.new-field-form > .field-label { margin: 5px 0 -2px; }
+.new-field-form > label:not(.field-label) { display: grid; gap: 2px; }
+.new-field-form > label[hidden] { display: none; }
 .new-field-form button.primary { background: #312c28; color: white; }
 .metric-grid, .routing-metrics { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; margin-top: 18px; }
 .metric-grid div, .routing-metrics div { padding: 10px; border: 1px solid rgba(73,59,48,.07); border-radius: 12px; background: rgba(255,255,255,.55); }

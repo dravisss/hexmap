@@ -96,6 +96,118 @@ with sync_playwright() as p:
     page.evaluate('(value) => HexMapStudio.setMap(value)', initial_map)
     page.wait_for_timeout(180)
 
+    print('STAGE desktop project creation and editing integrity', flush=True)
+    creation_page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    creation_errors = []
+    creation_page.on('console', lambda msg: creation_errors.append(f'creation-console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    creation_page.on('pageerror', lambda exc: creation_errors.append(f'creation-pageerror:{exc}'))
+    creation_page.route('https://hexmap-creation.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    creation_page.goto('https://hexmap-creation.test/?qa=1', wait_until='load')
+    creation_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d')")
+    creation_page.reload(wait_until='load'); creation_page.wait_for_timeout(420)
+    original_project = creation_page.evaluate('''() => ({
+      title: HexMapStudio.getMap().title,
+      hexagons: HexMapStudio.getMap().hexagons.length,
+      relations: HexMapStudio.getMap().relations.length,
+    })''')
+
+    creation_page.locator('#projectBtn').click(); creation_page.wait_for_timeout(100)
+    creation_page.locator('#newProjectBtn').click(); creation_page.wait_for_timeout(120)
+    report['desktop_new_project_cancel_named'] = creation_page.locator('#welcomeClose').inner_text() == 'Cancelar'
+    report['desktop_new_project_title_starts_blank'] = creation_page.locator('#welcomeProjectTitle').input_value() == ''
+    creation_page.screenshot(path=str(audit / 'desktop-project-creation.png'))
+    creation_page.locator('#welcomeClose').click(); creation_page.wait_for_timeout(120)
+    report['desktop_new_project_cancel_preserves_map'] = creation_page.evaluate('''(before) => {
+      const map = HexMapStudio.getMap();
+      return map.title === before.title && map.hexagons.length === before.hexagons && map.relations.length === before.relations;
+    }''', original_project)
+
+    creation_page.locator('#newProjectBtn').click(); creation_page.wait_for_timeout(90)
+    creation_page.locator('[data-start-mode="journey"]').click(); creation_page.wait_for_timeout(300)
+    report['desktop_journey_uses_specific_default'] = creation_page.evaluate('''() => {
+      const map = HexMapStudio.getMap();
+      return map.title === 'Jornada e caminhos' && map.hexagons.length === 6 && map.relations.length === 5;
+    }''')
+    report['desktop_new_project_resets_tool'] = 'active' in (creation_page.locator('.tool[data-tool="move"]').get_attribute('class') or '')
+    report['desktop_new_project_explains_undo'] = 'Desfazer' in creation_page.locator('#toast').inner_text()
+    creation_page.keyboard.press('Meta+z'); creation_page.wait_for_timeout(180)
+    report['desktop_new_project_is_undoable'] = creation_page.evaluate('''(before) => {
+      const map = HexMapStudio.getMap();
+      return map.title === before.title && map.hexagons.length === before.hexagons && map.relations.length === before.relations;
+    }''', original_project)
+
+    creation_page.locator('#projectBtn').click(); creation_page.wait_for_timeout(80)
+    creation_page.locator('#newProjectBtn').click(); creation_page.wait_for_timeout(80)
+    creation_page.locator('#welcomeProjectTitle').fill('Estratégia 2027')
+    creation_page.locator('[data-start-mode="empty"]').click(); creation_page.wait_for_timeout(180)
+    report['desktop_custom_empty_project_named'] = creation_page.evaluate('HexMapStudio.getMap().title') == 'Estratégia 2027'
+    report['desktop_empty_hint_visible'] = creation_page.locator('#canvasEmptyState').is_visible()
+    creation_page.keyboard.press('h'); creation_page.wait_for_timeout(100)
+    report['desktop_empty_keyboard_arms_canvas'] = creation_page.locator('#canvasEmptyState').is_hidden() and creation_page.evaluate('document.activeElement?.id === "workspace"')
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(100)
+    report['desktop_empty_escape_disarms_canvas'] = creation_page.locator('#canvasEmptyState').is_visible() and 'active' in (creation_page.locator('.tool[data-tool="move"]').get_attribute('class') or '')
+    creation_page.keyboard.press('h'); creation_page.mouse.click(650, 470); creation_page.wait_for_timeout(180)
+    created_entity_id = creation_page.evaluate('HexMapStudio.getMap().hexagons[0].id')
+    original_entity_title = creation_page.evaluate('(id) => HexMapStudio.getMap().hexagons.find((item) => item.id === id).title', created_entity_id)
+    creation_page.locator('#entityTitle').fill('Decisão central')
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(160)
+    report['desktop_escape_commits_text_edit'] = creation_page.evaluate('(id) => HexMapStudio.getMap().hexagons.find((item) => item.id === id).title', created_entity_id) == 'Decisão central' and creation_page.locator('#drawer').is_hidden()
+    creation_page.keyboard.press('Meta+z'); creation_page.wait_for_timeout(140)
+    report['desktop_escape_edit_is_undoable'] = creation_page.evaluate('(id) => HexMapStudio.getMap().hexagons.find((item) => item.id === id).title', created_entity_id) == original_entity_title
+
+    creation_page.evaluate('(id) => HexMapStudio.selectHexagon(id)', created_entity_id); creation_page.wait_for_timeout(90)
+    creation_page.locator('[data-drawer-tab="fields"]').click(); creation_page.wait_for_timeout(80)
+    report['desktop_field_options_progressive'] = creation_page.locator('#newFieldOptionsGroup').is_hidden()
+    creation_page.locator('#newFieldType').select_option('select'); creation_page.wait_for_timeout(60)
+    report['desktop_field_options_revealed'] = creation_page.locator('#newFieldOptionsGroup').is_visible()
+    creation_page.locator('#newFieldLabel').fill('Etapa')
+    creation_page.locator('#newFieldOptions').fill('Planejado, Em andamento, Concluído')
+    creation_page.locator('#newFieldOptions').press('Enter'); creation_page.wait_for_timeout(120)
+    report['desktop_field_enter_creates'] = creation_page.evaluate('HexMapStudio.getMap().fieldDefinitions.some((field) => field.key === "etapa")')
+    creation_page.locator('[data-custom-field="etapa"]').select_option('Em andamento')
+    creation_page.locator('[data-custom-field="etapa"]').dispatch_event('change'); creation_page.wait_for_timeout(100)
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(80)
+    creation_page.locator('#mapSettingsBtn').click(); creation_page.locator('[data-drawer-tab="fields"]').click(); creation_page.wait_for_timeout(80)
+    creation_page.locator('[data-delete-field="etapa"]').click(); creation_page.wait_for_timeout(110)
+    field_delete_toast = creation_page.locator('#toast').inner_text()
+    report['desktop_field_delete_explains_impact'] = '1 valor preenchido' in field_delete_toast and 'Desfazer' in field_delete_toast
+    report['desktop_field_delete_removes_definition_and_value'] = creation_page.evaluate('''(id) => {
+      const map = HexMapStudio.getMap();
+      return !map.fieldDefinitions.some((field) => field.key === 'etapa') && map.hexagons.find((item) => item.id === id).fields.etapa === undefined;
+    }''', created_entity_id)
+    creation_page.keyboard.press('Meta+z'); creation_page.wait_for_timeout(140)
+    report['desktop_field_delete_is_undoable'] = creation_page.evaluate('''(id) => {
+      const map = HexMapStudio.getMap();
+      return map.fieldDefinitions.some((field) => field.key === 'etapa') && map.hexagons.find((item) => item.id === id).fields.etapa === 'Em andamento';
+    }''', created_entity_id)
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(80)
+
+    creation_page.locator('[data-tool="text"]').click(); creation_page.mouse.click(1010, 650); creation_page.wait_for_timeout(140)
+    annotation_id = creation_page.evaluate('HexMapStudio.getMap().annotations[0].id')
+    creation_page.locator('[data-drawer-tab="appearance"]').click(); creation_page.wait_for_timeout(70)
+    annotation_width_before = creation_page.evaluate('(id) => HexMapStudio.getMap().annotations.find((item) => item.id === id).width', annotation_id)
+    creation_page.locator('#annotationWidth').focus(); creation_page.locator('#annotationWidth').press('ArrowRight'); creation_page.wait_for_timeout(80)
+    annotation_width_after = creation_page.evaluate('(id) => HexMapStudio.getMap().annotations.find((item) => item.id === id).width', annotation_id)
+    report['desktop_annotation_range_has_value'] = creation_page.locator('#annotationWidthValue').inner_text() == f'{int(annotation_width_after)}px'
+    report['desktop_annotation_range_retains_focus'] = creation_page.evaluate('document.activeElement?.id === "annotationWidth"')
+    creation_page.screenshot(path=str(audit / 'desktop-editing-integrity.png'))
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(80)
+    creation_page.keyboard.press('Meta+z'); creation_page.wait_for_timeout(120)
+    report['desktop_annotation_range_is_undoable'] = annotation_width_after > annotation_width_before and creation_page.evaluate('(id) => HexMapStudio.getMap().annotations.find((item) => item.id === id).width', annotation_id) == annotation_width_before
+
+    creation_page.evaluate('(id) => HexMapStudio.selectHexagon(id)', created_entity_id); creation_page.wait_for_timeout(80)
+    creation_page.locator('[data-drawer-tab="appearance"]').click(); creation_page.wait_for_timeout(70)
+    overlay_before = creation_page.evaluate('(id) => HexMapStudio.getMap().hexagons.find((item) => item.id === id).visual.image.overlay', created_entity_id)
+    creation_page.locator('#imageOverlay').focus(); creation_page.locator('#imageOverlay').press('ArrowRight'); creation_page.wait_for_timeout(80)
+    overlay_after = creation_page.evaluate('(id) => HexMapStudio.getMap().hexagons.find((item) => item.id === id).visual.image.overlay', created_entity_id)
+    report['desktop_overlay_range_has_value'] = creation_page.locator('#imageOverlayValue').inner_text() == f'{round(overlay_after * 100)}%'
+    report['desktop_overlay_range_retains_focus'] = creation_page.evaluate('document.activeElement?.id === "imageOverlay"')
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(80)
+    creation_page.keyboard.press('Meta+z'); creation_page.wait_for_timeout(120)
+    report['desktop_overlay_range_is_undoable'] = overlay_after > overlay_before and creation_page.evaluate('(id) => HexMapStudio.getMap().hexagons.find((item) => item.id === id).visual.image.overlay', created_entity_id) == overlay_before
+    errors.extend(creation_errors)
+    creation_page.close()
+
     print('STAGE 3d cluster and color editing', flush=True)
     page.locator('#viewModeBtn').click()
     page.wait_for_timeout(520)
@@ -279,6 +391,12 @@ with sync_playwright() as p:
     page.wait_for_timeout(220)
     report['relation_drawer'] = page.locator('#routingBend').count() == 1
     report['routing_handle'] = page.locator('[data-relation-handle="r1"]').count() == 1
+    routing_bend_before = float(page.locator('#routingBend').input_value())
+    page.locator('#routingBend').focus(); page.locator('#routingBend').press('ArrowRight'); page.wait_for_timeout(80)
+    routing_bend_after = page.evaluate('HexMapStudio.getMap().relations.find((item) => item.id === "r1").routing.offset.perpendicular')
+    report['desktop_routing_range_keyboard_updates'] = routing_bend_after > routing_bend_before and page.locator('#routingMode').input_value() == 'assisted'
+    report['desktop_routing_range_retains_focus'] = page.evaluate('document.activeElement?.id === "routingBend"')
+    page.locator('#resetRouting').click(); page.wait_for_timeout(120)
     path_before = page.locator('[data-relation="r1"] .relation-path').get_attribute('d')
     page.locator('#flipRouting').click(); page.wait_for_timeout(200)
     path_after = page.locator('[data-relation="r1"] .relation-path').get_attribute('d')
@@ -471,6 +589,9 @@ with sync_playwright() as p:
     report['dirty_workspace_blocks_json_import'] = page.evaluate('HexMapStudio.workspace().connected && HexMapStudio.getMap().hexagons.some((item) => item.title === "Autonomia revisada entre leituras")') and 'Exporte o bundle' in page.locator('#toast').inner_text()
     page.locator('#resetBtn').evaluate('e => e.click()'); page.wait_for_timeout(120)
     report['dirty_workspace_blocks_reset'] = page.evaluate('HexMapStudio.workspace().connected && HexMapStudio.getMap().activeViewId') == new_view_id
+    page.locator('#projectBtn').click(); page.wait_for_timeout(80)
+    page.locator('#newProjectBtn').click(); page.wait_for_timeout(100)
+    report['dirty_workspace_blocks_new_project'] = page.locator('#welcomeOverlay').is_hidden() and page.evaluate('HexMapStudio.workspace().connected && HexMapStudio.getMap().activeViewId') == new_view_id and 'Exporte o bundle' in page.locator('#toast').inner_text()
 
     page.locator('#projectBtn').click(); page.wait_for_timeout(100)
     page.locator('#detachWorkspace').click(); page.wait_for_timeout(100)
@@ -1340,6 +1461,31 @@ assert report['empty_project_action_visible'] is True
 assert report['empty_project_cta_waits_for_canvas'] is True
 assert report['empty_project_canvas_receives_focus'] is True
 assert report['empty_project_first_hex_created'] is True
+assert report['desktop_new_project_cancel_named'] is True
+assert report['desktop_new_project_title_starts_blank'] is True
+assert report['desktop_new_project_cancel_preserves_map'] is True
+assert report['desktop_journey_uses_specific_default'] is True
+assert report['desktop_new_project_resets_tool'] is True
+assert report['desktop_new_project_explains_undo'] is True
+assert report['desktop_new_project_is_undoable'] is True
+assert report['desktop_custom_empty_project_named'] is True
+assert report['desktop_empty_hint_visible'] is True
+assert report['desktop_empty_keyboard_arms_canvas'] is True
+assert report['desktop_empty_escape_disarms_canvas'] is True
+assert report['desktop_escape_commits_text_edit'] is True
+assert report['desktop_escape_edit_is_undoable'] is True
+assert report['desktop_field_options_progressive'] is True
+assert report['desktop_field_options_revealed'] is True
+assert report['desktop_field_enter_creates'] is True
+assert report['desktop_field_delete_explains_impact'] is True
+assert report['desktop_field_delete_removes_definition_and_value'] is True
+assert report['desktop_field_delete_is_undoable'] is True
+assert report['desktop_annotation_range_has_value'] is True
+assert report['desktop_annotation_range_retains_focus'] is True
+assert report['desktop_annotation_range_is_undoable'] is True
+assert report['desktop_overlay_range_has_value'] is True
+assert report['desktop_overlay_range_retains_focus'] is True
+assert report['desktop_overlay_range_is_undoable'] is True
 assert report['auto_route_hard_collisions'] == 0
 assert report['three_cluster_click_opens_drawer'] is True
 assert report['three_cluster_color_changed'] is True
@@ -1368,6 +1514,8 @@ assert report['image_uploaded'] is True
 assert report['image_mode'] == 'icon'
 assert report['relation_drawer'] is True
 assert report['routing_handle'] is True
+assert report['desktop_routing_range_keyboard_updates'] is True
+assert report['desktop_routing_range_retains_focus'] is True
 assert report['manual_curve_flip'] is True
 assert report['routing_mode_after_flip'] == 'assisted'
 assert report['routing_reset_auto'] == 'auto'
@@ -1410,6 +1558,7 @@ assert report['workspace_bundle_export_marks_clean'] is True
 assert report['workspace_bundle_dirty_announced'] is True
 assert report['dirty_workspace_blocks_json_import'] is True
 assert report['dirty_workspace_blocks_reset'] is True
+assert report['dirty_workspace_blocks_new_project'] is True
 assert report['dirty_workspace_blocks_detach'] is True
 assert report['workspace_content_survives_view_switch'] is True
 assert report['workspace_default_view_preserved'] is True

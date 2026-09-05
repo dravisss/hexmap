@@ -382,6 +382,7 @@ html[data-view-mode="3d"] .drawer:not(.wide):not(.focus) .drawer-tab { min-width
 .drawer-section.compact { margin-top: 12px; }
 .drawer-section h3 { margin: 0 0 9px; color: #84786d; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; }
 .field-label { display: flex; justify-content: space-between; margin-bottom: 6px; color: #877b70; font-size: 8.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.field-label output { letter-spacing: 0; text-transform: none; }
 .field-input, .field-textarea { width: 100%; border: 1px solid rgba(74,61,51,.11); border-radius: 12px; background: rgba(255,255,255,.66); color: #302b27; outline: 0; }
 .field-input { height: 40px; padding: 0 12px; }
 .field-textarea { min-height: 94px; padding: 11px 12px; resize: vertical; line-height: 1.45; }
@@ -397,6 +398,9 @@ html[data-view-mode="3d"] .drawer:not(.wide):not(.focus) .drawer-tab { min-width
 .inline-actions > .field-input { flex: 1; }
 .inline-actions button, .new-field-form button { min-height: 38px; border: 0; border-radius: 10px; padding: 0 12px; background: rgba(73,59,48,.08); cursor: pointer; font-size: 10px; font-weight: 750; }
 .new-field-form { display: grid; gap: 8px; }
+.new-field-form > .field-label { margin: 5px 0 -2px; }
+.new-field-form > label:not(.field-label) { display: grid; gap: 2px; }
+.new-field-form > label[hidden] { display: none; }
 .new-field-form button.primary { background: #312c28; color: white; }
 .metric-grid, .routing-metrics { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; margin-top: 18px; }
 .metric-grid div, .routing-metrics div { padding: 10px; border: 1px solid rgba(73,59,48,.07); border-radius: 12px; background: rgba(255,255,255,.55); }
@@ -814,7 +818,7 @@ button:focus-visible, select:focus-visible, .hex-node:focus-visible, [tabindex]:
     <div class="welcome-overlay" id="welcomeOverlay" hidden>
       <section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle" aria-describedby="welcomeDescription">
         <div class="welcome-brand"><span class="brand-mark">⬢</span><span>HEXAMAP STUDIO</span><span class="welcome-version">V10</span></div>
-        <div class="welcome-copy"><p class="eyebrow">UM ESPAÇO PARA PENSAR COM FORMA</p><h1 id="welcomeTitle">O que você quer mapear?</h1><p id="welcomeDescription">Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.</p><label class="welcome-title-field" for="welcomeProjectTitle"><span>Nome do projeto <em>(opcional)</em></span><input id="welcomeProjectTitle" value="Meu primeiro mapa" autocomplete="off" /></label></div>
+        <div class="welcome-copy"><p class="eyebrow">UM ESPAÇO PARA PENSAR COM FORMA</p><h1 id="welcomeTitle">O que você quer mapear?</h1><p id="welcomeDescription">Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.</p><label class="welcome-title-field" for="welcomeProjectTitle"><span>Nome do projeto <em>(opcional)</em></span><input id="welcomeProjectTitle" placeholder="Ex.: Estratégia 2027" autocomplete="off" /></label></div>
         <div class="welcome-options" role="list">
           <button class="welcome-option featured" data-start-mode="empty"><span class="option-icon">＋</span><span><strong>Projeto vazio</strong><small>Para começar do zero, no seu ritmo.</small></span><span class="option-arrow">→</span></button>
           <button class="welcome-option" data-start-mode="template"><span class="option-icon">✦</span><span><strong>Sistema e territórios</strong><small>Organize elementos em grupos e conecte suas relações.</small></span><span class="option-arrow">→</span></button>
@@ -7950,8 +7954,9 @@ function renderEmptyState() {
   const empty = $('#canvasEmptyState');
   if (!empty) return;
   const isEmpty = state.map.hexagons.length === 0 && state.map.annotations.length === 0;
-  empty.hidden = !isEmpty || state.presentation;
-  if (!isEmpty) return;
+  const firstActionArmed = isEmpty && ['add', 'text'].includes(state.tool);
+  empty.hidden = !isEmpty || state.presentation || firstActionArmed;
+  if (!isEmpty || firstActionArmed) return;
   const connected = state.workspace?.directoryHandle;
   empty.innerHTML = `<div class="empty-state-mark" aria-hidden="true">⬢</div>
     <p class="eyebrow">${connected ? 'PASTA CONECTADA' : 'PROJETO NOVO'}</p>
@@ -8103,28 +8108,39 @@ function bindCustomFieldInputs(owner) {
 }
 
 function newFieldForm() {
-  return `<div class="new-field-form">
-    <input class="field-input" id="newFieldLabel" placeholder="Nome do novo campo">
+  return `<form class="new-field-form" id="newFieldForm">
+    <label class="field-label" for="newFieldLabel">Nome do campo</label>
+    <input class="field-input" id="newFieldLabel" placeholder="Ex.: Responsável" autocomplete="off">
+    <label class="field-label" for="newFieldType">Tipo de conteúdo</label>
     <select class="field-input" id="newFieldType">
       <option value="text">Texto curto</option><option value="long-text">Texto longo</option><option value="markdown">Markdown</option>
       <option value="number">Número</option><option value="date">Data</option><option value="boolean">Booleano</option>
       <option value="select">Seleção</option><option value="multi-select">Seleção múltipla</option><option value="url">URL</option><option value="color">Cor</option><option value="image">Imagem / URL</option>
     </select>
-    <input class="field-input" id="newFieldOptions" placeholder="Opções separadas por vírgula (para seleção)">
-    <button class="primary" id="createFieldDefinition">Criar campo</button>
-  </div>`;
+    <label id="newFieldOptionsGroup" hidden><span class="field-label">Opções</span><input class="field-input" id="newFieldOptions" placeholder="Planejado, Em andamento, Concluído" aria-describedby="newFieldOptionsHelp"><span class="field-help" id="newFieldOptionsHelp">Separe as opções por vírgula.</span></label>
+    <button type="submit" class="primary" id="createFieldDefinition">Criar campo</button>
+  </form>`;
 }
 
 function bindNewFieldForm() {
-  $('#createFieldDefinition')?.addEventListener('click', () => {
+  const form = $('#newFieldForm');
+  const typeInput = $('#newFieldType');
+  const optionsGroup = $('#newFieldOptionsGroup');
+  if (!form || !typeInput || !optionsGroup) return;
+  const updateOptionsVisibility = () => { optionsGroup.hidden = !['select', 'multi-select'].includes(typeInput.value); };
+  typeInput.addEventListener('change', updateOptionsVisibility);
+  updateOptionsVisibility();
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
     const label = $('#newFieldLabel').value.trim();
     if (!label) { showToast('Dê um nome ao campo'); return; }
+    const type = typeInput.value;
+    const options = $('#newFieldOptions').value.split(',').map((value) => value.trim()).filter(Boolean);
+    if (['select', 'multi-select'].includes(type) && !options.length) { showToast('Adicione ao menos uma opção'); $('#newFieldOptions').focus(); return; }
     const before = mapSnapshot();
     let key = slugify(label);
     let suffix = 2;
     while (state.map.fieldDefinitions.some((field) => field.key === key)) key = `${slugify(label)}-${suffix++}`;
-    const type = $('#newFieldType').value;
-    const options = $('#newFieldOptions').value.split(',').map((value) => value.trim()).filter(Boolean);
     state.map.fieldDefinitions.push({ key, label, type, ...(['select','multi-select'].includes(type) ? { options } : {}) });
     remember(before);
     showToast(`Campo “${label}” criado`);
@@ -8261,7 +8277,7 @@ function renderEntityDrawer(entity) {
       </select></div>
       <div class="drawer-section"><label class="field-label" for="imageUrl">Imagem — URL ou data URI</label><input class="field-input" id="imageUrl" value="${escapeAttr(visual.image?.src || '')}" placeholder="https://… ou assets/imagem.webp"><div class="inline-actions"><button id="uploadImage">Carregar imagem</button><button id="removeImage">Remover</button></div></div>
       <div class="drawer-section split-fields"><div><label class="field-label" for="imageFit">Ajuste</label><select class="field-input" id="imageFit"><option value="cover" ${(visual.image?.fit || 'cover') === 'cover' ? 'selected' : ''}>Cobrir</option><option value="contain" ${visual.image?.fit === 'contain' ? 'selected' : ''}>Conter</option></select></div><div><label class="field-label" for="imagePosition">Posição</label><input class="field-input" id="imagePosition" value="${escapeAttr(visual.image?.position || '50% 50%')}"></div></div>
-      <div class="drawer-section"><label class="field-label" for="imageOverlay">Overlay do texto <span>${Math.round((visual.image?.overlay ?? .38) * 100)}%</span></label><input type="range" min="0" max="0.85" step="0.01" id="imageOverlay" value="${visual.image?.overlay ?? .38}"></div>`;
+      <div class="drawer-section"><label class="field-label" for="imageOverlay">Overlay do texto <output id="imageOverlayValue">${Math.round((visual.image?.overlay ?? .38) * 100)}%</output></label><input type="range" min="0" max="0.85" step="0.01" id="imageOverlay" value="${visual.image?.overlay ?? .38}"></div>`;
   } else {
     const axisValues = axisValuesOf(entity);
     panel = `<div class="metric-grid"><div><span>Cluster</span><strong>${cluster ? escapeHtml(cluster.title) : 'nenhum'}</strong></div><div><span>Vizinhos</span><strong>${adjacent.length}</strong></div><div><span>${state.map.layout.type === 'axes' ? 'X / Y' : 'Coordenada'}</span><strong>${axisValues ? `${axisValues.x.toFixed(1)} / ${axisValues.y.toFixed(1)}` : `${entity.q}, ${entity.r}`}</strong></div></div>
@@ -8288,9 +8304,22 @@ function renderEntityDrawer(entity) {
     $('#imageFit').addEventListener('change', () => { const before = mapSnapshot(); entity.visual.image.fit = $('#imageFit').value; remember(before); render(); });
     bindTextChange('#imagePosition', entity.visual.image?.position || '50% 50%', (value) => { entity.visual.image.position = value || '50% 50%'; });
     let overlayBefore = null;
-    $('#imageOverlay').addEventListener('pointerdown', () => { overlayBefore = mapSnapshot(); });
-    $('#imageOverlay').addEventListener('input', () => { entity.visual.image.overlay = Number($('#imageOverlay').value); renderNodes(); });
-    $('#imageOverlay').addEventListener('change', () => { if (overlayBefore) remember(overlayBefore); overlayBefore = null; render(); });
+    const overlayInitial = Number(entity.visual.image?.overlay ?? .38);
+    const beginOverlayChange = () => { overlayBefore ||= mapSnapshot(); };
+    $('#imageOverlay').addEventListener('pointerdown', beginOverlayChange);
+    $('#imageOverlay').addEventListener('focus', beginOverlayChange);
+    $('#imageOverlay').addEventListener('input', () => {
+      beginOverlayChange();
+      entity.visual.image.overlay = Number($('#imageOverlay').value);
+      $('#imageOverlayValue').textContent = `${Math.round(entity.visual.image.overlay * 100)}%`;
+      renderNodes();
+    });
+    $('#imageOverlay').addEventListener('change', () => {
+      if (overlayBefore && entity.visual.image.overlay !== overlayInitial) remember(overlayBefore);
+      overlayBefore = null;
+      saveMap();
+      updateActionButtons();
+    });
     $('#uploadImage').addEventListener('click', () => { state.pendingImageEntityId = entity.id; imageInput.click(); });
     $('#removeImage').addEventListener('click', () => { const before = mapSnapshot(); entity.visual.image.src = ''; entity.visual.mode = 'text'; remember(before); render(); });
   } else {
@@ -8368,13 +8397,19 @@ function renderRelationDrawer(relation) {
       sliderBefore ||= mapSnapshot();
       relation.routing.mode = 'assisted';
       relation.routing.offset = { along: Number($('#routingAngle').value), perpendicular: Number($('#routingBend').value) };
+      $('#routingMode').value = 'assisted';
       $('#routingBendValue').textContent = relation.routing.offset.perpendicular.toFixed(2);
       $('#routingAngleValue').textContent = relation.routing.offset.along.toFixed(2);
       renderRelations();
     };
     $('#routingBend').addEventListener('input', updateRoutingFromSliders);
     $('#routingAngle').addEventListener('input', updateRoutingFromSliders);
-    const commitRouting = () => { if (sliderBefore) remember(sliderBefore); sliderBefore = null; render(); };
+    const commitRouting = () => {
+      if (sliderBefore) remember(sliderBefore);
+      sliderBefore = null;
+      saveMap();
+      updateActionButtons();
+    };
     $('#routingBend').addEventListener('change', commitRouting);
     $('#routingAngle').addEventListener('change', commitRouting);
     $('#flipRouting').addEventListener('click', () => { const before = mapSnapshot(); relation.routing.mode = 'assisted'; relation.routing.offset ||= { along: 0, perpendicular: .2 }; relation.routing.offset.perpendicular = -(relation.routing.offset.perpendicular || .22); remember(before); render(); });
@@ -8387,7 +8422,7 @@ function renderAnnotationDrawer(annotation) {
   const tabs = [['content','Conteúdo'],['appearance','Aparência']];
   let panel;
   if (state.drawerTab === 'appearance') {
-    panel = `<div class="drawer-section"><label class="field-label" for="annotationVariant">Estilo</label><select class="field-input" id="annotationVariant"><option value="editorial" ${annotation.style.variant === 'editorial' ? 'selected' : ''}>Editorial</option><option value="note" ${annotation.style.variant === 'note' ? 'selected' : ''}>Nota</option><option value="label" ${annotation.style.variant === 'label' ? 'selected' : ''}>Título solto</option></select></div><div class="drawer-section"><label class="field-label" for="annotationSize">Tamanho</label><input type="range" id="annotationSize" min="12" max="38" value="${annotation.style.fontSize || 17}"></div><div class="drawer-section"><label class="field-label" for="annotationWidth">Largura</label><input type="range" id="annotationWidth" min="180" max="720" value="${annotation.width || 320}"></div><div class="drawer-actions"><button class="danger" id="deleteAnnotation">Excluir texto</button></div>`;
+    panel = `<div class="drawer-section"><label class="field-label" for="annotationVariant">Estilo</label><select class="field-input" id="annotationVariant"><option value="editorial" ${annotation.style.variant === 'editorial' ? 'selected' : ''}>Editorial</option><option value="note" ${annotation.style.variant === 'note' ? 'selected' : ''}>Nota</option><option value="label" ${annotation.style.variant === 'label' ? 'selected' : ''}>Título solto</option></select></div><div class="drawer-section"><label class="field-label" for="annotationSize">Tamanho <output id="annotationSizeValue">${annotation.style.fontSize || 17}px</output></label><input type="range" id="annotationSize" min="12" max="38" value="${annotation.style.fontSize || 17}"></div><div class="drawer-section"><label class="field-label" for="annotationWidth">Largura <output id="annotationWidthValue">${annotation.width || 320}px</output></label><input type="range" id="annotationWidth" min="180" max="720" value="${annotation.width || 320}"></div><div class="drawer-actions"><button class="danger" id="deleteAnnotation">Excluir texto</button></div>`;
   } else {
     panel = state.drawerMode === 'focus'
       ? focusReadingHtml(annotation, { title: annotation.title || 'Anotação', summary: '', tags: [], fields: {} })
@@ -8400,8 +8435,30 @@ function renderAnnotationDrawer(annotation) {
   }
   else {
     $('#annotationVariant').addEventListener('change', () => { const before = mapSnapshot(); annotation.style.variant = $('#annotationVariant').value; remember(before); render(); });
-    $('#annotationSize').addEventListener('input', () => { annotation.style.fontSize = Number($('#annotationSize').value); renderAnnotations(); });
-    $('#annotationWidth').addEventListener('input', () => { annotation.width = Number($('#annotationWidth').value); renderAnnotations(); });
+    const bindAnnotationRange = (inputSelector, outputSelector, readValue, writeValue) => {
+      const input = $(inputSelector);
+      const output = $(outputSelector);
+      const initialValue = Number(readValue());
+      let before = null;
+      const begin = () => { before ||= mapSnapshot(); };
+      input.addEventListener('pointerdown', begin);
+      input.addEventListener('focus', begin);
+      input.addEventListener('input', () => {
+        begin();
+        const value = Number(input.value);
+        writeValue(value);
+        output.textContent = `${value}px`;
+        renderAnnotations();
+      });
+      input.addEventListener('change', () => {
+        if (before && Number(readValue()) !== initialValue) remember(before);
+        before = null;
+        saveMap();
+        updateActionButtons();
+      });
+    };
+    bindAnnotationRange('#annotationSize', '#annotationSizeValue', () => annotation.style.fontSize || 17, (value) => { annotation.style.fontSize = value; });
+    bindAnnotationRange('#annotationWidth', '#annotationWidthValue', () => annotation.width || 320, (value) => { annotation.width = value; });
     $('#deleteAnnotation').addEventListener('click', () => deleteAnnotationById(annotation.id));
   }
 }
@@ -8413,7 +8470,7 @@ function renderMapSettings() {
   if (state.drawerTab === 'map') {
     panel = `<div class="drawer-section"><label class="field-label" for="mapTitleInput">Título do mapa</label><input class="field-input title-input" id="mapTitleInput" value="${escapeAttr(state.map.title)}"></div><div class="drawer-section"><label class="field-label" for="mapDescriptionInput">Descrição</label><textarea class="field-textarea" id="mapDescriptionInput">${escapeHtml(state.map.description || '')}</textarea></div><div class="metric-grid"><div><span>Hexágonos</span><strong>${state.map.hexagons.length}</strong></div><div><span>Clusters</span><strong>${state.map.clusters.length}</strong></div><div><span>Schema</span><strong>${state.map.schemaVersion}</strong></div></div>`;
   } else if (state.drawerTab === 'fields') {
-    panel = `<div class="field-definition-list">${state.map.fieldDefinitions.map((field) => `<div class="field-definition"><div><strong>${escapeHtml(field.label)}</strong><span>${escapeHtml(field.key)} · ${escapeHtml(field.type)}</span></div><button data-delete-field="${field.key}" title="Excluir">×</button></div>`).join('')}</div><div class="drawer-section"><h3>Criar campo</h3>${newFieldForm()}</div>`;
+    panel = `<div class="field-definition-list">${state.map.fieldDefinitions.map((field) => `<div class="field-definition"><div><strong>${escapeHtml(field.label)}</strong><span>${escapeHtml(field.key)} · ${escapeHtml(field.type)}</span></div><button data-delete-field="${field.key}" title="Excluir ${escapeAttr(field.label)}" aria-label="Excluir campo ${escapeAttr(field.label)}">×</button></div>`).join('')}</div><div class="drawer-section"><h3>Criar campo</h3>${newFieldForm()}</div>`;
   } else if (state.drawerTab === 'style') {
     const fieldOptions = `<option value="__tags__" ${state.map.styleRules.colorByField === '__tags__' ? 'selected' : ''}>Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}" ${state.map.styleRules.colorByField === field.key ? 'selected' : ''}>${escapeHtml(field.label)}</option>`).join('')}`;
     panel = `<div class="drawer-section"><label class="field-label" for="colorByField">Colorir hexágonos por campo</label><select class="field-input" id="colorByField"><option value="">Cor do cluster</option>${fieldOptions}</select></div>${state.map.styleRules.colorByField ? `<div class="style-legend">${Object.entries(state.map.styleRules.colorMap).map(([value,color]) => `<label><input type="color" data-style-color="${escapeAttr(value)}" value="${escapeAttr(color)}"><strong>${escapeHtml(value)}</strong></label>`).join('')}</div>` : ''}<div class="drawer-section"><label class="field-label" for="groupByField">Formar clusters por campo</label><div class="inline-actions"><select class="field-input" id="groupByField"><option value="">Escolha um campo</option><option value="__tags__">Tags — primeira tag</option>${state.map.fieldDefinitions.map((field) => `<option value="${field.key}">${escapeHtml(field.label)}</option>`).join('')}</select><button id="applyGroupByField">Aplicar</button></div><p class="drawer-note">Reorganiza o mapa a partir do campo escolhido. Para campos múltiplos e tags, o primeiro valor preenchido funciona como chave principal.</p></div>`;
@@ -8429,7 +8486,23 @@ function renderMapSettings() {
   if (state.drawerTab === 'map') { bindTextChange('#mapTitleInput', state.map.title, (value) => { state.map.title = value || 'Mapa hexagonal'; }); bindTextChange('#mapDescriptionInput', state.map.description || '', (value) => { state.map.description = value; }); }
   else if (state.drawerTab === 'fields') {
     bindNewFieldForm();
-    drawerContent.querySelectorAll('[data-delete-field]').forEach((button) => button.addEventListener('click', () => { const before = mapSnapshot(); const key = button.dataset.deleteField; state.map.fieldDefinitions = state.map.fieldDefinitions.filter((field) => field.key !== key); for (const entity of state.map.hexagons) delete entity.fields?.[key]; for (const cluster of state.map.clusters) delete cluster.fields?.[key]; if (state.map.styleRules.colorByField === key) state.map.styleRules.colorByField = null; remember(before); renderDrawer(); renderNodes(); }));
+    drawerContent.querySelectorAll('[data-delete-field]').forEach((button) => button.addEventListener('click', () => {
+      const before = mapSnapshot();
+      const key = button.dataset.deleteField;
+      const definition = state.map.fieldDefinitions.find((field) => field.key === key);
+      const owners = [...state.map.hexagons, ...state.map.clusters];
+      const removedValues = owners.filter((owner) => {
+        const value = owner.fields?.[key];
+        return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length);
+      }).length;
+      state.map.fieldDefinitions = state.map.fieldDefinitions.filter((field) => field.key !== key);
+      for (const owner of owners) delete owner.fields?.[key];
+      if (state.map.styleRules.colorByField === key) state.map.styleRules.colorByField = null;
+      remember(before);
+      const valueNote = removedValues ? ` e ${removedValues} ${removedValues === 1 ? 'valor preenchido' : 'valores preenchidos'}` : '';
+      showToast(`Campo “${definition?.label || key}” excluído${valueNote} · use Desfazer para restaurar`);
+      render();
+    }));
   } else if (state.drawerTab === 'style') {
     $('#colorByField').addEventListener('change', () => { const before = mapSnapshot(); state.map.styleRules.colorByField = $('#colorByField').value || null; state.map.styleRules.colorMap = {}; remember(before); render(); });
     drawerContent.querySelectorAll('[data-style-color]').forEach((input) => input.addEventListener('change', () => { const before = mapSnapshot(); state.map.styleRules.colorMap[input.dataset.styleColor] = input.value; remember(before); render(); }));
@@ -8693,13 +8766,17 @@ function openWelcome(mode = 'first') {
   const title = $('#welcomeTitle');
   const description = $('#welcomeDescription');
   const titleInput = $('#welcomeProjectTitle');
+  const closeButton = $('#welcomeClose');
+  closeButton.dataset.welcomeMode = mode;
+  titleInput.value = '';
   if (mode === 'new') {
     title.textContent = 'Comece um projeto novo';
     description.textContent = 'Escolha uma base para começar. Você poderá editar tudo depois, mantendo seus textos como arquivos Markdown.';
-    titleInput.value = 'Meu novo mapa';
+    closeButton.textContent = 'Cancelar';
   } else {
     title.textContent = 'O que você quer mapear?';
     description.textContent = 'Comece com uma tela em branco, um template ou um exemplo. Seus textos continuam sendo arquivos Markdown na sua pasta — o HexMap só organiza as relações visuais.';
+    closeButton.textContent = 'Continuar com a demonstração';
   }
   requestAnimationFrame(() => titleInput.focus());
 }
@@ -8715,7 +8792,8 @@ function closeWelcome() {
 }
 
 function startProject(mode) {
-  const title = ($('#welcomeProjectTitle')?.value || '').trim() || (mode === 'demo' ? 'Sistema organizacional' : 'Meu primeiro mapa');
+  const defaultTitles = { empty: 'Meu primeiro mapa', template: 'Mapa de projeto', journey: 'Jornada e caminhos', library: 'Biblioteca de notas', demo: 'Sistema organizacional' };
+  const title = ($('#welcomeProjectTitle')?.value || '').trim() || defaultTitles[mode] || 'Meu primeiro mapa';
   if (mode === 'folder') {
     closeWelcome();
     clearSelection({ keepWorkspace: true });
@@ -8739,6 +8817,12 @@ function startProject(mode) {
   state.ty = Number(state.map.layout?.viewport?.y) || 0;
   state.workspace = null;
   state.conflict = null;
+  state.tool = 'move';
+  state.connectSource = null;
+  state.presentation = false;
+  state.readOnly = false;
+  state.searchOpen = false;
+  state.searchQuery = '';
   state.history = [];
   state.future = [];
   remember(before);
@@ -8748,7 +8832,7 @@ function startProject(mode) {
   fitMap(true);
   revealToolHint(7000);
   const started = { demo: 'Demonstração carregada', template: 'Sistema e territórios criado', journey: 'Jornada e caminhos criada', library: 'Biblioteca de notas criada' };
-  showToast(started[mode] || 'Projeto vazio criado');
+  showToast(`${started[mode] || 'Projeto vazio criado'} · use Desfazer para restaurar o mapa anterior`);
 }
 
 function openPublishPanel() {
@@ -8976,9 +9060,12 @@ function toggleSearch(force) {
 
 function setTool(tool) {
   if (state.readOnly) return;
+  const beginningFirstItem = state.map.hexagons.length === 0 && state.map.annotations.length === 0 && ['add', 'text'].includes(tool);
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+  renderEmptyState();
+  if (beginningFirstItem) requestAnimationFrame(() => workspace.focus());
   revealToolHint();
   threeView?.setTool(tool);
   threeView?.setInteractive(state.viewMode === '3d' && tool === 'move' && state.map.layout.type === 'free');
@@ -9895,7 +9982,12 @@ window.addEventListener('keydown', (event) => {
   if (meta && event.key.toLowerCase() === 'k') { event.preventDefault(); toggleSearch(); return; }
   const active = document.activeElement;
   const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable;
-  if (editing && event.key !== 'Escape') return;
+  if (editing) {
+    if (event.key !== 'Escape') return;
+    if (active?.tagName === 'SELECT') return;
+    event.preventDefault();
+    active.blur();
+  }
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
   if (event.key === 'Escape') {
     if (state.searchOpen) { event.preventDefault(); toggleSearch(false); return; }
@@ -9971,7 +10063,7 @@ $('#mobileActions').querySelectorAll('[data-action]').forEach((button) => button
   $(`#${button.dataset.action}`)?.click();
 }));
 welcomeOverlay?.querySelectorAll('[data-start-mode]').forEach((button) => button.addEventListener('click', () => startProject(button.dataset.startMode)));
-$('#welcomeClose')?.addEventListener('click', () => startProject('demo'));
+$('#welcomeClose')?.addEventListener('click', () => $('#welcomeClose').dataset.welcomeMode === 'new' ? closeWelcome() : startProject('demo'));
 $('#closeHelp').addEventListener('click', () => toggleHelp(false));
 $('#cancelConnect').addEventListener('click', () => setTool('move'));
 $('#makeClusterBtn').addEventListener('click', formClusterFromSelection);
