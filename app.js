@@ -40,6 +40,7 @@ const ONBOARDING_KEY = 'hexmap-studio-onboarding-v1';
 const RECOVERY_KEY = 'hexmap-studio-recovery-v1';
 const CORRUPT_BACKUP_KEY = 'hexmap-studio-corrupt-backup-v1';
 let storageLoadIssue = null;
+let storedViewportAvailable = false;
 const COMPACT_SLOTS = [
   {q:0,r:0},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1},
   {q:2,r:-1},{q:2,r:0},{q:1,r:1},{q:0,r:2},{q:-1,r:2},{q:-2,r:2},{q:-2,r:1},{q:-2,r:0},
@@ -158,6 +159,9 @@ const state = {
   conflict: null,
   viewMode: loadViewMode(),
 };
+const activeTouchPointers = new Map();
+let touchGesture = null;
+let viewportSaveTimer = null;
 state.scale = Number(state.map.layout?.viewport?.zoom) || 1;
 state.tx = Number(state.map.layout?.viewport?.x) || 0;
 state.ty = Number(state.map.layout?.viewport?.y) || 0;
@@ -322,6 +326,30 @@ function restoreViewportFromMap(map = state.map) {
   state.ty = Number.isFinite(Number(viewport.y)) ? Number(viewport.y) : 0;
 }
 
+function scheduleViewportSave(delay = 180) {
+  clearTimeout(viewportSaveTimer);
+  viewportSaveTimer = setTimeout(() => {
+    viewportSaveTimer = null;
+    saveMap();
+    if (state.workspaceOpen) renderWorkspaceDrawer();
+  }, delay);
+}
+
+function zoomViewportAt(clientX, clientY, factor) {
+  const oldScale = state.scale;
+  const nextScale = Math.max(.28, Math.min(1.75, oldScale * factor));
+  if (Math.abs(nextScale - oldScale) < .0001) return false;
+  const worldX = (clientX - state.tx) / oldScale;
+  const worldY = (clientY - state.ty) / oldScale;
+  state.scale = nextScale;
+  state.tx = clientX - worldX * nextScale;
+  state.ty = clientY - worldY * nextScale;
+  applyTransform();
+  toolHint.classList.add('quiet');
+  scheduleViewportSave();
+  return true;
+}
+
 function workspaceViewTitle(viewId, fallback = '', map = state.map) {
   const stored = state.workspace?.viewManifests?.get(viewId);
   return stored?.views?.find((view) => view.id === viewId)?.title
@@ -390,6 +418,9 @@ function loadMap() {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.hexagons) || !Array.isArray(parsed.clusters)) throw new Error('invalid');
+    const viewport = parsed.layout?.viewport;
+    storedViewportAvailable = [viewport?.x, viewport?.y, viewport?.zoom].every((value) => Number.isFinite(Number(value)))
+      && (Math.abs(Number(viewport.x)) > .1 || Math.abs(Number(viewport.y)) > .1 || Math.abs(Number(viewport.zoom) - 1) > .001);
     return normalizeMap(parsed);
   } catch (error) {
     let backupSaved = false;
@@ -1264,6 +1295,7 @@ function renderRelations() {
       const geometry = state.relationGeometry.get(relationId);
       if (!relation || !geometry) return;
       state.drag = { type: 'relation-handle', id: relationId, before: mapSnapshot(), start: geometry.start, end: geometry.end };
+      state.drag.pointerId = event.pointerId;
       state.moved = false;
     });
   });
@@ -2589,6 +2621,7 @@ function handleEntityPointerDown(event, entityId) {
   const position = positionOf(entity);
   state.drag = {
     type: 'entity', id: entityId, before: mapSnapshot(),
+    pointerId: event.pointerId,
     startClient: { x: event.clientX, y: event.clientY },
     grabOffset: { x: pointer.x - position.x, y: pointer.y - position.y },
     start: { q: entity.q, r: entity.r, axisPosition: entity.axisPosition ? { ...entity.axisPosition } : null },
@@ -2603,6 +2636,7 @@ function handleClusterPointerDown(event, clusterId) {
   const members = membersOf(clusterId);
   state.drag = {
     type: 'cluster', id: clusterId, before: mapSnapshot(),
+    pointerId: event.pointerId,
     startClient: { x: event.clientX, y: event.clientY },
     basePositions: Object.fromEntries(members.map((entity) => [entity.id, { q: entity.q, r: entity.r, axisPosition: entity.axisPosition ? { ...entity.axisPosition } : null }])),
     memberIds: members.map((entity) => entity.id),
@@ -2620,6 +2654,7 @@ function handleAnnotationPointerDown(event, annotationId) {
   state.moved = false;
   state.drag = {
     type: 'annotation', id: annotationId, before: mapSnapshot(),
+    pointerId: event.pointerId,
     startClient: { x: event.clientX, y: event.clientY },
     start: { x: annotation.x, y: annotation.y },
   };
@@ -2652,6 +2687,49 @@ function pointerToAxial(event) {
   return pixelToAxial(worldPoint.x, worldPoint.y, WORLD.origin);
 }
 
+function touchMetrics() {
+  const [first, second] = [...activeTouchPointers.values()];
+  if (!first || !second) return null;
+  return {
+    center: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
+    distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+  };
+}
+
+function resetTouchGestureBaseline() {
+  const metrics = touchMetrics();
+  if (!metrics) return;
+  touchGesture = {
+    startDistance: metrics.distance,
+    startScale: state.scale,
+    startTx: state.tx,
+    startTy: state.ty,
+    worldAnchor: {
+      x: (metrics.center.x - state.tx) / state.scale,
+      y: (metrics.center.y - state.ty) / state.scale,
+    },
+  };
+}
+
+function trackTouchPointerDown(event) {
+  if (state.viewMode !== '2d' || event.pointerType !== 'touch') return;
+  activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (activeTouchPointers.size < 2) return;
+  const drag = state.drag;
+  if (drag?.before && state.moved) {
+    state.map = normalizeMap(JSON.parse(drag.before));
+    state.drag = null;
+    render();
+  } else state.drag = null;
+  state.panning = false;
+  workspace.classList.remove('panning');
+  workspace.classList.add('pinching');
+  resetTouchGestureBaseline();
+  state.moved = true;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function axisPositionFromWorld(point) {
   const frame = state.map.layout.axes.frame;
   return {
@@ -2661,6 +2739,23 @@ function axisPositionFromWorld(point) {
 }
 
 function onPointerMove(event) {
+  if (event.pointerType === 'touch' && activeTouchPointers.has(event.pointerId)) {
+    activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+  if (touchGesture && activeTouchPointers.size >= 2) {
+    const metrics = touchMetrics();
+    if (!metrics) return;
+    state.scale = Math.max(.28, Math.min(1.75, touchGesture.startScale * metrics.distance / touchGesture.startDistance));
+    state.tx = metrics.center.x - touchGesture.worldAnchor.x * state.scale;
+    state.ty = metrics.center.y - touchGesture.worldAnchor.y * state.scale;
+    state.moved = true;
+    if (event.cancelable) event.preventDefault();
+    applyTransform();
+    toolHint.classList.add('quiet');
+    return;
+  }
+  if (state.drag?.pointerId !== undefined && event.pointerId !== state.drag.pointerId) return;
+  if (state.panning && state.panStart?.pointerId !== undefined && event.pointerId !== state.panStart.pointerId) return;
   if (state.drag?.type === 'relation-handle') {
     state.moved = true;
     const relation = relationById(state.drag.id);
@@ -2742,7 +2837,21 @@ function onPointerMove(event) {
   }
 }
 
-function onPointerUp() {
+function onPointerUp(event) {
+  if (event?.pointerType === 'touch') activeTouchPointers.delete(event.pointerId);
+  if (touchGesture) {
+    if (activeTouchPointers.size >= 2) resetTouchGestureBaseline();
+    else {
+      touchGesture = null;
+      workspace.classList.remove('pinching');
+      scheduleViewportSave(0);
+      setTimeout(() => { state.moved = false; }, 0);
+    }
+    return;
+  }
+  if (state.drag?.pointerId !== undefined && event?.pointerId !== state.drag.pointerId) return;
+  if (state.panning && state.panStart?.pointerId !== undefined && event?.pointerId !== state.panStart.pointerId) return;
+  const panned = state.panning && state.moved;
   if (state.drag?.type === 'relation-handle') {
     const drag = state.drag; state.drag = null;
     if (state.moved) { remember(drag.before); showToast('Curvatura ajustada manualmente'); render(); }
@@ -2766,8 +2875,40 @@ function onPointerUp() {
   }
   state.panning = false;
   workspace.classList.remove('panning');
+  if (panned) scheduleViewportSave(0);
   if (state.moved) dismissToolHint();
   setTimeout(() => { state.moved = false; }, 0);
+}
+
+function onPointerCancel(event) {
+  if (event?.pointerType === 'touch') activeTouchPointers.delete(event.pointerId);
+  const cancelGesture = Boolean(touchGesture && (!event || event.pointerType === 'touch'));
+  const cancelDrag = Boolean(state.drag && (!event || state.drag.pointerId === undefined || event.pointerId === state.drag.pointerId));
+  const cancelPan = Boolean(state.panning && (!event || state.panStart?.pointerId === undefined || event.pointerId === state.panStart.pointerId));
+  if (event && !cancelGesture && !cancelDrag && !cancelPan) return;
+  let rerender = false;
+  if (cancelGesture) {
+    state.scale = touchGesture.startScale;
+    state.tx = touchGesture.startTx;
+    state.ty = touchGesture.startTy;
+    touchGesture = null;
+    activeTouchPointers.clear();
+  }
+  if (cancelDrag) {
+    if (state.drag.before && state.moved) {
+      state.map = normalizeMap(JSON.parse(state.drag.before));
+      rerender = true;
+    }
+    state.drag = null;
+  }
+  if (cancelPan) {
+    state.tx = state.panStart.tx;
+    state.ty = state.panStart.ty;
+    state.panning = false;
+  }
+  workspace.classList.remove('panning', 'pinching');
+  state.moved = false;
+  if (rerender) render(); else applyTransform();
 }
 
 function formClusterFromSelection() {
@@ -3110,6 +3251,7 @@ function fitMap(animate = true) {
     applyTransform();
     if (animate) setTimeout(() => world.classList.remove('animate'), 380);
     toolHint.textContent = 'Explore um território por vez. Use Buscar para saltar entre conceitos e clusters.';
+    scheduleViewportSave(animate ? 420 : 180);
     return;
   }
   document.documentElement.dataset.fitMode = 'overview';
@@ -3127,6 +3269,7 @@ function fitMap(animate = true) {
   if (animate) world.classList.add('animate');
   applyTransform();
   if (animate) setTimeout(() => world.classList.remove('animate'), 380);
+  scheduleViewportSave(animate ? 420 : 180);
 }
 
 function exportMap() {
@@ -3178,13 +3321,14 @@ function resetMap() {
   showToast('Demonstração restaurada');
 }
 
+workspace.addEventListener('pointerdown', trackTouchPointerDown, { capture: true });
 workspace.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   if (event.target.closest('.three-viewport, .hex-node, [data-cluster-hit], .cluster-label, [data-relation-hit], [data-relation-handle], .canvas-annotation, .topbar, .drawer, .selection-toolbar, .connect-banner, .help-popover')) return;
   if (state.tool === 'add' || state.tool === 'text') return;
   state.panning = true;
   state.moved = false;
-  state.panStart = { x: event.clientX, y: event.clientY, tx: state.tx, ty: state.ty };
+  state.panStart = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, tx: state.tx, ty: state.ty };
   workspace.classList.add('panning');
 });
 
@@ -3198,14 +3342,18 @@ workspace.addEventListener('click', (event) => {
 
 workspace.addEventListener('wheel', (event) => {
   event.preventDefault();
-  const oldScale = state.scale;
-  const nextScale = Math.max(.28, Math.min(1.75, oldScale * (event.deltaY < 0 ? 1.08 : .92)));
-  const worldX = (event.clientX - state.tx) / oldScale;
-  const worldY = (event.clientY - state.ty) / oldScale;
-  state.scale = nextScale;
-  state.tx = event.clientX - worldX * nextScale;
-  state.ty = event.clientY - worldY * nextScale;
-  applyTransform(); toolHint.classList.add('quiet');
+  const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? innerHeight : 1;
+  const deltaX = event.deltaX * unit;
+  const deltaY = event.deltaY * unit;
+  const horizontalPan = !event.ctrlKey && (event.shiftKey || (Math.abs(deltaX) > Math.abs(deltaY) * 1.25 && Math.abs(deltaX) > 0));
+  if (horizontalPan) {
+    state.tx -= event.shiftKey && !deltaX ? deltaY : deltaX;
+    if (!event.shiftKey) state.ty -= deltaY;
+    applyTransform(); toolHint.classList.add('quiet'); scheduleViewportSave();
+  } else if (deltaY) {
+    const normalized = Math.max(-240, Math.min(240, deltaY));
+    zoomViewportAt(event.clientX, event.clientY, Math.exp(-normalized * .0012));
+  }
 }, { passive: false });
 
 document.addEventListener('pointerdown', (event) => {
@@ -3220,13 +3368,24 @@ document.addEventListener('pointerdown', (event) => {
 
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
+window.addEventListener('pointercancel', onPointerCancel);
+window.addEventListener('blur', () => onPointerCancel());
+let previousViewportSize = { width: innerWidth, height: innerHeight, focal: innerWidth <= 680 || innerHeight <= 500 };
 window.addEventListener('resize', () => {
   const mobileActions = $('#mobileActions');
   if (window.innerWidth > 1100 && !mobileActions.hidden) {
     mobileActions.hidden = true;
     $('#moreBtn').setAttribute('aria-expanded', 'false');
   }
-  fitMap(false);
+  const nextViewportSize = { width: innerWidth, height: innerHeight, focal: innerWidth <= 680 || innerHeight <= 500 };
+  if (nextViewportSize.focal !== previousViewportSize.focal) fitMap(false);
+  else {
+    state.tx += (nextViewportSize.width - previousViewportSize.width) / 2;
+    state.ty += (nextViewportSize.height - previousViewportSize.height) / 2;
+    applyTransform();
+    scheduleViewportSave();
+  }
+  previousViewportSize = nextViewportSize;
 });
 window.addEventListener('beforeunload', (event) => {
   if (!hasUnsavedWork()) return;
@@ -3271,7 +3430,21 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === '?' || (event.key === '/' && event.shiftKey)) { event.preventDefault(); toggleHelp(); }
-  if (event.key === '0') state.viewMode === '3d' ? threeView?.fit() : fitMap(true);
+  const canvasFocused = active === workspace || active === document.body;
+  if (canvasFocused && state.viewMode === '2d' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    const step = event.shiftKey ? 120 : 48;
+    if (event.key === 'ArrowLeft') state.tx += step;
+    if (event.key === 'ArrowRight') state.tx -= step;
+    if (event.key === 'ArrowUp') state.ty += step;
+    if (event.key === 'ArrowDown') state.ty -= step;
+    applyTransform(); toolHint.classList.add('quiet'); scheduleViewportSave(); return;
+  }
+  if (canvasFocused && state.viewMode === '2d' && ['+', '=', '-', '_'].includes(event.key)) {
+    event.preventDefault();
+    zoomViewportAt(innerWidth / 2, innerHeight / 2, ['+', '='].includes(event.key) ? 1.15 : 1 / 1.15); return;
+  }
+  if (event.key === '0') { event.preventDefault(); state.viewMode === '3d' ? threeView?.fit() : fitMap(true); }
   if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePresentation(); return; }
   if (event.key.toLowerCase() === 'v') setTool('move');
   if (event.key.toLowerCase() === 'c') setTool('connect');
@@ -3294,7 +3467,7 @@ $('#projectBtn').addEventListener('click', () => { drawerReturnTarget = drawerTa
 $('#searchBtn').addEventListener('click', () => toggleSearch());
 $('#closeSearch').addEventListener('click', () => toggleSearch(false));
 mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; state.searchLimit = 80; renderSearchResults(); });
-  $('#fitBtn').addEventListener('click', () => state.viewMode === '3d' ? threeView?.fit() : fitMap(true));
+$('#fitBtn').addEventListener('click', () => state.viewMode === '3d' ? threeView?.fit() : fitMap(true));
 $('#exportBtn').addEventListener('click', exportMap);
 $('#presentationBtn')?.addEventListener('click', () => togglePresentation());
 $('#importBtn').addEventListener('click', () => importInput.click());
@@ -3441,5 +3614,5 @@ try {
 
 render();
 revealToolHint();
-requestAnimationFrame(() => fitMap(false));
+requestAnimationFrame(() => storedViewportAvailable ? applyTransform() : fitMap(false));
 if (!state.recoveryOpen && isFirstRun()) requestAnimationFrame(() => openWelcome('first'));

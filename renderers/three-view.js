@@ -222,18 +222,24 @@ export class HexMapThreeView {
       pointerdown: (event) => this.pointerDown(event),
       pointermove: (event) => this.pointerMove(event),
       pointerup: (event) => this.pointerUp(event),
-      pointercancel: () => this.cancelMove(),
+      pointercancel: (event) => this.cancelAllMoves(event),
       contextlost: (event) => { event.preventDefault(); this.canvas.dataset.context = 'lost'; this.setActive(false); this.onUnavailable?.('context-lost'); },
       contextrestored: () => { this.canvas.dataset.context = 'restored'; },
-      visibilitychange: () => { this.active = this.requestedActive && !document.hidden; if (this.active) { this.resize(); this.invalidate(); } },
+      visibilitychange: () => {
+        this.active = this.requestedActive && !document.hidden;
+        if (this.active) { this.resize(); this.invalidate(); } else this.cancelAllMoves();
+      },
       clusterpointermove: (event) => this.clusterPointerMove(event),
       clusterpointerup: (event) => this.clusterPointerUp(event),
-      cancel: () => { if (this.drag) this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`; this.cancelMove(); },
+      clusterpointercancel: (event) => this.cancelAllMoves(event),
+      cancel: () => this.cancelAllMoves(),
     };
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) canvas.addEventListener(type, this.handlers[type.replace('webgl', '')]);
     document.addEventListener('visibilitychange', this.handlers.visibilitychange);
     document.addEventListener('pointermove', this.handlers.clusterpointermove);
     document.addEventListener('pointerup', this.handlers.clusterpointerup);
+    document.addEventListener('pointercancel', this.handlers.clusterpointercancel);
+    window.addEventListener('blur', this.handlers.cancel);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement);
   }
@@ -262,7 +268,7 @@ export class HexMapThreeView {
     }
     this.requestedActive = active;
     this.active = active && !document.hidden;
-    if (this.active) { this.resize(); this.invalidate(); }
+    if (this.active) { this.resize(); this.invalidate(); } else this.cancelAllMoves();
   }
 
   useProceduralMaterialFallback() {
@@ -276,7 +282,7 @@ export class HexMapThreeView {
 
   setInteractive(interactive) {
     this.interactive = interactive;
-    if (!interactive) this.cancelMove();
+    if (!interactive) this.cancelAllMoves();
   }
 
   setTool(tool) {
@@ -529,12 +535,12 @@ export class HexMapThreeView {
     if (!this.active || !this.interactive || event.button !== 0 || this.drag || this.clusterDrag) return;
     const ground = this.pointerGround(event, new THREE.Vector3()); if (!ground) return;
     event.preventDefault(); event.stopPropagation(); this.controls.enabled = false;
-    this.clusterDrag = { id: clusterId, start: ground.clone(), delta: { q: 0, r: 0 }, moved: false };
+    this.clusterDrag = { id: clusterId, pointerId: event.pointerId, start: ground.clone(), delta: { q: 0, r: 0 }, moved: false };
     this.canvas.dataset.lastInteraction = `cluster-start:${clusterId}`; this.invalidate();
   }
 
   clusterPointerMove(event) {
-    if (!this.clusterDrag) return;
+    if (!this.clusterDrag || event.pointerId !== this.clusterDrag.pointerId) return;
     const ground = this.pointerGround(event, new THREE.Vector3()); if (!ground) return;
     const delta = worldAxial(ground.x - this.clusterDrag.start.x, ground.z - this.clusterDrag.start.z);
     if (delta.q === this.clusterDrag.delta.q && delta.r === this.clusterDrag.delta.r) return;
@@ -544,8 +550,8 @@ export class HexMapThreeView {
     this.canvas.dataset.lastInteraction = `cluster-preview:${this.clusterDrag.id}:${delta.q},${delta.r}`; this.invalidate();
   }
 
-  clusterPointerUp() {
-    if (!this.clusterDrag) return;
+  clusterPointerUp(event) {
+    if (!this.clusterDrag || event.pointerId !== this.clusterDrag.pointerId) return;
     const pending = this.clusterDrag; this.clusterDrag = null; this.controls.enabled = true;
     this.suppressClusterClick = true;
     setTimeout(() => { this.suppressClusterClick = false; }, 0);
@@ -680,11 +686,36 @@ export class HexMapThreeView {
     this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.invalidate();
   }
 
-  cancelMove() {
+  cancelMove(event) {
+    if (!this.drag || (event?.pointerId != null && event.pointerId !== this.drag.pointerId)) return false;
+    const pointerId = this.drag.pointerId;
     if (this.drag) this.setInstancePosition(this.drag.mesh, this.drag.index, this.drag.origin);
     this.drag = null;
+    if (this.canvas.hasPointerCapture(pointerId)) this.canvas.releasePointerCapture(pointerId);
     if (this.originIndicator) this.originIndicator.visible = false; if (this.destinationIndicator) this.destinationIndicator.visible = false; if (this.dragShadow) this.dragShadow.visible = false; if (this.dragGuide) this.dragGuide.visible = false;
-    this.controls.enabled = true; this.canvas.classList.remove('dragging'); this.invalidate();
+    this.controls.enabled = !this.clusterDrag; this.canvas.classList.remove('dragging'); this.invalidate();
+    return true;
+  }
+
+  cancelClusterMove(event) {
+    if (!this.clusterDrag || (event?.pointerId != null && event.pointerId !== this.clusterDrag.pointerId)) return false;
+    const pending = this.clusterDrag;
+    this.clusterDrag = null;
+    this.suppressClusterClick = true;
+    setTimeout(() => { this.suppressClusterClick = false; }, 0);
+    this.controls.enabled = !this.drag;
+    this.canvas.dataset.lastInteraction = `cluster-cancel:${pending.id}`;
+    if (pending.moved) this.rebuild();
+    this.invalidate();
+    return true;
+  }
+
+  cancelAllMoves(event) {
+    if (this.drag && (event?.pointerId == null || event.pointerId === this.drag.pointerId)) this.canvas.dataset.lastInteraction = `cancel:${this.drag.cell.id}`;
+    const cellCancelled = this.cancelMove(event);
+    const clusterCancelled = this.cancelClusterMove(event);
+    if (!this.drag && !this.clusterDrag) this.controls.enabled = true;
+    return cellCancelled || clusterCancelled;
   }
 
   pick(event) {
@@ -922,7 +953,8 @@ export class HexMapThreeView {
     this.disposed = true; cancelAnimationFrame(this.frame); this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this.handleControlsChange); this.controls.dispose();
     for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'webglcontextlost', 'webglcontextrestored']) this.canvas.removeEventListener(type, this.handlers[type.replace('webgl', '')]);
     document.removeEventListener('visibilitychange', this.handlers.visibilitychange);
-    document.removeEventListener('pointermove', this.handlers.clusterpointermove); document.removeEventListener('pointerup', this.handlers.clusterpointerup);
+    document.removeEventListener('pointermove', this.handlers.clusterpointermove); document.removeEventListener('pointerup', this.handlers.clusterpointerup); document.removeEventListener('pointercancel', this.handlers.clusterpointercancel);
+    window.removeEventListener('blur', this.handlers.cancel);
     this.scene.traverse((object) => { object.geometry?.dispose(); if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose()); else object.material?.dispose(); });
     this.labels.replaceChildren(); this.renderer.dispose(); this.renderer.forceContextLoss();
     for (const texture of [this.normalMap, this.fiberMap, this.roughnessMap, this.contactShadowMap, this.environmentMap]) texture?.dispose();

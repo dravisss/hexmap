@@ -778,6 +778,33 @@ with sync_playwright() as p:
     workflow_page.goto('https://hexmap-workflow.test/?qa=1', wait_until='load')
     workflow_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '3d')")
     workflow_page.reload(wait_until='load'); workflow_page.wait_for_timeout(620)
+    workflow_cluster = workflow_page.locator('.three-cluster-label:not([aria-hidden="true"])').first
+    workflow_cluster_id = workflow_cluster.get_attribute('data-cluster')
+    workflow_cluster_before = workflow_page.evaluate('(clusterId) => HexMapStudio.getMap().hexagons.filter((item) => item.clusterId === clusterId).map(({ id, q, r }) => [id, q, r])', workflow_cluster_id)
+    workflow_cluster.evaluate("element => element.addEventListener('pointerdown', event => { window.__qaClusterPointerId = event.pointerId; }, { once: true })")
+    workflow_cluster_box = workflow_cluster.bounding_box()
+    workflow_cluster_x = workflow_cluster_box['x'] + workflow_cluster_box['width'] / 2
+    workflow_cluster_y = workflow_cluster_box['y'] + workflow_cluster_box['height'] / 2
+    workflow_page.mouse.move(workflow_cluster_x, workflow_cluster_y)
+    workflow_page.mouse.down(); workflow_page.mouse.move(workflow_cluster_x + 160, workflow_cluster_y + 48, steps=8)
+    workflow_cluster_pointer_id = workflow_page.evaluate('window.__qaClusterPointerId')
+    workflow_page.evaluate('''([pointerId, x, y]) => document.dispatchEvent(new PointerEvent('pointercancel', {
+      bubbles: true, cancelable: true, pointerId: pointerId + 100, pointerType: 'mouse', button: 0, buttons: 0, clientX: x, clientY: y,
+    }))''', [workflow_cluster_pointer_id, workflow_cluster_x + 160, workflow_cluster_y + 48])
+    report['three_cluster_ignores_foreign_pointer_cancel'] = workflow_page.locator('#threeCanvas').get_attribute('data-last-interaction').startswith(f'cluster-preview:{workflow_cluster_id}:')
+    workflow_page.evaluate('''([pointerId, x, y]) => document.dispatchEvent(new PointerEvent('pointercancel', {
+      bubbles: true, cancelable: true, pointerId, pointerType: 'mouse', button: 0, buttons: 0, clientX: x, clientY: y,
+    }))''', [workflow_cluster_pointer_id, workflow_cluster_x + 160, workflow_cluster_y + 48])
+    workflow_page.mouse.up(); workflow_page.wait_for_timeout(220)
+    workflow_cluster_after = workflow_page.evaluate('(clusterId) => HexMapStudio.getMap().hexagons.filter((item) => item.clusterId === clusterId).map(({ id, q, r }) => [id, q, r])', workflow_cluster_id)
+    report['three_cluster_cancel_reverts_drag'] = workflow_cluster_after == workflow_cluster_before and workflow_page.locator('#threeCanvas').get_attribute('data-last-interaction') == f'cluster-cancel:{workflow_cluster_id}'
+    three_cancel_zoom_before = float(workflow_page.locator('#threeCanvas').get_attribute('data-camera-zoom'))
+    workflow_canvas_box = workflow_page.locator('#threeCanvas').bounding_box()
+    workflow_page.mouse.move(workflow_canvas_box['x'] + 24, workflow_canvas_box['y'] + workflow_canvas_box['height'] - 24)
+    workflow_page.mouse.wheel(0, -420); workflow_page.wait_for_timeout(260)
+    three_cancel_zoom_after = float(workflow_page.locator('#threeCanvas').get_attribute('data-camera-zoom'))
+    report['three_cluster_cancel_restores_camera'] = three_cancel_zoom_after > three_cancel_zoom_before
+    workflow_page.screenshot(path=str(audit / 'spatial-desktop-3d-cancel.png'))
     workflow_cells = workflow_page.locator('.three-cell-label:not([aria-hidden="true"])')
     first_workflow_id = workflow_cells.nth(0).get_attribute('data-cell')
     second_workflow_id = workflow_cells.nth(1).get_attribute('data-cell')
@@ -1095,6 +1122,203 @@ with sync_playwright() as p:
     errors.extend(scale_errors)
     scale_page.close()
 
+    print('STAGE desktop spatial input, reduced motion and forced colors', flush=True)
+    desktop_input_page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    desktop_input_errors = []
+    desktop_input_page.on('console', lambda msg: desktop_input_errors.append(f'desktop-input-console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    desktop_input_page.on('pageerror', lambda exc: desktop_input_errors.append(f'desktop-input-pageerror:{exc}'))
+    desktop_input_page.emulate_media(reduced_motion='reduce')
+    desktop_input_page.route('https://hexmap-desktop-input.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    desktop_input_page.goto('https://hexmap-desktop-input.test/?qa=reduced-motion', wait_until='load')
+    desktop_input_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d')")
+    desktop_input_page.reload(wait_until='load'); desktop_input_page.wait_for_timeout(520)
+
+    desktop_wheel_before = desktop_input_page.evaluate('''() => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      return { scale: m.a, worldX: (500 - m.e) / m.a, worldY: (420 - m.f) / m.a };
+    }''')
+    desktop_input_page.locator('#workspace').dispatch_event('wheel', {'deltaX': 0, 'deltaY': -120, 'deltaMode': 0, 'clientX': 500, 'clientY': 420})
+    desktop_input_page.wait_for_timeout(220)
+    desktop_wheel_after = desktop_input_page.evaluate('''() => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      return { scale: m.a, worldX: (500 - m.e) / m.a, worldY: (420 - m.f) / m.a, viewport: HexMapStudio.getMap().layout.viewport };
+    }''')
+    report['desktop_wheel_zoom_keeps_anchor'] = desktop_wheel_after['scale'] > desktop_wheel_before['scale'] * 1.1 and abs(desktop_wheel_after['worldX'] - desktop_wheel_before['worldX']) < .2 and abs(desktop_wheel_after['worldY'] - desktop_wheel_before['worldY']) < .2
+    report['desktop_wheel_zoom_persists'] = abs(desktop_wheel_after['viewport']['zoom'] - desktop_wheel_after['scale']) < .002
+
+    desktop_horizontal_before = desktop_input_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { scale: m.a, tx: m.e, ty: m.f }; }''')
+    desktop_input_page.locator('#workspace').dispatch_event('wheel', {'deltaX': 96, 'deltaY': 0, 'deltaMode': 0, 'clientX': 720, 'clientY': 450})
+    desktop_input_page.wait_for_timeout(220)
+    desktop_horizontal_after = desktop_input_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { scale: m.a, tx: m.e, ty: m.f }; }''')
+    report['trackpad_horizontal_pans_without_zoom'] = abs(desktop_horizontal_after['scale'] - desktop_horizontal_before['scale']) < .002 and desktop_horizontal_after['tx'] < desktop_horizontal_before['tx'] - 90
+
+    desktop_input_page.locator('.skip-link').focus(); desktop_input_page.keyboard.press('Enter'); desktop_input_page.wait_for_timeout(80)
+    report['skip_link_focuses_canvas'] = desktop_input_page.evaluate("document.activeElement?.id === 'workspace'")
+    report['keyboard_canvas_focus_visible'] = desktop_input_page.locator('#workspace').evaluate("e => getComputedStyle(e, '::after').content !== 'none' && parseFloat(getComputedStyle(e, '::after').borderTopWidth) >= 3")
+    desktop_keyboard_before = desktop_input_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { scale: m.a, tx: m.e }; }''')
+    desktop_input_page.keyboard.press('ArrowRight'); desktop_input_page.keyboard.press('Equal'); desktop_input_page.wait_for_timeout(220)
+    desktop_keyboard_after = desktop_input_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { scale: m.a, tx: m.e, viewport: HexMapStudio.getMap().layout.viewport }; }''')
+    report['keyboard_canvas_pan'] = desktop_keyboard_after['tx'] < desktop_keyboard_before['tx'] - 30
+    report['keyboard_canvas_zoom'] = desktop_keyboard_after['scale'] > desktop_keyboard_before['scale'] * 1.1
+    report['keyboard_viewport_persists'] = abs(desktop_keyboard_after['viewport']['zoom'] - desktop_keyboard_after['scale']) < .002
+    desktop_saved_viewport = desktop_keyboard_after['viewport']
+    desktop_input_page.reload(wait_until='load'); desktop_input_page.wait_for_timeout(420)
+    desktop_reloaded_viewport = desktop_input_page.evaluate('''() => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      return { scale: m.a, tx: m.e, ty: m.f };
+    }''')
+    report['desktop_viewport_survives_reload'] = abs(desktop_reloaded_viewport['scale'] - desktop_saved_viewport['zoom']) < .002 and abs(desktop_reloaded_viewport['tx'] - desktop_saved_viewport['x']) < .1 and abs(desktop_reloaded_viewport['ty'] - desktop_saved_viewport['y']) < .1
+    desktop_center_before_resize = desktop_input_page.evaluate('''() => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      return { x: (innerWidth / 2 - m.e) / m.a, y: (innerHeight / 2 - m.f) / m.a };
+    }''')
+    desktop_input_page.set_viewport_size({'width': 1280, 'height': 820}); desktop_input_page.wait_for_timeout(240)
+    desktop_center_after_resize = desktop_input_page.evaluate('''() => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      return { x: (innerWidth / 2 - m.e) / m.a, y: (innerHeight / 2 - m.f) / m.a };
+    }''')
+    report['desktop_resize_preserves_world_center'] = abs(desktop_center_after_resize['x'] - desktop_center_before_resize['x']) < .2 and abs(desktop_center_after_resize['y'] - desktop_center_before_resize['y']) < .2
+    desktop_input_page.set_viewport_size({'width': 1440, 'height': 900}); desktop_input_page.wait_for_timeout(240)
+    desktop_input_page.keyboard.press('0'); desktop_input_page.wait_for_timeout(240)
+    desktop_input_page.locator('.skip-link').focus(); desktop_input_page.keyboard.press('Enter'); desktop_input_page.wait_for_timeout(80)
+    report['keyboard_canvas_fit_restores_overview'] = desktop_input_page.evaluate('''() => {
+      const top = document.querySelector('.topbar').getBoundingClientRect().bottom;
+      const bottom = document.querySelector('.statusbar').getBoundingClientRect().top;
+      return [...document.querySelectorAll('.hex-node, [data-cluster-label]')].every((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= top && rect.bottom <= bottom;
+      });
+    }''')
+    report['reduced_motion_css'] = desktop_input_page.evaluate('''() => {
+      const duration = getComputedStyle(document.querySelector('#drawer')).transitionDuration.split(',').map(parseFloat);
+      return matchMedia('(prefers-reduced-motion: reduce)').matches && duration.every((value) => value <= .001);
+    }''')
+    desktop_input_page.screenshot(path=str(audit / 'spatial-keyboard.png'))
+
+    desktop_input_page.locator('#viewModeBtn').click(); desktop_input_page.wait_for_timeout(520)
+    report['three_reduced_motion'] = desktop_input_page.locator('#threeCanvas').get_attribute('data-motion') == 'reduced'
+    desktop_input_page.locator('#viewModeBtn').click(); desktop_input_page.wait_for_timeout(220)
+
+    desktop_cancel_map = json.loads(json.dumps(initial_map))
+    desktop_cancel_map['hexagons'] = [dict(desktop_cancel_map['hexagons'][0], q=0, r=0, clusterId=None)]
+    desktop_cancel_map['clusters'] = []
+    desktop_cancel_map['relations'] = []
+    desktop_input_page.evaluate('(value) => HexMapStudio.setMap(value)', desktop_cancel_map); desktop_input_page.wait_for_timeout(420)
+    desktop_cancel_before = desktop_input_page.evaluate('HexMapStudio.getMap().hexagons[0]')
+    desktop_input_page.evaluate('''() => {
+      const node = document.querySelector('.hex-node');
+      const rect = node.getBoundingClientRect();
+      const x = rect.left + rect.width / 2; const y = rect.top + rect.height / 2;
+      node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 151, pointerType: 'mouse', button: 0, buttons: 1, clientX: x, clientY: y }));
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 151, pointerType: 'mouse', button: 0, buttons: 1, clientX: x + 190, clientY: y + 80 }));
+      window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 151, pointerType: 'mouse', button: 0, buttons: 0, clientX: x + 190, clientY: y + 80 }));
+    }''')
+    desktop_input_page.wait_for_timeout(180)
+    desktop_cancel_after = desktop_input_page.evaluate('HexMapStudio.getMap().hexagons[0]')
+    report['pointer_cancel_reverts_drag'] = desktop_cancel_after['q'] == desktop_cancel_before['q'] and desktop_cancel_after['r'] == desktop_cancel_before['r'] and not desktop_input_page.locator('#workspace').evaluate("e => e.classList.contains('panning') || e.classList.contains('pinching')") and desktop_input_page.locator('.hex-node.dragging').count() == 0
+
+    desktop_input_page.emulate_media(reduced_motion='reduce', forced_colors='active'); desktop_input_page.wait_for_timeout(260)
+    desktop_input_page.locator('.hex-node').first.click(); desktop_input_page.wait_for_timeout(180)
+    report['forced_colors_active'] = desktop_input_page.evaluate("matchMedia('(forced-colors: active)').matches")
+    report['forced_colors_structure_visible'] = desktop_input_page.evaluate('''() => {
+      const topbar = getComputedStyle(document.querySelector('.topbar'));
+      const border = getComputedStyle(document.querySelector('.hex-border'));
+      const selected = getComputedStyle(document.querySelector('.hex-node.selected'));
+      return parseFloat(topbar.borderTopWidth) >= 1 && border.backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(selected.outlineWidth) >= 3;
+    }''')
+    desktop_input_page.screenshot(path=str(audit / 'forced-colors.png'))
+    errors.extend(desktop_input_errors)
+    desktop_input_page.close()
+
+    print('STAGE touch compatibility regression', flush=True)
+    interaction_context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    interaction_page = interaction_context.new_page()
+    interaction_errors = []
+    interaction_page.on('console', lambda msg: interaction_errors.append(f'interaction-console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+    interaction_page.on('pageerror', lambda exc: interaction_errors.append(f'interaction-pageerror:{exc}'))
+    interaction_page.emulate_media(reduced_motion='reduce')
+    interaction_page.route('https://hexmap-spatial.test/**', lambda route: route.fulfill(status=200, content_type='text/html', body=html))
+    interaction_page.goto('https://hexmap-spatial.test/?qa=reduced-motion', wait_until='load')
+    interaction_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '2d')")
+    interaction_page.reload(wait_until='load'); interaction_page.wait_for_timeout(760)
+    pinch_before = interaction_page.evaluate('''() => {
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      return { scale: matrix.a, tx: matrix.e, ty: matrix.f, worldX: (195 - matrix.e) / matrix.a, worldY: (450 - matrix.f) / matrix.a };
+    }''')
+    interaction_cdp = interaction_context.new_cdp_session(interaction_page)
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 125, 'y': 450, 'id': 41}, {'x': 265, 'y': 450, 'id': 42}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 65, 'y': 450, 'id': 41}, {'x': 325, 'y': 450, 'id': 42}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    interaction_page.wait_for_timeout(260)
+    pinch_after = interaction_page.evaluate('''() => {
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform);
+      const viewport = HexMapStudio.getMap().layout.viewport;
+      return { scale: matrix.a, tx: matrix.e, ty: matrix.f, worldX: (195 - matrix.e) / matrix.a, worldY: (450 - matrix.f) / matrix.a, viewport };
+    }''')
+    report['touch_pinch_zooms'] = pinch_after['scale'] > pinch_before['scale'] * 1.45
+    report['touch_pinch_keeps_anchor'] = abs(pinch_after['worldX'] - pinch_before['worldX']) < 1 and abs(pinch_after['worldY'] - pinch_before['worldY']) < 1
+    report['touch_pinch_persists_viewport'] = abs(pinch_after['viewport']['zoom'] - pinch_after['scale']) < .002 and abs(pinch_after['viewport']['x'] - pinch_after['tx']) < .1 and abs(pinch_after['viewport']['y'] - pinch_after['ty']) < .1
+    interaction_page.screenshot(path=str(audit / 'spatial-touch-pinch.png'))
+
+    horizontal_before = interaction_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { scale: m.a, tx: m.e, ty: m.f }; }''')
+    interaction_page.locator('#workspace').dispatch_event('wheel', {'deltaX': 96, 'deltaY': 0, 'deltaMode': 0, 'clientX': 195, 'clientY': 450})
+    interaction_page.wait_for_timeout(220)
+    horizontal_after = interaction_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { scale: m.a, tx: m.e, ty: m.f }; }''')
+    report['touch_context_horizontal_pan_without_zoom'] = abs(horizontal_after['scale'] - horizontal_before['scale']) < .002 and horizontal_after['tx'] < horizontal_before['tx'] - 90
+
+    cancel_map = json.loads(json.dumps(initial_map))
+    cancel_map['hexagons'] = [dict(cancel_map['hexagons'][0], q=0, r=0, clusterId=None)]
+    cancel_map['clusters'] = []
+    cancel_map['relations'] = []
+    interaction_page.evaluate('(value) => HexMapStudio.setMap(value)', cancel_map); interaction_page.wait_for_timeout(520)
+    cancel_before = interaction_page.evaluate('HexMapStudio.getMap().hexagons[0]')
+    interaction_page.evaluate('''() => {
+      const node = document.querySelector('.hex-node');
+      const rect = node.getBoundingClientRect();
+      const x = rect.left + rect.width / 2; const y = rect.top + rect.height / 2;
+      node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 51, pointerType: 'mouse', button: 0, buttons: 1, clientX: x, clientY: y }));
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 51, pointerType: 'mouse', button: 0, buttons: 1, clientX: x + 190, clientY: y + 80 }));
+      window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 51, pointerType: 'mouse', button: 0, buttons: 0, clientX: x + 190, clientY: y + 80 }));
+    }''')
+    interaction_page.wait_for_timeout(180)
+    cancel_after = interaction_page.evaluate('HexMapStudio.getMap().hexagons[0]')
+    report['touch_context_pointer_cancel_reverts_drag'] = cancel_after['q'] == cancel_before['q'] and cancel_after['r'] == cancel_before['r'] and not interaction_page.locator('#workspace').evaluate("e => e.classList.contains('panning') || e.classList.contains('pinching')") and interaction_page.locator('.hex-node.dragging').count() == 0
+
+    touch_node_box = interaction_page.locator('.hex-node').bounding_box()
+    touch_node_x = touch_node_box['x'] + touch_node_box['width'] / 2
+    touch_node_y = touch_node_box['y'] + touch_node_box['height'] / 2
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': touch_node_x, 'y': touch_node_y, 'id': 71}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': touch_node_x + 165, 'y': touch_node_y + 20, 'id': 71}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    interaction_page.wait_for_timeout(240)
+    touch_drag_after = interaction_page.evaluate('HexMapStudio.getMap().hexagons[0]')
+    report['touch_drag_moves_once'] = touch_drag_after['q'] != cancel_before['q'] or touch_drag_after['r'] != cancel_before['r']
+    interaction_page.keyboard.press('Meta+z'); interaction_page.wait_for_timeout(180)
+    touch_drag_undo = interaction_page.evaluate('HexMapStudio.getMap().hexagons[0]')
+    report['touch_drag_is_undoable'] = touch_drag_undo['q'] == cancel_before['q'] and touch_drag_undo['r'] == cancel_before['r']
+
+    touch_pan_before = interaction_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { tx: m.e, ty: m.f }; }''')
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 32, 'y': 700, 'id': 81}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 92, 'y': 742, 'id': 81}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    interaction_page.wait_for_timeout(220)
+    touch_pan_after = interaction_page.evaluate('''() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#world')).transform); return { tx: m.e, ty: m.f, viewport: HexMapStudio.getMap().layout.viewport }; }''')
+    report['touch_pan_moves_canvas'] = touch_pan_after['tx'] > touch_pan_before['tx'] + 50 and touch_pan_after['ty'] > touch_pan_before['ty'] + 30
+    report['touch_pan_persists_viewport'] = abs(touch_pan_after['viewport']['x'] - touch_pan_after['tx']) < .1 and abs(touch_pan_after['viewport']['y'] - touch_pan_after['ty']) < .1
+
+    interaction_page.locator('#viewModeBtn').click(); interaction_page.wait_for_timeout(520)
+    three_touch_before = float(interaction_page.locator('#threeCanvas').get_attribute('data-camera-zoom'))
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 125, 'y': 520, 'id': 61}, {'x': 265, 'y': 520, 'id': 62}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 65, 'y': 520, 'id': 61}, {'x': 325, 'y': 520, 'id': 62}]})
+    interaction_cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    interaction_page.wait_for_timeout(320)
+    three_touch_after = float(interaction_page.locator('#threeCanvas').get_attribute('data-camera-zoom'))
+    report['three_touch_pinch_zooms'] = three_touch_after > three_touch_before * 1.15
+    interaction_page.screenshot(path=str(audit / 'spatial-3d-touch-pinch.png'))
+    errors.extend(interaction_errors)
+    interaction_page.close()
+    interaction_context.close()
+
     # localStorage is exercised by the application when served from a normal origin;
     # navigation to local origins is blocked in this execution environment.
 
@@ -1259,6 +1483,9 @@ assert report['multiselect_announced'] is True
 assert report['multiselect_escape_clears'] is True
 assert report['three_multiselect_forms_cluster'] is True
 assert report['history_undo_cluster'] is True
+assert report['three_cluster_ignores_foreign_pointer_cancel'] is True
+assert report['three_cluster_cancel_reverts_drag'] is True
+assert report['three_cluster_cancel_restores_camera'] is True
 assert report['three_connect_source_feedback'] is True
 assert report['three_connect_creates_relation'] is True
 assert report['three_connect_returns_to_move'] is True
@@ -1318,4 +1545,28 @@ assert 0 < report['scale_3d_first_render_ms'] < 2500
 assert report['scale_3d_mobile_focal'] is True
 assert report['scale_3d_mobile_search_reframes'] is True
 assert report['scale_3d_mobile_cluster_title_unobscured'] is True
+assert report['touch_pinch_zooms'] is True
+assert report['touch_pinch_keeps_anchor'] is True
+assert report['touch_pinch_persists_viewport'] is True
+assert report['trackpad_horizontal_pans_without_zoom'] is True
+assert report['desktop_wheel_zoom_keeps_anchor'] is True
+assert report['desktop_wheel_zoom_persists'] is True
+assert report['pointer_cancel_reverts_drag'] is True
+assert report['touch_drag_moves_once'] is True
+assert report['touch_drag_is_undoable'] is True
+assert report['touch_pan_moves_canvas'] is True
+assert report['touch_pan_persists_viewport'] is True
+assert report['keyboard_canvas_pan'] is True
+assert report['keyboard_canvas_zoom'] is True
+assert report['keyboard_viewport_persists'] is True
+assert report['desktop_viewport_survives_reload'] is True
+assert report['desktop_resize_preserves_world_center'] is True
+assert report['keyboard_canvas_fit_restores_overview'] is True
+assert report['skip_link_focuses_canvas'] is True
+assert report['keyboard_canvas_focus_visible'] is True
+assert report['reduced_motion_css'] is True
+assert report['three_reduced_motion'] is True
+assert report['three_touch_pinch_zooms'] is True
+assert report['forced_colors_active'] is True
+assert report['forced_colors_structure_visible'] is True
 assert report['errors'] == []
