@@ -28,6 +28,8 @@ O smoke anterior usava uma origem opaca e não demonstrava persistência real em
 - persistência do modo 3D através de reload;
 - fluxo vazio: CTA prepara o canvas sem criar item prematuro e o clique seguinte cria exatamente o primeiro hexágono;
 - perda deliberada do contexto WebGL pelo gancho de QA;
+- 20 ciclos completos de criar, renderizar e descartar o renderer 3D;
+- telemetria de primeira renderização, p95 de render e triângulos com limites fail-closed no ambiente controlado;
 - verificação de fallback para 2D, integridade dos 48 hexágonos, remoção do controle 3D indisponível e mensagem explicativa;
 - nova inspeção visual do estado degradado.
 
@@ -40,6 +42,8 @@ O smoke anterior usava uma origem opaca e não demonstrava persistência real em
 - `three_context_loss_hook_called: true`;
 - `three_context_loss_falls_back_to_2d: true`;
 - `three_context_loss_explained: true`;
+- `three_lifecycle_cycles: 20`, com teto de 12 texturas e 16 geometrias por instância;
+- primeira renderização abaixo de 1.500 ms e p95 de render abaixo de 100 ms no harness local;
 - `errors: []`;
 - os demais gates funcionais e responsivos permaneceram verdes.
 

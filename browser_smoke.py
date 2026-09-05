@@ -582,6 +582,15 @@ with sync_playwright() as p:
     qa_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '3d')")
     qa_page.reload(wait_until='load'); qa_page.wait_for_timeout(520)
     report['view_mode_persists_on_normal_origin'] = qa_page.locator('html').get_attribute('data-view-mode') == '3d'
+    qa_page.wait_for_function("document.querySelector('#threeCanvas')?.dataset.firstRenderMs")
+    report['three_first_render_ms'] = float(qa_page.locator('#threeCanvas').get_attribute('data-first-render-ms'))
+    report['three_render_p95_ms'] = float(qa_page.locator('#threeCanvas').get_attribute('data-render-ms-p95'))
+    report['three_render_triangles'] = int(qa_page.locator('#threeCanvas').get_attribute('data-triangles'))
+    qa_page.keyboard.press('Alt+Shift+M')
+    qa_page.wait_for_function("document.documentElement.dataset.lifecycleQa === 'passed'", timeout=20000)
+    report['three_lifecycle_cycles'] = int(qa_page.locator('html').get_attribute('data-lifecycle-cycles'))
+    report['three_lifecycle_peak_textures'] = int(qa_page.locator('html').get_attribute('data-lifecycle-peak-textures'))
+    report['three_lifecycle_peak_geometries'] = int(qa_page.locator('html').get_attribute('data-lifecycle-peak-geometries'))
     report['three_context_loss_hook_called'] = qa_page.evaluate('HexMapStudio.forceThreeContextLossForQA()')
     qa_page.wait_for_timeout(320)
     report['three_context_loss_falls_back_to_2d'] = (
@@ -711,6 +720,12 @@ assert report['tablet_overflow_menu'] is True
 assert report['presentation_read_only'] is True
 assert report['presentation_chrome_clean'] is True
 assert report['view_mode_persists_on_normal_origin'] is True
+assert 0 < report['three_first_render_ms'] < 1500
+assert 0 <= report['three_render_p95_ms'] < 100
+assert report['three_render_triangles'] > 0
+assert report['three_lifecycle_cycles'] == 20
+assert report['three_lifecycle_peak_textures'] <= 12
+assert report['three_lifecycle_peak_geometries'] <= 16
 assert report['three_context_loss_hook_called'] is True
 assert report['three_context_loss_falls_back_to_2d'] is True
 assert report['three_context_loss_explained'] is True
