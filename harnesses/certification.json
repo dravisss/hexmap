@@ -6,7 +6,7 @@
       "installed": true,
       "executable": "/Users/Ravi/.local/bin/codex",
       "versionProbe": [
-        "codex-cli 0.144.6"
+        "codex-cli 0.153.2"
       ],
       "exitCode": 0
     },
@@ -22,7 +22,7 @@
       "installed": true,
       "executable": "/Users/Ravi/.local/bin/hermes",
       "versionProbe": [
-        "Hermes Agent v0.20.6 (2026.8.27) · upstream 4f225435",
+        "Hermes Agent v0.21.0 (2026.8.31) · upstream 21bcd0ce",
         "Install directory: /Users/Ravi/.hermes/hermes-agent"
       ],
       "exitCode": 0

@@ -3,6 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import argparse
 import subprocess
+import sys
 
 ap = argparse.ArgumentParser(description='Capture deterministic HexaMap Studio V10 states')
 ap.add_argument('output')
@@ -11,11 +12,17 @@ ap.add_argument('--width', type=int, default=1536)
 ap.add_argument('--height', type=int, default=1008)
 args = ap.parse_args()
 root = Path(__file__).resolve().parent
-subprocess.run(['python3', str(root / 'build_inline.py')], check=True, capture_output=True)
+subprocess.run([sys.executable, str(root / 'build_inline.py')], check=True, capture_output=True)
 html = (root / 'preview-inline.html').read_text(encoding='utf-8')
+browser_candidates = [
+    Path('/usr/bin/chromium'),
+    Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+    Path('/Applications/Chromium.app/Contents/MacOS/Chromium'),
+]
+browser_executable = next((str(path) for path in browser_candidates if path.exists()), None)
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox','--disable-dev-shm-usage'])
+    browser = p.chromium.launch(headless=True, executable_path=browser_executable, args=['--no-sandbox','--disable-dev-shm-usage'])
     page = browser.new_page(viewport={'width': args.width, 'height': args.height})
     page.set_default_timeout(10000)
     errors = []

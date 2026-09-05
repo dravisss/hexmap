@@ -47,6 +47,10 @@ with sync_playwright() as p:
     report['initial_clusters'] = page.locator('.cluster-contour').count()
     report['initial_relations'] = page.locator('.relation-path').count()
     report['initial_annotations'] = page.locator('.canvas-annotation').count()
+    report['global_controls_precede_canvas'] = page.evaluate('''() => Boolean(
+      document.querySelector('.topbar').compareDocumentPosition(document.querySelector('#workspace'))
+      & Node.DOCUMENT_POSITION_FOLLOWING
+    )''')
     report['governance_label_above'] = page.evaluate('''() => {
       const label = document.querySelector('[data-cluster-label="gov"]');
       const nodes = [...document.querySelectorAll('.hex-node[data-cluster="gov"]')];
@@ -57,6 +61,21 @@ with sync_playwright() as p:
     report['auto_route_hard_collisions'] = sum(item['hardCollisions'] for item in routing_report)
     report['auto_route_crossings'] = sum(item['crossings'] for item in routing_report)
     page.screenshot(path=str(previews / 'default.png'))
+
+    initial_map = page.evaluate('HexMapStudio.getMap()')
+    moved_governance = json.loads(json.dumps(initial_map))
+    for item in moved_governance['hexagons']:
+        if item.get('clusterId') == 'gov':
+            item['r'] += 1
+    page.evaluate('(value) => HexMapStudio.setMap(value, {fit: false})', moved_governance)
+    page.wait_for_timeout(180)
+    report['governance_label_stable_after_small_move'] = page.evaluate('''() => {
+      const label = document.querySelector('[data-cluster-label="gov"]');
+      const nodes = [...document.querySelectorAll('.hex-node[data-cluster="gov"]')];
+      return label && nodes.length && label.getBoundingClientRect().bottom < Math.min(...nodes.map(node => node.getBoundingClientRect().top));
+    }''')
+    page.evaluate('(value) => HexMapStudio.setMap(value, {fit: false})', initial_map)
+    page.wait_for_timeout(180)
 
     print('STAGE 3d cluster and color editing', flush=True)
     page.locator('#viewModeBtn').click()
@@ -394,9 +413,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(320)
     page.evaluate('document.querySelector("#toast").hidden = true')
     print('STAGE onboarding modal', flush=True)
+    page.set_viewport_size({'width': 1280, 'height': 720})
     page.locator('#projectBtn').click(); page.locator('#newProjectBtn').click(); page.wait_for_timeout(120)
     report['onboarding_modal_inert'] = page.locator('#welcomeOverlay').is_visible() and page.locator('#workspace').get_attribute('inert') is not None
     report['onboarding_focus_inside'] = page.evaluate('document.querySelector("#welcomeOverlay").contains(document.activeElement)')
+    report['onboarding_footer_visible_when_scrolls'] = page.evaluate('''() => {
+      const card = document.querySelector('.welcome-card');
+      const foot = document.querySelector('.welcome-foot');
+      const rect = foot.getBoundingClientRect();
+      return card.scrollHeight > card.clientHeight && rect.top >= 0 && rect.bottom <= innerHeight;
+    }''')
     page.screenshot(path=str(audit / 'onboarding.png'))
     page.keyboard.press('Escape'); page.wait_for_timeout(80)
     report['onboarding_modal_closed'] = page.locator('#welcomeOverlay').is_hidden() and page.locator('#workspace').get_attribute('inert') is None
@@ -418,6 +444,99 @@ with sync_playwright() as p:
     report['responsive_viewports'] = responsive
     report['responsive_all_inside'] = all(item['topbar_inside_viewport'] for item in responsive.values())
     report['zoom_200_layout_equivalent'] = responsive['320']['topbar_inside_viewport']
+
+    print('STAGE focus, escape and preserved context', flush=True)
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.locator('#resetBtn').evaluate('e => e.click()')
+    page.wait_for_timeout(320)
+    governance_box = page.locator('[data-cluster-label="gov"]').bounding_box()
+    governance_nodes = page.locator('.hex-node[data-cluster="gov"]')
+    governance_top = min(governance_nodes.nth(index).bounding_box()['y'] for index in range(governance_nodes.count()))
+    report['governance_label_top_at_1440'] = governance_box['y'] + governance_box['height'] < governance_top
+
+    autonomy = page.locator('[data-entity="autonomy"]')
+    autonomy.focus(); page.keyboard.press('Enter'); page.wait_for_timeout(120)
+    report['drawer_keyboard_focus_enters'] = page.evaluate('document.activeElement?.id === "drawerClose"')
+    page.locator('[data-drawer-tab="content"]').focus(); page.keyboard.press('ArrowRight'); page.wait_for_timeout(80)
+    report['drawer_tabs_arrow_navigation'] = page.evaluate('document.activeElement?.dataset?.drawerTab === "fields" && document.activeElement?.getAttribute("aria-selected") === "true"')
+    page.keyboard.press('Home'); page.wait_for_timeout(80)
+    page.keyboard.press('Escape'); page.wait_for_timeout(120)
+    report['drawer_keyboard_focus_returns'] = page.evaluate('document.activeElement?.dataset?.entity === "autonomy"')
+    report['tool_hint_retires_after_use'] = page.locator('#toolHint').evaluate('e => e.classList.contains("quiet")')
+
+    page.locator('#searchBtn').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(80)
+    report['search_focus_enters'] = page.evaluate('document.activeElement?.id === "mapSearch"')
+    page.locator('#mapSearch').fill('autonomia')
+    page.keyboard.press('Escape'); page.wait_for_timeout(80)
+    report['search_escape_closes_and_returns'] = page.locator('#searchPanel').is_hidden() and page.evaluate('document.activeElement?.id === "searchBtn"')
+
+    page.locator('#helpBtn').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(80)
+    report['help_focus_enters'] = page.evaluate('document.activeElement?.id === "closeHelp"')
+    page.keyboard.press('Escape'); page.wait_for_timeout(80)
+    report['help_escape_closes_and_returns'] = page.locator('#helpPopover').is_hidden() and page.evaluate('document.activeElement?.id === "helpBtn"')
+
+    page.locator('[data-entity="platforms"]').click(); page.wait_for_timeout(160)
+    selected_rect = page.locator('[data-entity="platforms"]').bounding_box()
+    drawer_rect = page.locator('#drawer').bounding_box()
+    report['drawer_preserves_selected_context'] = selected_rect['x'] + selected_rect['width'] <= drawer_rect['x']
+    page.screenshot(path=str(audit / '2d-drawer-context.png'))
+    page.locator('#drawerClose').click(); page.wait_for_timeout(120)
+
+    print('STAGE responsive 3d context', flush=True)
+    page.locator('#viewModeBtn').click(); page.wait_for_timeout(520)
+    three_width_before = page.locator('#threeViewport').bounding_box()['width']
+    page.locator('.three-cell-label[data-cell="platforms"]').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(520)
+    three_width_with_drawer = page.locator('#threeViewport').bounding_box()['width']
+    selected_three_rect = page.locator('.three-cell-label[data-cell="platforms"]').bounding_box()
+    three_rect = page.locator('#threeViewport').bounding_box()
+    report['three_drawer_reserves_canvas'] = three_width_with_drawer <= three_width_before - 300
+    report['three_selected_context_visible'] = (
+        selected_three_rect['x'] >= three_rect['x'] and
+        selected_three_rect['x'] + selected_three_rect['width'] <= three_rect['x'] + three_rect['width']
+    )
+    page.screenshot(path=str(audit / '3d-drawer-context.png'))
+    page.keyboard.press('Escape'); page.wait_for_timeout(420)
+
+    page.set_viewport_size({'width': 920, 'height': 820}); page.wait_for_timeout(520)
+    intermediate_width = page.locator('#threeViewport').bounding_box()['width']
+    page.locator('.three-cell-label[data-cell="platforms"]').click(); page.wait_for_timeout(320)
+    intermediate_with_drawer = page.locator('#threeViewport').bounding_box()['width']
+    intermediate_selected = page.locator('.three-cell-label[data-cell="platforms"]').bounding_box()
+    intermediate_drawer = page.locator('#drawer').bounding_box()
+    report['three_intermediate_keeps_canvas'] = abs(intermediate_width - intermediate_with_drawer) <= 1
+    report['three_intermediate_drawer_flips_left'] = intermediate_drawer['x'] <= 20
+    report['three_intermediate_selected_visible'] = intermediate_selected['x'] >= intermediate_drawer['x'] + intermediate_drawer['width']
+    page.screenshot(path=str(audit / '3d-intermediate-drawer-920.png'))
+    page.locator('#drawerClose').click(); page.wait_for_timeout(220)
+
+    page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(620)
+    mobile_three = page.locator('.three-cell-label')
+    mobile_three_visible = 0
+    viewport_rect = page.locator('#threeViewport').bounding_box()
+    for index in range(mobile_three.count()):
+        rect = mobile_three.nth(index).bounding_box()
+        if rect and rect['x'] >= viewport_rect['x'] and rect['y'] >= viewport_rect['y'] and rect['x'] + rect['width'] <= viewport_rect['x'] + viewport_rect['width'] and rect['y'] + rect['height'] <= viewport_rect['y'] + viewport_rect['height']:
+            mobile_three_visible += 1
+    report['three_mobile_all_cells_inside'] = mobile_three_visible == 48
+    report['three_mobile_cluster_count'] = page.locator('.three-cluster-label').count()
+    page.screenshot(path=str(audit / '3d-mobile-390.png'))
+    page.locator('.three-cell-label').first.click(); page.wait_for_timeout(220)
+    mobile_drawer = page.locator('#drawer').bounding_box()
+    report['three_mobile_drawer_inside'] = mobile_drawer['x'] >= 0 and mobile_drawer['x'] + mobile_drawer['width'] <= 390 and mobile_drawer['y'] >= 0 and mobile_drawer['y'] + mobile_drawer['height'] <= 844
+    report['three_mobile_tabs_visible'] = page.locator('.drawer-tab').count() == 4 and all(page.locator('.drawer-tab').nth(index).is_visible() for index in range(4))
+    page.screenshot(path=str(audit / '3d-mobile-drawer-390.png'))
+    page.locator('#drawerClose').click(); page.locator('#viewModeBtn').click(); page.wait_for_timeout(220)
+
+    page.locator('#moreBtn').click(); page.wait_for_timeout(80)
+    report['mobile_search_in_overflow'] = page.locator('[data-action="searchBtn"]').is_visible()
+    report['mobile_settings_in_overflow'] = page.locator('[data-action="mapSettingsBtn"]').is_visible()
+    page.screenshot(path=str(audit / 'mobile-overflow-390.png'))
+    page.locator('[data-action="searchBtn"]').click(); page.wait_for_timeout(80)
+    report['mobile_search_opens'] = page.locator('#searchPanel').is_visible() and page.evaluate('document.activeElement?.id === "mapSearch"')
+    page.keyboard.press('Escape'); page.wait_for_timeout(80)
+    page.locator('#moreBtn').click(); page.locator('[data-action="mapSettingsBtn"]').click(); page.wait_for_timeout(120)
+    report['mobile_settings_opens'] = page.locator('#drawer').is_visible() and page.locator('#mapTitleInput').is_visible()
+    page.locator('#drawerClose').click()
 
     page.set_viewport_size({'width': 768, 'height': 1024})
     page.keyboard.press('?')
@@ -449,7 +568,9 @@ assert report['initial_nodes'] == 48
 assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6
 assert report['initial_annotations'] == 0
+assert report['global_controls_precede_canvas'] is True
 assert report['governance_label_above'] is True
+assert report['governance_label_stable_after_small_move'] is True
 assert report['auto_route_hard_collisions'] == 0
 assert report['three_cluster_click_opens_drawer'] is True
 assert report['three_cluster_color_changed'] is True
@@ -512,9 +633,33 @@ assert report['workspace_export_format'] == 'hexmap-workspace'
 assert report['workspace_export_markdown'] is True
 assert report['onboarding_modal_inert'] is True
 assert report['onboarding_focus_inside'] is True
+assert report['onboarding_footer_visible_when_scrolls'] is True
 assert report['onboarding_modal_closed'] is True
 assert report['responsive_all_inside'] is True
 assert report['zoom_200_layout_equivalent'] is True
+assert report['governance_label_top_at_1440'] is True
+assert report['drawer_keyboard_focus_enters'] is True
+assert report['drawer_tabs_arrow_navigation'] is True
+assert report['drawer_keyboard_focus_returns'] is True
+assert report['tool_hint_retires_after_use'] is True
+assert report['search_focus_enters'] is True
+assert report['search_escape_closes_and_returns'] is True
+assert report['help_focus_enters'] is True
+assert report['help_escape_closes_and_returns'] is True
+assert report['drawer_preserves_selected_context'] is True
+assert report['three_drawer_reserves_canvas'] is True
+assert report['three_selected_context_visible'] is True
+assert report['three_intermediate_keeps_canvas'] is True
+assert report['three_intermediate_drawer_flips_left'] is True
+assert report['three_intermediate_selected_visible'] is True
+assert report['three_mobile_all_cells_inside'] is True
+assert report['three_mobile_cluster_count'] == 6
+assert report['three_mobile_drawer_inside'] is True
+assert report['three_mobile_tabs_visible'] is True
+assert report['mobile_search_in_overflow'] is True
+assert report['mobile_settings_in_overflow'] is True
+assert report['mobile_search_opens'] is True
+assert report['mobile_settings_opens'] is True
 assert report['keyboard_help'] is True
 assert report['closed_drawer_hidden'] is True
 assert report['tablet_overflow_menu'] is True

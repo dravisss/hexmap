@@ -1,5 +1,17 @@
 # Changelog
 
+## Não publicado — 2026-09-05
+
+- corrigida a ordem de navegação: comandos globais agora vêm antes das dezenas de elementos do canvas;
+- drawer, busca, ajuda e tabs receberam entrada, retorno e navegação por teclado previsíveis;
+- Busca e Configurações voltaram a ser alcançáveis no menu de overflow mobile;
+- o mapa 2D preserva o item selecionado ao abrir o drawer; a cena 3D reserva espaço em desktop largo e, em larguras intermediárias, posiciona o drawer no lado oposto ao item acionado;
+- onboarding rolável mantém uma decisão primária visível em telas baixas;
+- a dica de gesto deixa de ocupar o canvas depois do primeiro uso;
+- títulos curtos de cluster preservam a posição superior preferencial;
+- a captura determinística passou a localizar Chromium ou Chrome também no macOS;
+- smoke visual ampliado para foco, Escape, tabs, contexto 2D/3D, 920 px, mobile 390 px e ações antes inacessíveis.
+
 ## 10.2.0 — 2026-08-29
 
 - três leituras sobre a mesma gramática: Territórios, Mosaico e Eixos;

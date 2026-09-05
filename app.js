@@ -84,6 +84,35 @@ function loadViewMode() {
   try { return localStorage.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; } catch { return '2d'; }
 }
 let welcomePreviousFocus = null;
+let drawerWasOpen = false;
+let drawerReturnTarget = null;
+let searchPreviousFocus = null;
+let helpPreviousFocus = null;
+let keyboardNavigation = false;
+window.addEventListener('pointerdown', () => { keyboardNavigation = false; }, { capture: true });
+window.addEventListener('keydown', (event) => {
+  if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) keyboardNavigation = true;
+}, { capture: true });
+
+function drawerTarget(kind, id) {
+  let element = null;
+  if (kind === 'entity') {
+    element = [...document.querySelectorAll('[data-entity], .three-cell-label')]
+      .find((item) => item.dataset.entity === id || item.dataset.cell === id);
+  } else if (kind === 'cluster') {
+    element = [...document.querySelectorAll('[data-cluster-label], .three-cluster-label')]
+      .find((item) => item.dataset.clusterLabel === id || item.dataset.cluster === id);
+  } else if (kind === 'relation') {
+    element = [...document.querySelectorAll('[data-relation-hit]')]
+      .find((item) => item.dataset.relationHit === id);
+  } else if (kind === 'annotation') {
+    element = [...document.querySelectorAll('[data-annotation]')]
+      .find((item) => item.dataset.annotation === id);
+  } else if (kind === 'control') element = document.getElementById(id);
+  const rect = element?.getBoundingClientRect();
+  const side = innerWidth >= 901 && innerWidth < 1200 && rect && rect.width && rect.left + rect.width / 2 > innerWidth / 2 ? 'left' : 'right';
+  return { kind, id, side, keyboard: keyboardNavigation };
+}
 
 const state = {
   map: loadMap(),
@@ -110,6 +139,7 @@ const state = {
   labelGeometry: new Map(),
   relationGeometry: new Map(),
   toastTimer: null,
+  toolHintTimer: null,
   pendingImageEntityId: null,
   workspace: null,
   workspaceOpen: false,
@@ -880,7 +910,10 @@ function rectsOverlap(a, b, padding = 0) {
 }
 
 function chooseLabelRect(cluster, geometry, placedRects) {
-  const titleWidth = Math.max(220, Math.min(380, cluster.title.length * 11.4 + 96));
+  // Reserve the space the editorial label actually needs. The old 220 px
+  // floor made short titles collide on paper and pushed “Governança” below
+  // its territory even when the preferred top slot was visibly free.
+  const titleWidth = Math.max(176, Math.min(350, cluster.title.length * 10.2 + 72));
   const height = 76;
   const gap = 24;
   const topY = geometry.minY - height - gap;
@@ -1137,8 +1170,10 @@ function renderRelations() {
     const openRelation = (event) => {
       event.stopPropagation();
       hideTooltip();
+      dismissToolHint();
       if (state.tool === 'connect') return;
       clearSelection();
+      drawerReturnTarget = drawerTarget('relation', path.dataset.relationHit);
       state.selectedRelationId = path.dataset.relationHit;
       state.drawerTab = 'routing';
       state.markdownMode = 'preview';
@@ -1184,8 +1219,10 @@ function renderAnnotations() {
     el.addEventListener('click', (event) => {
       event.stopPropagation();
       hideTooltip();
+      dismissToolHint();
       if (state.moved) return;
       clearSelection();
+      drawerReturnTarget = drawerTarget('annotation', id);
       state.selectedAnnotationId = id;
       state.drawerTab = 'content';
       state.drawerMode = 'peek';
@@ -1374,14 +1411,30 @@ function lockEditorControls() {
 }
 
 function drawerTabs(items) {
-  return `<div class="drawer-tabs" role="tablist">${items.map(([id, label]) => `<button role="tab" aria-selected="${state.drawerTab === id}" class="drawer-tab${state.drawerTab === id ? ' active' : ''}" data-drawer-tab="${id}">${label}</button>`).join('')}</div>`;
+  return `<div class="drawer-tabs" role="tablist">${items.map(([id, label]) => `<button id="drawer-tab-${id}" role="tab" aria-controls="drawer-panel-${id}" aria-selected="${state.drawerTab === id}" tabindex="${state.drawerTab === id ? '0' : '-1'}" class="drawer-tab${state.drawerTab === id ? ' active' : ''}" data-drawer-tab="${id}">${label}</button>`).join('')}</div>`;
+}
+
+function drawerPanel(content) {
+  return `<div class="drawer-panel" id="drawer-panel-${state.drawerTab}" role="tabpanel" aria-labelledby="drawer-tab-${state.drawerTab}" tabindex="0">${content}</div>`;
 }
 
 function bindDrawerTabs() {
-  drawerContent.querySelectorAll('[data-drawer-tab]').forEach((button) => button.addEventListener('click', () => {
-    state.drawerTab = button.dataset.drawerTab;
+  const buttons = [...drawerContent.querySelectorAll('[data-drawer-tab]')];
+  const activate = (id, focus = false) => {
+    state.drawerTab = id;
     renderDrawer();
-  }));
+    if (focus) requestAnimationFrame(() => drawerContent.querySelector(`[data-drawer-tab="${id}"]`)?.focus());
+  };
+  buttons.forEach((button, index) => {
+    button.addEventListener('click', () => activate(button.dataset.drawerTab, keyboardNavigation));
+    button.addEventListener('keydown', (event) => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (!(event.key in keys) && !['Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + keys[event.key] + buttons.length) % buttons.length;
+      activate(buttons[next].dataset.drawerTab, true);
+    });
+  });
 }
 
 function fieldInputHtml(definition, value, ownerKind = 'entity') {
@@ -1545,7 +1598,7 @@ function renderEntityDrawer(entity) {
       <div class="drawer-section"><h3>Vizinhança imediata</h3><p class="neighbor-list">${adjacent.map((item) => escapeHtml(item.title)).join(' · ') || 'Nenhum hexágono adjacente.'}</p></div>
       <div class="drawer-actions"><button id="detachEntity">Retirar do cluster</button><button class="danger" id="deleteEntity">Excluir hexágono</button></div>`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">HEXÁGONO${cluster ? ` · ${escapeHtml(cluster.title).toUpperCase()}` : ' · SEM CLUSTER'}</div><h2>${escapeHtml(entity.title)}</h2><p class="drawer-lede">${escapeHtml(entity.summary || entity.description || '')}</p>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">HEXÁGONO${cluster ? ` · ${escapeHtml(cluster.title).toUpperCase()}` : ' · SEM CLUSTER'}</div><h2>${escapeHtml(entity.title)}</h2><p class="drawer-lede">${escapeHtml(entity.summary || entity.description || '')}</p>${drawerTabs(tabs)}${drawerPanel(panel)}`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') {
     $('[data-start-edit]')?.addEventListener('click', () => { state.markdownMode = 'edit'; renderDrawer(); });
@@ -1593,7 +1646,7 @@ function renderClusterDrawer(cluster) {
   } else {
     panel = `<div class="metric-grid"><div><span>Hexágonos</span><strong>${members.length}</strong></div><div><span>Entradas</span><strong>${incoming.length}</strong></div><div><span>Saídas</span><strong>${outgoing.length}</strong></div></div><div class="drawer-section"><h3>Composição</h3><p class="neighbor-list">${members.map((entity) => escapeHtml(entity.title)).join(' · ')}</p></div><div class="drawer-section"><h3>Relações</h3><div class="relation-cards">${[...incoming, ...outgoing].map((relation) => `<button data-focus-relation="${relation.id}"><strong>${escapeHtml(relation.label)}</strong><span>${escapeHtml(clusterById(relation.source)?.title || '')} → ${escapeHtml(clusterById(relation.target)?.title || '')}</span></button>`).join('') || '<p class="empty-note">Nenhuma relação.</p>'}</div></div><div class="drawer-actions"><button id="dissolveCluster">Desmontar cluster</button><button class="primary" id="startRelation">Criar relação</button></div>`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">CLUSTER · ARRASTÁVEL</div><h2>${escapeHtml(cluster.title)}</h2><p class="drawer-lede">${escapeHtml(cluster.description || '')}</p>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">CLUSTER · ARRASTÁVEL</div><h2>${escapeHtml(cluster.title)}</h2><p class="drawer-lede">${escapeHtml(cluster.description || '')}</p>${drawerTabs(tabs)}${drawerPanel(panel)}`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') {
     $('[data-start-edit]')?.addEventListener('click', () => { state.markdownMode = 'edit'; renderDrawer(); });
@@ -1635,7 +1688,7 @@ function renderRelationDrawer(relation) {
       <p class="drawer-note">O modo automático avalia os dois lados da relação, a direção de saída, territórios, títulos, cruzamentos e o lado externo do mapa. Ajuste pelos sliders ou arraste o handle no canvas apenas quando quiser uma decisão editorial específica.</p>
       `}<div class="drawer-actions routing-actions">${edge ? '' : '<button id="flipRouting">Inverter lado</button><button id="resetRouting">Recalcular automaticamente</button>'}<button class="danger" id="deleteRelation">Excluir relação</button></div>`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">${edge ? 'CAMINHO ENTRE HEXÁGONOS' : 'RELAÇÃO'}</div><h2>${escapeHtml(relation.label || `${source?.title || 'Origem'} → ${target?.title || 'Destino'}`)}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">${edge ? 'CAMINHO ENTRE HEXÁGONOS' : 'RELAÇÃO'}</div><h2>${escapeHtml(relation.label || `${source?.title || 'Origem'} → ${target?.title || 'Destino'}`)}</h2>${drawerTabs(tabs)}${drawerPanel(panel)}`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') bindTextChange('#relationLabel', relation.label, (value) => { relation.label = value; });
   else if (!edge) {
@@ -1670,7 +1723,7 @@ function renderAnnotationDrawer(annotation) {
       ? focusReadingHtml(annotation, { title: annotation.title || 'Anotação', summary: '', tags: [], fields: {} })
       : `<div class="drawer-section"><label class="field-label" for="annotationTitle">Título</label><input class="field-input title-input" id="annotationTitle" value="${escapeAttr(annotation.title || '')}"></div>${markdownEditorHtml(annotation, 'annotation')}`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">TEXTO NO CANVAS</div><h2>${escapeHtml(annotation.title || 'Anotação')}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">TEXTO NO CANVAS</div><h2>${escapeHtml(annotation.title || 'Anotação')}</h2>${drawerTabs(tabs)}${drawerPanel(panel)}`;
   bindDrawerTabs();
   if (state.drawerTab === 'content') {
     if (state.drawerMode !== 'focus') { bindTextChange('#annotationTitle', annotation.title || '', (value) => { annotation.title = value; }); bindMarkdownEditor(annotation, 'annotation'); }
@@ -1700,7 +1753,7 @@ function renderMapSettings() {
     const mode = layoutMode();
     panel = `<div class="drawer-section"><label class="field-label" for="settingsLayoutType">Modo do mapa</label><select class="field-input" id="settingsLayoutType"><option value="territories" ${mode === 'territories' ? 'selected' : ''}>Territórios</option><option value="mosaic" ${mode === 'mosaic' ? 'selected' : ''}>Mosaico</option><option value="axes" ${mode === 'axes' ? 'selected' : ''}>Eixos</option></select><p class="drawer-note">Territórios destaca grupos. Mosaico favorece tiling e caminhos. Eixos posiciona por dois valores.</p></div><div class="drawer-section"><label class="check-row"><input type="checkbox" id="autoCluster" ${state.map.layout.autoCluster ? 'checked' : ''} ${mode === 'axes' ? 'disabled' : ''}><span>Agrupar automaticamente ao encostar</span></label><p class="drawer-note">Desligue para conectar hexágonos como tiles ou caminhos sem criar clusters. Clusters existentes permanecem até serem desmontados.</p></div><div class="drawer-section"><label class="check-row"><input type="checkbox" id="showClusterHulls" ${state.map.layout.showClusterHulls ? 'checked' : ''}><span>Mostrar contornos dos grupos</span></label></div><div class="axes-settings" ${mode === 'axes' ? '' : 'hidden'}><div class="drawer-section split-fields"><div><label class="field-label" for="xAxisLabel">Eixo X</label><input class="field-input" id="xAxisLabel" value="${escapeAttr(axes.xLabel)}"></div><div><label class="field-label" for="yAxisLabel">Eixo Y</label><input class="field-input" id="yAxisLabel" value="${escapeAttr(axes.yLabel)}"></div></div><div class="drawer-section four-fields"><label>mín X<input class="field-input" type="number" id="xMin" value="${axes.xMin}"></label><label>máx X<input class="field-input" type="number" id="xMax" value="${axes.xMax}"></label><label>mín Y<input class="field-input" type="number" id="yMin" value="${axes.yMin}"></label><label>máx Y<input class="field-input" type="number" id="yMax" value="${axes.yMax}"></label></div></div>`;
   }
-  drawerContent.innerHTML = `<div class="drawer-kicker">CONFIGURAÇÃO DO MAPA</div><h2>${escapeHtml(state.map.title)}</h2>${drawerTabs(tabs)}<div class="drawer-panel">${panel}</div>`;
+  drawerContent.innerHTML = `<div class="drawer-kicker">CONFIGURAÇÃO DO MAPA</div><h2>${escapeHtml(state.map.title)}</h2>${drawerTabs(tabs)}${drawerPanel(panel)}`;
   bindDrawerTabs();
   if (state.drawerTab === 'map') { bindTextChange('#mapTitleInput', state.map.title, (value) => { state.map.title = value || 'Mapa hexagonal'; }); bindTextChange('#mapDescriptionInput', state.map.description || '', (value) => { state.map.description = value; }); }
   else if (state.drawerTab === 'fields') {
@@ -1727,6 +1780,11 @@ function renderMapSettings() {
 
 function renderDrawer() {
   const open = Boolean(state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen);
+  const opening = open && !drawerWasOpen;
+  const closing = !open && drawerWasOpen;
+  document.documentElement.dataset.drawerOpen = String(open);
+  document.documentElement.dataset.drawerMode = state.drawerMode;
+  document.documentElement.dataset.drawerSide = drawerReturnTarget?.side || 'right';
   drawer.hidden = !open;
   drawer.classList.toggle('open', open);
   drawer.toggleAttribute('inert', !open);
@@ -1736,7 +1794,13 @@ function renderDrawer() {
   $('#drawerExpand').textContent = state.drawerMode === 'focus' ? '⤡' : state.drawerMode === 'wide' ? '⛶' : '⤢';
   $('#drawerExpand').setAttribute('aria-expanded', String(state.drawerMode !== 'peek'));
   $('#drawerExpand').setAttribute('aria-label', state.drawerMode === 'focus' ? 'Reduzir leitura' : 'Expandir leitura');
-  if (!open) return;
+  drawerWasOpen = open;
+  if (opening && (drawerReturnTarget?.keyboard || keyboardNavigation)) requestAnimationFrame(() => $('#drawerClose')?.focus());
+  if (!open) {
+    if (closing && drawerReturnTarget?.keyboard) requestAnimationFrame(restoreDrawerFocus);
+    else if (closing) drawerReturnTarget = null;
+    return;
+  }
   if (state.workspaceOpen) { renderWorkspaceDrawer(); return; }
   if (state.settingsOpen) { renderMapSettings(); return; }
   if (state.selectedEntityId) { const entity = entityById(state.selectedEntityId); if (entity) renderEntityDrawer(entity); return; }
@@ -1919,6 +1983,7 @@ function startProject(mode) {
   closeWelcome();
   render();
   fitMap(true);
+  revealToolHint(7000);
   const started = { demo: 'Demonstração carregada', template: 'Sistema e territórios criado', journey: 'Jornada e caminhos criada', library: 'Biblioteca de notas criada' };
   showToast(started[mode] || 'Projeto vazio criado');
 }
@@ -2102,6 +2167,8 @@ function renderSearchResults() {
   searchResults.innerHTML = matches.slice(0, 80).map((entity) => `<button data-search-entity="${escapeAttr(entity.id)}"><strong>${escapeHtml(entity.title)}</strong><span>${escapeHtml(clusterById(entity.clusterId)?.title || 'Sem cluster')} · ${escapeHtml((entity.tags || []).slice(0, 3).join(' · '))}</span></button>`).join('');
   searchResults.querySelectorAll('[data-search-entity]').forEach((button) => button.addEventListener('click', () => {
     const entity = entityById(button.dataset.searchEntity); if (!entity) return;
+    drawerReturnTarget = drawerTarget('control', 'searchBtn');
+    searchPreviousFocus = null;
     state.selectedEntityId = entity.id; state.searchOpen = false; searchPanel.hidden = true; state.searchQuery = ''; mapSearch.value = ''; render();
     const point = positionOf(entity); state.scale = Math.max(state.scale, .9); state.tx = innerWidth / 2 - point.x * state.scale; state.ty = innerHeight / 2 - point.y * state.scale; applyTransform();
   }));
@@ -2109,11 +2176,20 @@ function renderSearchResults() {
 }
 
 function toggleSearch(force) {
+  const wasOpen = state.searchOpen;
   state.searchOpen = typeof force === 'boolean' ? force : !state.searchOpen;
   searchPanel.hidden = !state.searchOpen;
   $('#searchBtn').classList.toggle('active-context', state.searchOpen);
-  if (state.searchOpen) { renderSearchResults(); requestAnimationFrame(() => mapSearch.focus()); }
-  else { state.searchQuery = ''; mapSearch.value = ''; applySearchFilter(); }
+  if (state.searchOpen) {
+    if (!wasOpen) searchPreviousFocus = document.activeElement;
+    renderSearchResults();
+    requestAnimationFrame(() => mapSearch.focus());
+  } else {
+    state.searchQuery = ''; mapSearch.value = ''; applySearchFilter();
+    const returnFocus = searchPreviousFocus;
+    if (wasOpen && keyboardNavigation && returnFocus instanceof HTMLElement && returnFocus.isConnected) requestAnimationFrame(() => returnFocus.focus());
+    searchPreviousFocus = null;
+  }
 }
 
 function setTool(tool) {
@@ -2121,6 +2197,7 @@ function setTool(tool) {
   state.tool = tool;
   if (tool !== 'connect') state.connectSource = null;
   renderControls();
+  revealToolHint();
   threeView?.setTool(tool);
   threeView?.setInteractive(state.viewMode === '3d' && tool === 'move' && state.map.layout.type === 'free');
 }
@@ -2146,6 +2223,7 @@ function togglePresentation(force) {
 function handleEntityClick(event, entityId) {
   event.stopPropagation();
   hideTooltip();
+  dismissToolHint();
   if (state.moved) return;
   const entity = entityById(entityId);
   if (state.tool === 'connect') {
@@ -2160,6 +2238,7 @@ function handleEntityClick(event, entityId) {
     return;
   }
   state.multiSelection.clear();
+  drawerReturnTarget = drawerTarget('entity', entityId);
   state.selectedEntityId = entityId;
   state.selectedClusterId = null;
   state.selectedRelationId = null;
@@ -2174,10 +2253,12 @@ function handleEntityClick(event, entityId) {
 function handleClusterClick(event, clusterId) {
   event.stopPropagation();
   hideTooltip();
+  dismissToolHint();
   if (state.moved) return;
   if (state.tool === 'connect') { handleConnectEndpoint({ id: clusterId, type: 'cluster' }); return; }
   if (state.tool !== 'move') return;
   state.multiSelection.clear();
+  drawerReturnTarget = drawerTarget('cluster', clusterId);
   state.selectedClusterId = clusterId;
   state.selectedEntityId = null;
   state.selectedRelationId = null;
@@ -2420,6 +2501,7 @@ function onPointerUp() {
   }
   state.panning = false;
   workspace.classList.remove('panning');
+  if (state.moved) dismissToolHint();
   setTimeout(() => { state.moved = false; }, 0);
 }
 
@@ -2633,6 +2715,54 @@ function showToast(message) {
   state.toastTimer = setTimeout(() => { toast.hidden = true; }, 1900);
 }
 
+function revealToolHint(duration = 6000) {
+  toolHint.classList.remove('quiet');
+  clearTimeout(state.toolHintTimer);
+  state.toolHintTimer = setTimeout(() => toolHint.classList.add('quiet'), duration);
+}
+
+function dismissToolHint() {
+  clearTimeout(state.toolHintTimer);
+  toolHint.classList.add('quiet');
+}
+
+function restoreDrawerFocus() {
+  const target = drawerReturnTarget;
+  drawerReturnTarget = null;
+  let element = null;
+  if (target?.kind === 'entity') {
+    element = [...document.querySelectorAll('[data-entity], .three-cell-label')]
+      .find((item) => item.dataset.entity === target.id || item.dataset.cell === target.id);
+  } else if (target?.kind === 'cluster') {
+    element = [...document.querySelectorAll('[data-cluster-label], .three-cluster-label')]
+      .find((item) => item.dataset.clusterLabel === target.id || item.dataset.cluster === target.id);
+  } else if (target?.kind === 'relation') {
+    element = [...document.querySelectorAll('[data-relation-hit]')]
+      .find((item) => item.dataset.relationHit === target.id);
+  } else if (target?.kind === 'annotation') {
+    element = [...document.querySelectorAll('[data-annotation]')]
+      .find((item) => item.dataset.annotation === target.id);
+  } else if (target?.kind === 'control') {
+    element = document.getElementById(target.id);
+  }
+  if (element && !element.getClientRects().length) element = $('#moreBtn');
+  if (element && typeof element.focus === 'function') element.focus();
+  else workspace.focus();
+}
+
+function toggleHelp(force) {
+  const open = typeof force === 'boolean' ? force : helpPopover.hidden;
+  if (open) {
+    helpPreviousFocus = document.activeElement;
+    helpPopover.hidden = false;
+    if (keyboardNavigation) requestAnimationFrame(() => $('#closeHelp')?.focus());
+    return;
+  }
+  helpPopover.hidden = true;
+  if (keyboardNavigation && helpPreviousFocus instanceof HTMLElement && helpPreviousFocus.isConnected) helpPreviousFocus.focus();
+  helpPreviousFocus = null;
+}
+
 function updateActionButtons() {
   $('#undoBtn').disabled = state.history.length === 0;
   $('#redoBtn').disabled = state.future.length === 0;
@@ -2640,7 +2770,9 @@ function updateActionButtons() {
 
 function applyTransform() {
   const drawerOpen = state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen;
-  const drawerCompensation = drawerOpen && state.drawerMode !== 'focus' ? Math.min(state.drawerMode === 'wide' ? 180 : 120, window.innerWidth * .1) : 0;
+  const drawerCompensation = drawerOpen && state.drawerMode !== 'focus' && window.innerWidth >= 1200
+    ? Math.min(Math.max(0, (drawer.offsetWidth || (state.drawerMode === 'wide' ? 780 : 410)) / 2 - 28), window.innerWidth * .28)
+    : 0;
   world.style.transform = `translate(${state.tx - drawerCompensation}px, ${state.ty}px) scale(${state.scale})`;
   document.documentElement.dataset.hexmapLod = state.scale < .48 ? 'overview' : state.scale < .72 ? 'medium' : 'detail';
   zoomPct.textContent = `${Math.round(state.scale * 100)}%`;
@@ -2768,6 +2900,16 @@ workspace.addEventListener('wheel', (event) => {
   applyTransform(); toolHint.classList.add('quiet');
 }, { passive: false });
 
+document.addEventListener('pointerdown', (event) => {
+  if (state.searchOpen && !event.target.closest('#searchPanel, #searchBtn')) toggleSearch(false);
+  if (!helpPopover.hidden && !event.target.closest('#helpPopover, #helpBtn')) toggleHelp(false);
+  const mobileActions = $('#mobileActions');
+  if (!mobileActions.hidden && !event.target.closest('#mobileActions, #moreBtn')) {
+    mobileActions.hidden = true;
+    $('#moreBtn').setAttribute('aria-expanded', 'false');
+  }
+}, { capture: true });
+
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('resize', () => fitMap(false));
@@ -2797,10 +2939,22 @@ window.addEventListener('keydown', (event) => {
   if (editing && event.key !== 'Escape') return;
   if (meta && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
   if (event.key === 'Escape') {
+    if (state.searchOpen) { event.preventDefault(); toggleSearch(false); return; }
+    if (!helpPopover.hidden) { event.preventDefault(); toggleHelp(false); return; }
+    if (!$('#mobileActions').hidden) {
+      event.preventDefault();
+      $('#mobileActions').hidden = true;
+      $('#moreBtn').setAttribute('aria-expanded', 'false');
+      $('#moreBtn').focus();
+      return;
+    }
     if (state.presentation) { togglePresentation(false); return; }
-    state.connectSource = null; state.tool = 'move'; clearSelection(); helpPopover.hidden = true; $('#mobileActions').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); render();
+    const drawerOpen = state.selectedEntityId || state.selectedClusterId || state.selectedRelationId || state.selectedAnnotationId || state.settingsOpen || state.workspaceOpen;
+    if (drawerOpen) { event.preventDefault(); state.connectSource = null; state.tool = 'move'; clearSelection(); render(); return; }
+    state.connectSource = null; state.tool = 'move'; render();
+    return;
   }
-  if (event.key === '?' || (event.key === '/' && event.shiftKey)) { event.preventDefault(); helpPopover.hidden = !helpPopover.hidden; if (!helpPopover.hidden) $('#closeHelp')?.focus(); }
+  if (event.key === '?' || (event.key === '/' && event.shiftKey)) { event.preventDefault(); toggleHelp(); }
   if (event.key === '0') fitMap(true);
   if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePresentation(); return; }
   if (event.key.toLowerCase() === 'v') setTool('move');
@@ -2818,7 +2972,7 @@ $$('.tool').forEach((button) => button.addEventListener('click', () => setTool(b
 $('#undoBtn').addEventListener('click', undo);
 $('#viewModeBtn').addEventListener('click', toggleViewMode);
 $('#redoBtn').addEventListener('click', redo);
-$('#projectBtn').addEventListener('click', () => { clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
+$('#projectBtn').addEventListener('click', () => { drawerReturnTarget = drawerTarget('control', 'projectBtn'); clearSelection({ keepWorkspace: true }); state.workspaceOpen = true; state.drawerMode = 'peek'; render(); });
 $('#searchBtn').addEventListener('click', () => toggleSearch());
 $('#closeSearch').addEventListener('click', () => toggleSearch(false));
 mapSearch.addEventListener('input', () => { state.searchQuery = mapSearch.value; renderSearchResults(); });
@@ -2827,20 +2981,22 @@ $('#exportBtn').addEventListener('click', exportMap);
 $('#presentationBtn')?.addEventListener('click', () => togglePresentation());
 $('#importBtn').addEventListener('click', () => importInput.click());
 $('#resetBtn').addEventListener('click', resetMap);
-$('#helpBtn').addEventListener('click', () => { helpPopover.hidden = !helpPopover.hidden; });
+$('#helpBtn').addEventListener('click', () => toggleHelp());
 $('#moreBtn').addEventListener('click', () => {
   const menu = $('#mobileActions');
   menu.hidden = !menu.hidden;
   $('#moreBtn').setAttribute('aria-expanded', String(!menu.hidden));
+  if (!menu.hidden && keyboardNavigation) requestAnimationFrame(() => menu.querySelector('button:not(:disabled)')?.focus());
 });
 $('#mobileActions').querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => {
-  $(`#${button.dataset.action}`)?.click();
   $('#mobileActions').hidden = true;
   $('#moreBtn').setAttribute('aria-expanded', 'false');
+  $('#moreBtn').focus();
+  $(`#${button.dataset.action}`)?.click();
 }));
 welcomeOverlay?.querySelectorAll('[data-start-mode]').forEach((button) => button.addEventListener('click', () => startProject(button.dataset.startMode)));
 $('#welcomeClose')?.addEventListener('click', () => startProject('demo'));
-$('#closeHelp').addEventListener('click', () => { helpPopover.hidden = true; });
+$('#closeHelp').addEventListener('click', () => toggleHelp(false));
 $('#cancelConnect').addEventListener('click', () => setTool('move'));
 $('#makeClusterBtn').addEventListener('click', formClusterFromSelection);
 $('#clearSelectionBtn').addEventListener('click', () => { state.multiSelection.clear(); render(); });
@@ -2851,7 +3007,7 @@ $('#drawerExpand').addEventListener('click', () => {
   state.drawerMode = readingContent ? (state.drawerMode === 'focus' ? 'peek' : 'focus') : (state.drawerMode === 'peek' ? 'wide' : 'peek');
   renderDrawer(); applyTransform();
 });
-$('#mapSettingsBtn').addEventListener('click', () => { clearSelection(); state.settingsOpen = true; state.drawerTab = 'map'; state.drawerMode = 'wide'; render(); });
+$('#mapSettingsBtn').addEventListener('click', () => { drawerReturnTarget = drawerTarget('control', 'mapSettingsBtn'); clearSelection(); state.settingsOpen = true; state.drawerTab = 'map'; state.drawerMode = 'wide'; render(); });
 layoutSelect.addEventListener('change', () => changeLayout(layoutSelect.value));
 importInput.addEventListener('change', () => { if (importInput.files?.[0]) importMap(importInput.files[0]); importInput.value = ''; });
 workspaceBundleInput.addEventListener('change', () => {
@@ -2904,10 +3060,12 @@ window.HexMapStudio = Object.freeze({
   },
   selectHexagon: (id) => {
     if (!entityById(id)) return false;
+    drawerReturnTarget = drawerTarget('entity', id);
     clearSelection(); state.selectedEntityId = id; state.drawerTab = 'content'; render(); return true;
   },
   selectCluster: (id) => {
     if (!clusterById(id)) return false;
+    drawerReturnTarget = drawerTarget('cluster', id);
     clearSelection(); state.selectedClusterId = id; state.drawerTab = 'content'; render(); return true;
   },
   setLayout: (type) => { changeLayout(type); return state.map.layout.type; },
@@ -2936,6 +3094,7 @@ try {
     onSelect: (id) => {
       if (!entityById(id)) return;
       clearSelection();
+      drawerReturnTarget = drawerTarget('entity', id);
       state.selectedEntityId = id;
       state.drawerTab = 'content';
       state.drawerMode = 'peek';
@@ -2944,6 +3103,7 @@ try {
     onSelectCluster: (id) => {
       if (!clusterById(id)) return;
       clearSelection();
+      drawerReturnTarget = drawerTarget('cluster', id);
       state.selectedClusterId = id;
       state.drawerTab = 'content';
       state.drawerMode = 'peek';
@@ -2969,5 +3129,6 @@ try {
 }
 
 render();
+revealToolHint();
 requestAnimationFrame(() => fitMap(false));
 if (!state.recoveryOpen && isFirstRun()) requestAnimationFrame(() => openWelcome('first'));

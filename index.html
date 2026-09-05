@@ -12,24 +12,6 @@
 <body>
   <div class="app">
     <a class="skip-link" href="#workspace">Pular para o canvas</a>
-    <main class="workspace" id="workspace" aria-label="Canvas de mapa hexagonal">
-      <div class="paper"></div>
-      <section class="canvas-empty-state" id="canvasEmptyState" hidden aria-live="polite"></section>
-      <section class="three-viewport" id="threeViewport" hidden aria-label="Visualização tridimensional do mapa">
-        <canvas id="threeCanvas" aria-hidden="true"></canvas>
-        <div class="three-labels" id="threeLabels" role="group" aria-label="Células do mapa tridimensional"></div>
-        <p class="three-mode-note">Visualização 3D conectada ao mesmo mapa local-first</p>
-      </section>
-      <div class="world" id="world">
-        <svg class="axis-layer" id="axisLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
-        <svg class="cluster-layer" id="clusterLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
-        <svg class="relation-layer" id="relationLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
-        <div class="cluster-label-layer" id="clusterLabelLayer"></div>
-        <div class="annotation-layer" id="annotationLayer"></div>
-        <div class="node-layer" id="nodeLayer"></div>
-      </div>
-    </main>
-
     <header class="topbar">
       <div class="identity">
         <span class="brand-mark">⬢</span>
@@ -53,26 +35,45 @@
           <option value="mosaic">Mosaico</option>
           <option value="axes">Eixos</option>
         </select>
-        <button id="mapSettingsBtn" title="Campos, estilos e layout">⚙</button>
+        <button id="mapSettingsBtn" title="Campos, estilos e layout" aria-label="Configurações do mapa">⚙</button>
       </div>
 
       <div class="map-actions">
         <button id="viewModeBtn" title="Alternar visualização 2D/3D" aria-label="Ativar visualização 3D" aria-pressed="false">3D</button>
         <button id="projectBtn" title="Abrir ou salvar projeto em pasta" aria-label="Projeto">▣</button>
         <button id="searchBtn" title="Buscar e filtrar hexágonos" aria-label="Buscar">⌕</button>
-        <button id="undoBtn" title="Desfazer (Ctrl/Cmd + Z)">↶</button>
-        <button id="redoBtn" title="Refazer (Ctrl/Cmd + Shift + Z)">↷</button>
-        <button id="fitBtn" title="Ajustar mapa (0)">⌗</button>
-        <button id="importBtn" title="Importar JSON">⇧</button>
-        <button id="exportBtn" title="Exportar JSON">⇩</button>
+        <button id="undoBtn" title="Desfazer (Ctrl/Cmd + Z)" aria-label="Desfazer">↶</button>
+        <button id="redoBtn" title="Refazer (Ctrl/Cmd + Shift + Z)" aria-label="Refazer">↷</button>
+        <button id="fitBtn" title="Ajustar mapa (0)" aria-label="Ajustar mapa ao viewport">⌗</button>
+        <button id="importBtn" title="Importar JSON" aria-label="Importar mapa JSON">⇧</button>
+        <button id="exportBtn" title="Exportar JSON" aria-label="Exportar mapa JSON">⇩</button>
         <button id="presentationBtn" title="Abrir apresentação (P)" aria-label="Abrir apresentação">◉</button>
-        <button id="resetBtn" title="Restaurar demonstração">↺</button>
-        <button id="helpBtn" title="Ajuda">?</button>
+        <button id="resetBtn" title="Restaurar demonstração" aria-label="Restaurar demonstração">↺</button>
+        <button id="helpBtn" title="Ajuda" aria-label="Ajuda">?</button>
         <button id="moreBtn" title="Mais ações" aria-label="Mais ações" aria-expanded="false">•••</button>
       </div>
     </header>
 
+    <main class="workspace" id="workspace" aria-label="Canvas de mapa hexagonal" tabindex="-1">
+      <div class="paper"></div>
+      <section class="canvas-empty-state" id="canvasEmptyState" hidden aria-live="polite"></section>
+      <section class="three-viewport" id="threeViewport" hidden aria-label="Visualização tridimensional do mapa">
+        <canvas id="threeCanvas" aria-hidden="true"></canvas>
+        <div class="three-labels" id="threeLabels" role="group" aria-label="Células do mapa tridimensional"></div>
+        <p class="three-mode-note">Visualização 3D conectada ao mesmo mapa local-first</p>
+      </section>
+      <div class="world" id="world">
+        <svg class="axis-layer" id="axisLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
+        <svg class="cluster-layer" id="clusterLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
+        <svg class="relation-layer" id="relationLayer" viewBox="0 0 2200 1400" aria-hidden="true"></svg>
+        <div class="cluster-label-layer" id="clusterLabelLayer"></div>
+        <div class="annotation-layer" id="annotationLayer"></div>
+        <div class="node-layer" id="nodeLayer"></div>
+      </div>
+    </main>
+
     <div class="mobile-actions" id="mobileActions" hidden>
+      <button data-action="searchBtn">⌕ Buscar no projeto</button><button data-action="mapSettingsBtn">⚙ Configurações do mapa</button>
       <button data-action="undoBtn">↶ Desfazer</button><button data-action="redoBtn">↷ Refazer</button>
       <button data-action="fitBtn">⌗ Ajustar mapa</button><button data-action="importBtn">⇧ Importar JSON</button>
       <button data-action="exportBtn">⇩ Exportar JSON</button><button data-action="resetBtn">↺ Restaurar demonstração</button>
@@ -95,22 +96,22 @@
       <span class="separator"></span>
       <span id="mapStats">—</span>
       <span class="separator"></span>
-      <span id="saveStatus"><i></i> salvo localmente</span>
+      <span id="saveStatus" role="status" aria-live="polite"><i></i> salvo localmente</span>
     </div>
 
-    <div class="connect-banner" id="connectBanner" hidden>
+    <div class="connect-banner" id="connectBanner" hidden role="status" aria-live="polite">
       <span id="connectText">Selecione um hexágono ou cluster de origem</span>
       <button id="cancelConnect">Cancelar</button>
     </div>
 
-    <section class="search-panel" id="searchPanel" hidden aria-label="Busca no mapa">
+    <section class="search-panel" id="searchPanel" hidden role="dialog" aria-label="Busca no mapa">
       <div class="search-head">
         <label for="mapSearch">Buscar no projeto</label>
         <button id="closeSearch" aria-label="Fechar busca">×</button>
       </div>
       <input id="mapSearch" type="search" placeholder="Título, conteúdo, tag ou campo…" autocomplete="off" />
       <div class="search-summary" id="searchSummary" aria-live="polite">Digite para localizar hexágonos.</div>
-      <div class="search-results" id="searchResults" role="listbox"></div>
+      <div class="search-results" id="searchResults"></div>
     </section>
 
     <aside class="drawer" id="drawer" role="dialog" aria-label="Detalhes do mapa" aria-live="polite" aria-hidden="true" inert hidden>
@@ -158,7 +159,7 @@
     </div>
 
     <div class="tooltip" id="tooltip" hidden></div>
-    <div class="toast" id="toast" hidden></div>
+    <div class="toast" id="toast" hidden role="status" aria-live="polite" aria-atomic="true"></div>
     <input type="file" id="importInput" accept="application/json" hidden />
     <input type="file" id="workspaceBundleInput" accept="application/json,.hexmap-workspace.json" hidden />
     <input type="file" id="imageInput" accept="image/*" hidden />
