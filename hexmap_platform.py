@@ -20,7 +20,7 @@ from typing import Any, Iterable
 
 import yaml
 
-VERSION = "10.2.0"
+VERSION = "0.10.2"
 SCHEMA_VERSION = "1.0.0"
 WORKSPACE_VERSION = "1.0.0"
 MAX_WORKSPACE_FILES = 10_000

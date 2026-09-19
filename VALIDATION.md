@@ -1,6 +1,6 @@
-# Validação — HexaMap Studio V10
+# Validação — HexMap Studio 0.10
 
-Versão validada neste documento: **10.2.0**. O relatório de browser, os
+Versão validada neste documento: **0.10.2**. O relatório de browser, os
 artefatos e os metadados devem sempre apontar para a mesma versão.
 
 ## Sequência executada
@@ -77,7 +77,7 @@ Resultado atual:
 
 ```json
 {
-  "version": "10.2.0",
+  "version": "0.10.2",
   "initial_nodes": 48,
   "initial_clusters": 6,
   "initial_relations": 6,

@@ -1,6 +1,6 @@
 ---
 name: build-hexmap
-description: Build a valid HexaMap Studio map or Markdown workspace from source material. Use when information must become canonical hexagons, semantic clusters, cell or cluster relations, fields, paths, annotations, or reusable views before visual composition.
+description: Build a valid HexMap Studio map or Markdown workspace from source material. Use when information must become canonical hexagons, semantic clusters, cell or cluster relations, fields, paths, annotations, or reusable views before visual composition.
 ---
 
 # Build HexaMap

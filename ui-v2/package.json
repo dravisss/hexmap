@@ -1,0 +1,21 @@
+{
+  "name": "hexmap-studio",
+  "version": "0.10.2",
+  "private": true,
+  "type": "module",
+  "description": "Atlas editorial local-first — geometrias WebGL, câmera ortográfica e texto adaptativo, sobre o mesmo contrato.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test ../tests/v2-compat.test.mjs",
+    "test:ui": "python tests/browser.py && python tests/visual-v2.py",
+    "start": "node scripts/serve.mjs",
+    "cli": "node src/cli.mjs",
+    "test:load": "python tests/load-v2.py"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

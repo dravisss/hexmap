@@ -247,6 +247,7 @@ export function createWorkspaceMap(notes, manifest = {}, project = {}, options =
     hexagons, clusters, relations,
     annotations: manifest.annotations || [], nextEntity: hexagons.length + 1, nextCluster: clusters.length + 1,
     nextRelation: relations.length + 1, nextAnnotation: (manifest.annotations || []).length + 1, paletteCursor: clusters.length,
+    ...Object.fromEntries(Object.entries(manifest).filter(([key]) => key.startsWith('x-')).map(([key, value]) => [key, structuredClone(value)])),
   };
 }
 
@@ -278,6 +279,7 @@ export function createLayoutManifest(map) {
     fieldDefinitions: structuredClone(map.fieldDefinitions), styleRules: structuredClone(map.styleRules),
     hexagons: map.hexagons.map(({ id, sourcePath, q, r, clusterId, axisPosition, visual }) => ({ id, sourcePath: sourcePath ? validateSourcePath(sourcePath) : undefined, q, r, clusterId, axisPosition: structuredClone(axisPosition), visual: structuredClone(visual) })),
     clusters: structuredClone(map.clusters), relations: structuredClone(map.relations), annotations: structuredClone(map.annotations),
+    ...Object.fromEntries(Object.entries(map).filter(([key]) => key.startsWith('x-')).map(([key, value]) => [key, structuredClone(value)])),
   };
 }
 

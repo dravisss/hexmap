@@ -1,6 +1,6 @@
 ---
 name: audit-hexmap
-description: Validate, render, critique, and iteratively improve a HexaMap Studio map. Use when the user asks to audit quality, roast a map, find mediocrity, verify JSON integrity, inspect overlaps or routing, run browser tests, or repeat an iterate-evaluate-reflect-criticize cycle before delivery.
+description: Validate, render, critique, and iteratively improve a HexMap Studio map. Use when the user asks to audit quality, roast a map, find mediocrity, verify JSON integrity, inspect overlaps or routing, run browser tests, or repeat an iterate-evaluate-reflect-criticize cycle before delivery.
 ---
 
 # Audit HexaMap

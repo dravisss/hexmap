@@ -1,6 +1,6 @@
 {
   "name": "hexmap-studio",
-  "version": "10.2.0",
+  "version": "0.10.2",
   "private": true,
   "type": "module",
   "description": "Editor autocontido de mapas hexagonais local-first",
@@ -15,7 +15,7 @@
     "build:three-view:esm": "esbuild renderers/three-view.js --bundle --format=esm --minify --sourcemap --outfile=three-view.bundle.js",
     "build:three-view:inline": "esbuild renderers/three-view.js --bundle --format=iife --global-name=HexMapThree --minify --outfile=three-view.inline.js",
     "build:3d": "npm run build:signature && npm run build:three-view",
-    "build:inline": "python3 build_inline.py",
+    "build:inline": "node ui-v2/scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
     "smoke": "python3 browser_smoke.py",
     "validate": "python3 validate_package.py",

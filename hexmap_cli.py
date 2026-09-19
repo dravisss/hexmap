@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic helpers for HexaMap Studio JSON files.
+"""Deterministic helpers for HexMap Studio JSON files.
 
 Commands:
   init --title TITLE [-o OUTPUT]
@@ -468,7 +468,7 @@ def cmd_skills_install(args: argparse.Namespace) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="hexmap", description="Ferramentas determinísticas para HexaMap Studio")
+    p = argparse.ArgumentParser(prog="hexmap", description="Ferramentas determinísticas para HexMap Studio")
     sub = p.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init"); init.add_argument("--title", default="Mapa hexagonal"); init.add_argument("-o", "--output"); init.set_defaults(func=cmd_init)
     validate = sub.add_parser("validate"); validate.add_argument("map"); validate.set_defaults(func=cmd_validate)

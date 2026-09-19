@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://hexamap.local/schemas/hexmap.schema.json",
-  "title": "HexaMap Studio Map",
+  "title": "HexMap Studio Map",
   "type": "object",
   "required": ["schemaVersion", "id", "title", "layout", "hexagons", "clusters", "relations", "annotations"],
   "properties": {

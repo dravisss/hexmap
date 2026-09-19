@@ -42,6 +42,16 @@ with sync_playwright() as p:
             page.locator('#drawerClose').evaluate('e => e.click()')
             page.wait_for_timeout(220)
 
+    def activate_action(target_page, action_id):
+        direct = target_page.locator(f'#{action_id}')
+        if direct.is_visible():
+            direct.click()
+            return
+        menu = target_page.locator('#mobileActions')
+        if menu.is_hidden():
+            target_page.locator('#moreBtn').click()
+        target_page.locator(f'#mobileActions [data-action="{action_id}"]').click()
+
     print('STAGE initial', flush=True)
     report['version'] = page.evaluate('HexMapStudio.version')
     report['initial_nodes'] = page.locator('.hex-node').count()
@@ -62,6 +72,18 @@ with sync_playwright() as p:
     report['auto_route_hard_collisions'] = sum(item['hardCollisions'] for item in routing_report)
     report['auto_route_crossings'] = sum(item['crossings'] for item in routing_report)
     page.screenshot(path=str(previews / 'default.png'))
+    report['desktop_primary_actions_named'] = page.locator('#projectBtn strong').is_visible() and page.locator('#searchBtn strong').is_visible()
+    report['desktop_secondary_actions_collapsed'] = all(page.locator(selector).is_hidden() for selector in ('#fitBtn', '#importBtn', '#exportBtn', '#presentationBtn', '#resetBtn', '#helpBtn'))
+    report['desktop_more_actions_visible'] = page.locator('#moreBtn').is_visible()
+    page.locator('#moreBtn').focus(); page.locator('#moreBtn').press('Enter'); page.wait_for_timeout(100)
+    visible_more_actions = page.locator('#mobileActions button:visible')
+    report['desktop_more_actions_are_textual'] = visible_more_actions.count() == 6 and 'Ajustar mapa' in visible_more_actions.first.inner_text() and page.locator('#mobileActions [data-action="searchBtn"]').is_hidden()
+    report['desktop_more_keyboard_focus_enters'] = page.evaluate('document.activeElement?.dataset.action === "fitBtn"')
+    page.keyboard.press('ArrowDown'); page.wait_for_timeout(40)
+    report['desktop_more_arrow_navigation'] = page.evaluate('document.activeElement?.dataset.action === "importBtn"')
+    page.screenshot(path=str(audit / 'desktop-action-hierarchy.png'))
+    page.keyboard.press('Escape'); page.wait_for_timeout(60)
+    report['desktop_more_escape_returns_focus'] = page.locator('#mobileActions').is_hidden() and page.evaluate('document.activeElement?.id === "moreBtn"')
 
     initial_map = page.evaluate('HexMapStudio.getMap()')
     moved_governance = json.loads(json.dumps(initial_map))
@@ -194,6 +216,11 @@ with sync_playwright() as p:
     creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(80)
     creation_page.keyboard.press('Meta+z'); creation_page.wait_for_timeout(120)
     report['desktop_annotation_range_is_undoable'] = annotation_width_after > annotation_width_before and creation_page.evaluate('(id) => HexMapStudio.getMap().annotations.find((item) => item.id === id).width', annotation_id) == annotation_width_before
+    creation_page.locator('#searchBtn').click(); creation_page.locator('#mapSearch').fill('Nova anotação'); creation_page.wait_for_timeout(80)
+    report['desktop_search_finds_annotation'] = creation_page.locator(f'[data-search-type="annotation"][data-search-id="{annotation_id}"]').count() == 1
+    creation_page.locator(f'[data-search-type="annotation"][data-search-id="{annotation_id}"]').click(); creation_page.wait_for_timeout(90)
+    report['desktop_search_annotation_opens_drawer'] = creation_page.locator('.drawer-kicker').inner_text() == 'TEXTO NO CANVAS'
+    creation_page.keyboard.press('Escape'); creation_page.wait_for_timeout(70)
 
     creation_page.evaluate('(id) => HexMapStudio.selectHexagon(id)', created_entity_id); creation_page.wait_for_timeout(80)
     creation_page.locator('[data-drawer-tab="appearance"]').click(); creation_page.wait_for_timeout(70)
@@ -489,7 +516,7 @@ with sync_playwright() as p:
     print('STAGE export', flush=True)
     # Export the exact model, including positions and layout.
     with page.expect_download() as download_info:
-        page.locator('#exportBtn').click()
+        activate_action(page, 'exportBtn')
     download = download_info.value
     exported = json.loads(Path(download.path()).read_text(encoding='utf-8'))
     report['export_schema_version'] = exported.get('schemaVersion')
@@ -513,7 +540,7 @@ with sync_playwright() as p:
     with page.expect_download() as html_download_info:
         page.locator('#exportHtmlFromPublish').click()
     html_text = Path(html_download_info.value.path()).read_text(encoding='utf-8')
-    report['published_html_standalone'] = '<svg' in html_text and 'HexaMap Studio' in html_text and '<script' not in html_text
+    report['published_html_standalone'] = '<svg' in html_text and 'HexMap Studio' in html_text and '<script' not in html_text
     with page.expect_download() as svg_download_info:
         page.locator('#exportSvgFromPublish').click()
     svg_text = Path(svg_download_info.value.path()).read_text(encoding='utf-8')
@@ -542,6 +569,7 @@ with sync_playwright() as p:
     import_fixture.unlink(missing_ok=True)
 
     print('STAGE local-first workspace', flush=True)
+    page.set_viewport_size({'width': 1440, 'height': 900}); page.wait_for_timeout(120)
     close_drawer()
     page.locator('#projectBtn').click(); page.wait_for_timeout(120)
     report['workspace_panel'] = page.locator('#importWorkspaceBundle').count() == 1
@@ -551,8 +579,24 @@ with sync_playwright() as p:
     page.locator('#mapSearch').fill('autonomia'); page.wait_for_timeout(100)
     report['search_result_count'] = page.locator('[data-search-entity]').count()
     report['search_dims_nonmatches'] = page.locator('.hex-node.search-hidden').count() > 0
+    page.locator('#mapSearch').press('ArrowDown'); page.wait_for_timeout(40)
+    report['desktop_search_keyboard_enters_results'] = page.evaluate('document.activeElement?.dataset.searchEntity === "autonomy"')
+    page.keyboard.press('Enter'); page.wait_for_timeout(100)
+    report['desktop_search_selection_closes_disclosure'] = page.locator('#searchPanel').is_hidden() and page.locator('#searchBtn').get_attribute('aria-expanded') == 'false' and page.locator('.drawer-kicker').inner_text().startswith('HEXÁGONO')
+    close_drawer(); page.locator('#searchBtn').click()
     page.locator('#mapSearch').fill('vigilancia'); page.wait_for_timeout(100)
     report['search_ignores_diacritics'] = page.locator('[data-search-entity="surveillance"]').count() == 1
+    page.locator('#mapSearch').fill('Tecnologia'); page.wait_for_timeout(100)
+    report['desktop_search_finds_cluster'] = page.locator('[data-search-type="cluster"][data-search-id="tech"]').count() == 1
+    page.locator('[data-search-type="cluster"][data-search-id="tech"]').click(); page.wait_for_timeout(100)
+    report['desktop_search_cluster_opens_drawer'] = page.locator('.drawer-kicker').inner_text().startswith('CLUSTER')
+    close_drawer(); page.locator('#searchBtn').click(); page.locator('#mapSearch').fill('articula'); page.wait_for_timeout(100)
+    report['desktop_search_finds_relation'] = page.locator('[data-search-type="relation"]').count() >= 1
+    page.screenshot(path=str(audit / 'desktop-search-all-content.png'))
+    page.locator('[data-search-type="relation"]').first.click(); page.wait_for_timeout(100)
+    report['desktop_search_relation_opens_drawer'] = page.locator('.drawer-kicker').inner_text() == 'RELAÇÃO' and page.locator('#searchBtn').get_attribute('aria-expanded') == 'false'
+    close_drawer(); page.locator('#searchBtn').click(); page.locator('#mapSearch').fill('resultado-que-nao-existe-hexmap'); page.wait_for_timeout(80)
+    report['desktop_search_no_results_guidance'] = page.locator('.search-empty').is_visible() and 'Nenhum item encontrado' in page.locator('.search-empty').inner_text()
     page.locator('#closeSearch').click()
 
     bundle_fixture = root / 'examples' / 'workspace-bundle.json'
@@ -593,7 +637,6 @@ with sync_playwright() as p:
     page.locator('#newProjectBtn').click(); page.wait_for_timeout(100)
     report['dirty_workspace_blocks_new_project'] = page.locator('#welcomeOverlay').is_hidden() and page.evaluate('HexMapStudio.workspace().connected && HexMapStudio.getMap().activeViewId') == new_view_id and 'Exporte o bundle' in page.locator('#toast').inner_text()
 
-    page.locator('#projectBtn').click(); page.wait_for_timeout(100)
     page.locator('#detachWorkspace').click(); page.wait_for_timeout(100)
     report['dirty_workspace_blocks_detach'] = page.evaluate('HexMapStudio.workspace().connected') and 'Exporte o bundle' in page.locator('#toast').inner_text()
     page.locator('#workspaceViewSelect').select_option('default'); page.wait_for_timeout(220)
@@ -756,10 +799,11 @@ with sync_playwright() as p:
     page.keyboard.press('Escape'); page.wait_for_timeout(80)
     report['search_escape_closes_and_returns'] = page.locator('#searchPanel').is_hidden() and page.evaluate('document.activeElement?.id === "searchBtn"')
 
-    page.locator('#helpBtn').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(80)
+    page.locator('#moreBtn').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(80)
+    page.locator('#mobileActions [data-action="helpBtn"]').focus(); page.keyboard.press('Enter'); page.wait_for_timeout(80)
     report['help_focus_enters'] = page.evaluate('document.activeElement?.id === "closeHelp"')
     page.keyboard.press('Escape'); page.wait_for_timeout(80)
-    report['help_escape_closes_and_returns'] = page.locator('#helpPopover').is_hidden() and page.evaluate('document.activeElement?.id === "helpBtn"')
+    report['help_escape_closes_and_returns'] = page.locator('#helpPopover').is_hidden() and page.evaluate('document.activeElement?.id === "moreBtn"')
 
     page.locator('.tool[data-tool="connect"]').click(); page.wait_for_timeout(60)
     report['tool_toggle_semantics'] = page.locator('.tool[data-tool="connect"]').get_attribute('aria-pressed') == 'true' and page.locator('.tool[data-tool="move"]').get_attribute('aria-pressed') == 'false'
@@ -899,6 +943,31 @@ with sync_playwright() as p:
     workflow_page.goto('https://hexmap-workflow.test/?qa=1', wait_until='load')
     workflow_page.evaluate("localStorage.setItem('hexmap-studio-onboarding-v1', 'seen'); localStorage.setItem('hexmap-view-mode', '3d')")
     workflow_page.reload(wait_until='load'); workflow_page.wait_for_timeout(620)
+
+    workflow_page.locator('#searchBtn').click(); workflow_page.locator('#mapSearch').fill('Tecnologia'); workflow_page.wait_for_timeout(120)
+    workflow_cluster_result = workflow_page.locator('[data-search-type="cluster"]').first
+    workflow_search_cluster_id = workflow_cluster_result.get_attribute('data-search-id')
+    report['desktop_3d_search_dims_nonmatches'] = workflow_page.locator('.three-cluster-label.search-hidden').count() >= 1 and workflow_page.locator(f'.three-cluster-label[data-cluster="{workflow_search_cluster_id}"]').evaluate("e => !e.classList.contains('search-hidden')")
+    workflow_cluster_result.click(); workflow_page.wait_for_timeout(260)
+    workflow_search_cluster_label = workflow_page.locator(f'.three-cluster-label[data-cluster="{workflow_search_cluster_id}"]')
+    workflow_search_cluster_box = workflow_search_cluster_label.bounding_box()
+    workflow_search_drawer_box = workflow_page.locator('#drawer').bounding_box()
+    report['desktop_3d_search_selects_cluster'] = workflow_page.locator('#threeCanvas').get_attribute('data-selected-cluster') == workflow_search_cluster_id and workflow_search_cluster_label.get_attribute('aria-pressed') == 'true' and 'selected' in (workflow_search_cluster_label.get_attribute('class') or '') and workflow_page.locator('.drawer-kicker').inner_text().startswith('CLUSTER')
+    report['desktop_3d_cluster_context_unobscured'] = bool(workflow_search_cluster_box and workflow_search_drawer_box and workflow_search_cluster_box['x'] + workflow_search_cluster_box['width'] <= workflow_search_drawer_box['x'])
+    workflow_page.keyboard.press('Escape'); workflow_page.wait_for_timeout(180)
+
+    workflow_page.locator('#searchBtn').click(); workflow_page.locator('#mapSearch').fill('articula'); workflow_page.wait_for_timeout(120)
+    workflow_relation_result = workflow_page.locator('[data-search-type="relation"]').first
+    workflow_search_relation_id = workflow_relation_result.get_attribute('data-search-id')
+    report['desktop_3d_search_dims_other_relations'] = workflow_page.locator('.three-relation-label.search-hidden').count() >= 1 and workflow_page.locator(f'.three-relation-label[data-relation="{workflow_search_relation_id}"]').evaluate("e => !e.classList.contains('search-hidden')")
+    workflow_relation_result.click(); workflow_page.wait_for_timeout(260)
+    workflow_selected_relation_label = workflow_page.locator(f'.three-relation-label[data-relation="{workflow_search_relation_id}"]')
+    report['desktop_3d_search_selects_relation'] = workflow_page.locator('#threeCanvas').get_attribute('data-selected-relation') == workflow_search_relation_id and workflow_selected_relation_label.get_attribute('data-selected') == 'true' and 'selected' in (workflow_selected_relation_label.get_attribute('class') or '') and workflow_page.locator('.drawer-kicker').inner_text() == 'RELAÇÃO'
+    report['desktop_3d_relation_endpoints_visible'] = workflow_page.locator('.three-cluster-label.relation-context').count() == 2 and workflow_selected_relation_label.is_visible()
+    report['desktop_3d_search_disclosure_closes'] = workflow_page.locator('#searchPanel').is_hidden() and workflow_page.locator('#searchBtn').get_attribute('aria-expanded') == 'false'
+    workflow_page.screenshot(path=str(audit / 'desktop-3d-search-context-1280.png'))
+    workflow_page.keyboard.press('Escape'); workflow_page.wait_for_timeout(180)
+
     workflow_cluster = workflow_page.locator('.three-cluster-label:not([aria-hidden="true"])').first
     workflow_cluster_id = workflow_cluster.get_attribute('data-cluster')
     workflow_cluster_before = workflow_page.evaluate('(clusterId) => HexMapStudio.getMap().hexagons.filter((item) => item.clusterId === clusterId).map(({ id, q, r }) => [id, q, r])', workflow_cluster_id)
@@ -1002,6 +1071,7 @@ with sync_playwright() as p:
     workflow_page.locator(f'.three-cell-label[data-cell="{delete_pair[1]}"]').click(); workflow_page.wait_for_timeout(150)
     delete_relation_id = workflow_page.evaluate('''([source, target]) => HexMapStudio.getMap().relations.find((relation) => relation.source === source && relation.target === target)?.id''', delete_pair)
     report['three_hex_connect_creates_relation'] = bool(delete_relation_id) and workflow_page.evaluate('HexMapStudio.getMap().relations.length') == hex_relation_count_before + 1
+    report['three_hex_connect_renders_relation'] = int(workflow_page.locator('#threeCanvas').get_attribute('data-rendered-relations')) == hex_relation_count_before + 1
     workflow_page.keyboard.press('Escape'); workflow_page.wait_for_timeout(90)
     workflow_page.locator(f'.three-cell-label[data-cell="{delete_pair[0]}"]').click(); workflow_page.wait_for_timeout(100)
     report['entity_delete_from_content_context'] = workflow_page.locator('#drawer-tab-content').get_attribute('aria-selected') == 'true' and workflow_page.locator('#deleteEntity').count() == 0
@@ -1199,7 +1269,7 @@ with sync_playwright() as p:
 
     scale_page.set_viewport_size({'width': 1440, 'height': 900}); scale_page.wait_for_timeout(180)
     with scale_page.expect_download() as scale_download_info:
-        scale_page.locator('#exportBtn').click()
+        activate_action(scale_page, 'exportBtn')
     scale_export = json.loads(Path(scale_download_info.value.path()).read_text(encoding='utf-8'))
     report['scale_export_complete'] = len(scale_export['hexagons']) == 192 and len(scale_export['clusters']) == 24 and len(scale_export['relations']) == 24
     malformed_fixture = previews / 'malformed-scale-import.json'
@@ -1449,12 +1519,19 @@ with sync_playwright() as p:
 (previews / 'browser-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
 print(json.dumps(report, ensure_ascii=False, indent=2))
 
-assert report['version'] == '10.2.0'
+assert report['version'] == '0.10.2'
 assert report['initial_nodes'] == 48
 assert report['initial_clusters'] == 6
 assert report['initial_relations'] == 6
 assert report['initial_annotations'] == 0
 assert report['global_controls_precede_canvas'] is True
+assert report['desktop_primary_actions_named'] is True
+assert report['desktop_secondary_actions_collapsed'] is True
+assert report['desktop_more_actions_visible'] is True
+assert report['desktop_more_actions_are_textual'] is True
+assert report['desktop_more_keyboard_focus_enters'] is True
+assert report['desktop_more_arrow_navigation'] is True
+assert report['desktop_more_escape_returns_focus'] is True
 assert report['governance_label_above'] is True
 assert report['governance_label_stable_after_small_move'] is True
 assert report['empty_project_action_visible'] is True
@@ -1483,6 +1560,8 @@ assert report['desktop_field_delete_is_undoable'] is True
 assert report['desktop_annotation_range_has_value'] is True
 assert report['desktop_annotation_range_retains_focus'] is True
 assert report['desktop_annotation_range_is_undoable'] is True
+assert report['desktop_search_finds_annotation'] is True
+assert report['desktop_search_annotation_opens_drawer'] is True
 assert report['desktop_overlay_range_has_value'] is True
 assert report['desktop_overlay_range_retains_focus'] is True
 assert report['desktop_overlay_range_is_undoable'] is True
@@ -1549,6 +1628,13 @@ assert report['project_disclosure_semantics'] is True
 assert report['search_result_count'] == 1
 assert report['search_dims_nonmatches'] is True
 assert report['search_ignores_diacritics'] is True
+assert report['desktop_search_keyboard_enters_results'] is True
+assert report['desktop_search_selection_closes_disclosure'] is True
+assert report['desktop_search_finds_cluster'] is True
+assert report['desktop_search_cluster_opens_drawer'] is True
+assert report['desktop_search_finds_relation'] is True
+assert report['desktop_search_relation_opens_drawer'] is True
+assert report['desktop_search_no_results_guidance'] is True
 assert report['workspace_bundle_nodes'] == 2
 assert report['workspace_bundle_title'] == 'Exemplo Local-first'
 assert report['workspace_bundle_connected'] is True
@@ -1626,6 +1712,13 @@ assert report['presentation_titles_preserve_words'] is True
 assert report['presentation_titles_unclipped'] is True
 assert report['presentation_cluster_labels_inside'] is True
 assert report['presentation_tooltip_inside'] is True
+assert report['desktop_3d_search_dims_nonmatches'] is True
+assert report['desktop_3d_search_selects_cluster'] is True
+assert report['desktop_3d_cluster_context_unobscured'] is True
+assert report['desktop_3d_search_dims_other_relations'] is True
+assert report['desktop_3d_search_selects_relation'] is True
+assert report['desktop_3d_relation_endpoints_visible'] is True
+assert report['desktop_3d_search_disclosure_closes'] is True
 assert report['three_keyboard_multiselect'] is True
 assert report['three_multiselect_visual_state'] is True
 assert report['multiselect_announced'] is True
@@ -1641,6 +1734,7 @@ assert report['three_connect_returns_to_move'] is True
 assert report['history_undo_relation'] is True
 assert report['history_redo_relation'] is True
 assert report['three_hex_connect_creates_relation'] is True
+assert report['three_hex_connect_renders_relation'] is True
 assert report['entity_delete_from_content_context'] is True
 assert report['entity_delete_cascades_relations'] is True
 assert report['entity_delete_explains_undo'] is True

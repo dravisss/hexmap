@@ -1,4 +1,4 @@
-# Arquitetura — HexaMap Studio V10
+# Arquitetura — HexMap Studio 0.10
 
 ## Princípio
 

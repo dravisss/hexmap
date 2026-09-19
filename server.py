@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         server = make_server(args.host, args.port, args.directory, allow_network=args.allow_network)
     except ValueError as exc:
         raise SystemExit(f"erro: {exc}") from exc
-    print(f"HexaMap Studio V10: http://{args.host}:{args.port} (raiz: {Path(args.directory).resolve()})")
+    print(f"HexMap Studio 0.10.2: http://{args.host}:{args.port} (raiz: {Path(args.directory).resolve()})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

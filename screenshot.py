@@ -5,7 +5,7 @@ import argparse
 import subprocess
 import sys
 
-ap = argparse.ArgumentParser(description='Capture deterministic HexaMap Studio V10 states')
+ap = argparse.ArgumentParser(description='Capture deterministic HexMap Studio states')
 ap.add_argument('output')
 ap.add_argument('--action', choices=['default','cluster','entity','reading','routing','axes','text','fields'], default='default')
 ap.add_argument('--width', type=int, default=1536)

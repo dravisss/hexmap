@@ -174,6 +174,8 @@ export class HexMapThreeView {
     this.renderer.toneMappingExposure = .92;
     this.controls = new MapControls(this.camera, canvas);
     this.controls.enableRotate = false;
+    this.controls.minPolarAngle = Math.PI * .16;
+    this.controls.maxPolarAngle = Math.PI * .46;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches || new URLSearchParams(location.search).get('qa') === 'reduced-motion';
     this.canvas.dataset.motion = this.reducedMotion ? 'reduced' : 'full';
     this.controls.enableDamping = !this.reducedMotion;
@@ -193,11 +195,14 @@ export class HexMapThreeView {
     this.activationStartedAt = null;
     this.interactive = true;
     this.tool = 'move';
+    this.orbitMode = false;
     this.drag = null;
     this.suppressClick = false;
     this.suppressClusterClick = false;
     this.mapSignature = '';
     this.selectedId = null;
+    this.selectedClusterId = null;
+    this.selectedRelationId = null;
     this.multiSelectedIds = new Set();
     this.focusedId = null;
     this.focalViewport = this.isFocalViewport();
@@ -290,6 +295,41 @@ export class HexMapThreeView {
     this.canvas.dataset.tool = this.tool;
   }
 
+  setOrbitMode(enabled) {
+    this.orbitMode = Boolean(enabled);
+    this.controls.enableRotate = this.orbitMode;
+    this.controls.mouseButtons.LEFT = this.orbitMode ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    this.controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+    this.canvas.dataset.cameraMode = this.orbitMode ? 'orbit' : 'edit';
+    if (this.orbitMode) this.cancelAllMoves();
+    this.invalidate();
+  }
+
+  rotateCamera(step = Math.PI / 12) {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), step);
+    this.camera.position.copy(this.controls.target).add(offset);
+    this.camera.lookAt(this.controls.target);
+    this.controls.update();
+    this.invalidate();
+  }
+
+  setCameraPreset(name = 'atlas') {
+    const target = this.controls.target.clone();
+    const presets = {
+      atlas: new THREE.Vector3(-1.6, 24, 18),
+      table: new THREE.Vector3(13, 19, 22),
+      top: new THREE.Vector3(0, 31, .01),
+    };
+    const offset = (presets[name] || presets.atlas).clone();
+    this.camera.position.copy(target).add(offset);
+    this.camera.lookAt(target);
+    this.controls.update();
+    this.fitCameraToMap();
+    this.canvas.dataset.cameraPreset = name;
+    this.invalidate();
+  }
+
   isFocalViewport() {
     return (innerHeight <= 500 && innerWidth >= 700) || (innerWidth < 700 && (this.map?.hexagons?.length || 0) > 96);
   }
@@ -324,7 +364,7 @@ export class HexMapThreeView {
     this.invalidate();
   }
 
-  update(map, selectedId = null, multiSelectedIds = []) {
+  update(map, selectedId = null, multiSelectedIds = [], selection = {}) {
     this.map = map;
     const signature = JSON.stringify({ hexagons: map.hexagons.map(({ id, q, r, clusterId, visual }) => ({ id, q, r, clusterId, color: visual?.color || null })), clusters: map.clusters, relations: map.relations });
     if (signature !== this.mapSignature) {
@@ -333,8 +373,11 @@ export class HexMapThreeView {
     }
     const nextMultiSelectedIds = new Set(multiSelectedIds);
     const multiSelectionChanged = nextMultiSelectedIds.size !== this.multiSelectedIds.size || [...nextMultiSelectedIds].some((id) => !this.multiSelectedIds.has(id));
-    if (selectedId !== this.selectedId || multiSelectionChanged) {
+    const contextSelectionChanged = selection.clusterId !== this.selectedClusterId || selection.relationId !== this.selectedRelationId;
+    if (selectedId !== this.selectedId || multiSelectionChanged || contextSelectionChanged) {
       this.selectedId = selectedId;
+      this.selectedClusterId = selection.clusterId || null;
+      this.selectedRelationId = selection.relationId || null;
       this.multiSelectedIds = nextMultiSelectedIds;
       this.paintSelection();
     }
@@ -493,13 +536,30 @@ export class HexMapThreeView {
     return points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, points.length));
   }
 
+  endpointPosition(endpointId) {
+    const cell = this.map.hexagons.find((item) => item.id === endpointId);
+    if (cell) return this.cellPosition(cell, .05);
+    if (this.map.clusters.some((item) => item.id === endpointId)) return this.center(endpointId);
+    return null;
+  }
+
+  endpointColor(endpointId, clusterMap) {
+    const cluster = clusterMap.get(endpointId);
+    if (cluster) return cluster.color;
+    const cell = this.map.hexagons.find((item) => item.id === endpointId);
+    return cell?.visual?.color || clusterMap.get(cell?.clusterId)?.color || '#8f775f';
+  }
+
   addRelations(clusterMap) {
     const tubes = []; const casings = []; const arrows = [];
+    let renderedRelations = 0;
     for (const relation of this.map.relations) {
-      if (!clusterMap.has(relation.source) || !clusterMap.has(relation.target)) continue;
-      const start = this.center(relation.source); const end = this.center(relation.target); const middle = start.clone().lerp(end, .5); middle.y = .24;
+      const start = this.endpointPosition(relation.source); const end = this.endpointPosition(relation.target);
+      if (!start || !end) continue;
+      renderedRelations += 1;
+      const middle = start.clone().lerp(end, .5); middle.y = .24;
       const curve = new THREE.QuadraticBezierCurve3(start, middle, end);
-      const color = new THREE.Color(clusterMap.get(relation.source).color).offsetHSL(0, .14, -.31);
+      const color = new THREE.Color(this.endpointColor(relation.source, clusterMap)).offsetHSL(0, .14, -.31);
       casings.push(new THREE.TubeGeometry(curve, 24, .046, 5, false));
       tubes.push(withColor(new THREE.TubeGeometry(curve, 24, .032, 5, false), color));
       const arrow = new THREE.ConeGeometry(.095, .28, 10); const position = curve.getPoint(.93); const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(.93).normalize()); arrow.applyMatrix4(new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(1,1,1))); arrows.push(withColor(arrow, color));
@@ -507,11 +567,12 @@ export class HexMapThreeView {
     if (casings.length) this.scene.add(new THREE.Mesh(mergeGeometries(casings, false), new THREE.MeshStandardMaterial({ color: '#f7f1e6', roughness: .88, transparent: true, opacity: .72 })));
     if (tubes.length) this.scene.add(new THREE.Mesh(mergeGeometries(tubes, false), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .88 })));
     if (arrows.length) this.scene.add(new THREE.Mesh(mergeGeometries(arrows, false), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    this.canvas.dataset.renderedRelations = String(renderedRelations);
   }
 
   createLabels(clusterMap) {
     for (const [id, cluster] of clusterMap) {
-      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cluster-label'; label.dataset.cluster = id; label.dataset.longTitle = String(/\S{18,}/.test(cluster.title)); label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`);
+      const label = document.createElement('button'); label.type = 'button'; label.className = 'three-cluster-label'; label.dataset.cluster = id; label.dataset.longTitle = String(/\S{18,}/.test(cluster.title)); label.setAttribute('aria-label', `Abrir cluster ${cluster.title}`); label.setAttribute('aria-pressed', 'false');
       label.innerHTML = `<strong>${cluster.title}</strong><span>${this.map.hexagons.filter((h) => h.clusterId === id).length} hexágonos</span>`;
       label.addEventListener('pointerdown', (event) => this.clusterPointerDown(event, id));
       label.addEventListener('click', (event) => { event.stopPropagation(); if (!this.suppressClusterClick) this.onSelectCluster?.(id); });
@@ -576,6 +637,10 @@ export class HexMapThreeView {
     this.multiSelectionMesh.count = 0;
     this.multiSelectionMesh.renderOrder = 13;
     this.scene.add(this.multiSelectionMesh);
+    this.relationSelectionMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#167daf', transparent: true, opacity: .96, depthTest: false }));
+    this.relationSelectionMesh.visible = false;
+    this.relationSelectionMesh.renderOrder = 14;
+    this.scene.add(this.relationSelectionMesh);
   }
 
   createMoveIndicators() {
@@ -590,15 +655,43 @@ export class HexMapThreeView {
   }
 
   paintSelection() {
+    const selectedRelation = this.map?.relations.find((relation) => relation.id === this.selectedRelationId);
+    const relatedClusterIds = new Set();
+    const relatedCellIds = new Set();
+    if (selectedRelation) {
+      for (const endpointId of [selectedRelation.source, selectedRelation.target]) {
+        if (this.map.clusters.some((cluster) => cluster.id === endpointId)) relatedClusterIds.add(endpointId);
+        if (this.map.hexagons.some((cell) => cell.id === endpointId)) relatedCellIds.add(endpointId);
+      }
+    }
     for (const mesh of this.tileMeshes) {
       mesh.userData.cells.forEach((cell, index) => {
         const color = mesh.userData.baseColors[index].clone();
+        if (cell.clusterId === this.selectedClusterId) color.lerp(new THREE.Color('#167daf'), .28);
+        else if (relatedClusterIds.has(cell.clusterId) || relatedCellIds.has(cell.id)) color.lerp(new THREE.Color('#167daf'), .17);
         if (this.multiSelectedIds.has(cell.id)) color.lerp(new THREE.Color('#237dac'), .48);
         mesh.setColorAt(index, color);
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-    for (const label of this.labels?.querySelectorAll('.three-cell-label') || []) label.setAttribute('aria-pressed', String(label.dataset.cell === this.selectedId || this.multiSelectedIds.has(label.dataset.cell)));
+    for (const label of this.labels?.querySelectorAll('.three-cell-label') || []) {
+      const selected = label.dataset.cell === this.selectedId || this.multiSelectedIds.has(label.dataset.cell);
+      label.setAttribute('aria-pressed', String(selected));
+      label.classList.toggle('relation-context', relatedCellIds.has(label.dataset.cell));
+    }
+    for (const label of this.labels?.querySelectorAll('.three-cluster-label') || []) {
+      const selected = label.dataset.cluster === this.selectedClusterId;
+      label.setAttribute('aria-pressed', String(selected));
+      label.classList.toggle('selected', selected);
+      label.classList.toggle('relation-context', relatedClusterIds.has(label.dataset.cluster));
+    }
+    for (const label of this.labels?.querySelectorAll('.three-relation-label') || []) {
+      const selected = label.dataset.relation === this.selectedRelationId;
+      label.classList.toggle('selected', selected);
+      label.dataset.selected = String(selected);
+    }
+    this.canvas.dataset.selectedCluster = this.selectedClusterId || '';
+    this.canvas.dataset.selectedRelation = this.selectedRelationId || '';
     this.canvas.dataset.multiSelected = String(this.multiSelectedIds.size);
     if (this.multiSelectionMesh) {
       const helper = new THREE.Object3D(); let index = 0;
@@ -615,6 +708,19 @@ export class HexMapThreeView {
     for (const ring of this.selectionRings || []) {
       ring.visible = Boolean(selected);
       if (selected) ring.position.copy(this.cellPosition(selected, 0));
+    }
+    if (this.relationSelectionMesh) {
+      const start = selectedRelation ? this.endpointPosition(selectedRelation.source) : null;
+      const end = selectedRelation ? this.endpointPosition(selectedRelation.target) : null;
+      this.relationSelectionMesh.geometry.dispose();
+      if (start && end) {
+        const middle = start.clone().lerp(end, .5); middle.y = .27;
+        this.relationSelectionMesh.geometry = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(start, middle, end), 30, .058, 8, false);
+        this.relationSelectionMesh.visible = true;
+      } else {
+        this.relationSelectionMesh.geometry = new THREE.BufferGeometry();
+        this.relationSelectionMesh.visible = false;
+      }
     }
   }
 
@@ -639,7 +745,7 @@ export class HexMapThreeView {
   }
 
   pointerDown(event) {
-    if (!this.active || !this.interactive || event.button !== 0) return;
+    if (!this.active || !this.interactive || this.orbitMode || event.button !== 0) return;
     this.canvas.dataset.lastPointer = `${Math.round(event.clientX)},${Math.round(event.clientY)}`;
     const hit = this.hitAt(event); const cell = hit?.object?.userData?.cells?.[hit.instanceId];
     this.canvas.dataset.lastPointerHit = cell?.id || 'none';
@@ -803,14 +909,16 @@ export class HexMapThreeView {
       let p;
       if (isCluster) p = this.center(label.dataset.cluster);
       else if (isRelation) {
-        const start = this.center(relation.source); const end = this.center(relation.target); const index = this.map.relations.indexOf(relation); const dx = end.x - start.x; const dz = end.z - start.z; const length = Math.hypot(dx, dz) || 1;
+        const start = this.endpointPosition(relation.source); const end = this.endpointPosition(relation.target);
+        if (!start || !end) { label.style.opacity = '0'; continue; }
+        const index = this.map.relations.indexOf(relation); const dx = end.x - start.x; const dz = end.z - start.z; const length = Math.hypot(dx, dz) || 1;
         p = start.clone().lerp(end, .5); p.x += -dz / length * (index % 2 ? .34 : -.34); p.z += dx / length * (index % 2 ? .34 : -.34); p.y = .42;
       } else p = dragging ? this.drag.position.clone() : this.capPosition(cell).add(new THREE.Vector3(0, .055, 0));
       const previewClusterId = isCluster ? label.dataset.cluster : cell?.clusterId;
       const inFocalTerritory = !focalViewport || (!isRelation && previewClusterId === focusClusterId);
       const relationIndex = isRelation ? this.map.relations.indexOf(relation) : -1;
       const relationStep = Math.max(1, Math.ceil(this.map.relations.length / 8));
-      const priorityRelation = !isRelation || relationIndex % relationStep === 0 || relation?.id === this.selectedId;
+      const priorityRelation = !isRelation || relationIndex % relationStep === 0 || relation?.id === this.selectedRelationId;
       const inLabelLod = !denseOverview || (cell ? this.mobilePriorityCells.has(cell.id) || cell.id === this.selectedId || this.multiSelectedIds.has(cell.id) : priorityRelation);
       const labelVisible = inFocalTerritory && inLabelLod;
       if (!labelVisible || isRelation) label.setAttribute('aria-hidden', 'true');

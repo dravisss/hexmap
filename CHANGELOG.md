@@ -1,6 +1,14 @@
 # Changelog
 
-## Não publicado — 2026-09-05
+## 0.10.2 — 2026-09-19
+
+- substituída integralmente a interface anterior pela nova experiência do HexMap Studio V2, preservando o contrato canônico `1.0.0`;
+- unificados edição 2D, superfície 3D real, leitura sem distrações, busca, publicação e navegação responsiva sobre o mesmo estado do projeto;
+- o índice do sistema organizacional agora pode ser recolhido no desktop, libera toda a largura do mapa e mantém a preferência no navegador;
+- adaptador de compatibilidade passa a preservar JSON, workspaces Markdown, imagens incorporadas e múltiplas leituras com posições e preferências independentes;
+- restauradas as superfícies públicas de QA para relatório de roteamento e fallback após perda do contexto WebGL;
+- versão e marca consolidadas como HexMap Studio `0.10.2`, inclusive no pacote Python, CLI, MCP, skills e publicação standalone;
+- certificação ampliada para a UI V2 com smoke tests de sidebar, 2D, 3D, reader, mobile, round-trip canônico e recuperação segura do WebGL;
 
 - corrigida a ordem de navegação: comandos globais agora vêm antes das dezenas de elementos do canvas;
 - em projeto vazio, “Adicionar conceito” agora prepara e foca o canvas sem criar acidentalmente um hexágono sob o próprio botão;
@@ -17,8 +25,6 @@
 - no 3D horizontal baixo, Busca reenquadra o território escolhido e os rótulos fora de foco deixam a ordem assistiva;
 - Projeto, Busca, Configurações, Ajuda, ferramentas e drawer passaram a anunciar estado e contexto dinâmicos;
 - recovery agora tem contraprova real de restaurar, persistir e descartar em origem de navegador normal.
-
-## 10.2.0 — 2026-08-29
 
 - três leituras sobre a mesma gramática: Territórios, Mosaico e Eixos;
 - contornos de clusters opcionais, sem acoplar proximidade e pertencimento;

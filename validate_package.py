@@ -127,105 +127,63 @@ print('PASS MCP and harness protocol certification')
 run(sys.executable, str(ROOT / 'build_inline.py'))
 inline = (ROOT / 'preview-inline.html').read_text(encoding='utf-8')
 assert '<script type="module" src="./app.js"></script>' not in inline
-assert '<style>' in inline and 'window.HexMapStudio' in inline
+assert '<style>' in inline and "'HexMapStudio'" in inline
 print('PASS inline standalone build')
 
-browser_report_path = ROOT / 'previews/browser-report.json'
+browser_report_path = ROOT / 'previews/v2-integration/report.json'
 if os.environ.get('HEXMAP_RUN_BROWSER') == '1':
-    subprocess.run([sys.executable, str(ROOT / 'browser_smoke.py')], cwd=ROOT, check=True, timeout=240)
+    subprocess.run([sys.executable, str(ROOT / 'scripts/v2_browser_smoke.py')], cwd=ROOT, check=True, timeout=240)
 if not browser_report_path.exists():
-    raise SystemExit('FAIL missing browser report; run python3 browser_smoke.py')
-core_mtime = max((ROOT / name).stat().st_mtime for name in ['app.js', 'styles.css', 'router.js', 'markdown.js', 'data.js', 'renderers/three-view.js', 'three-view.bundle.js'])
+    raise SystemExit('FAIL missing V2 browser report; run python3 scripts/v2_browser_smoke.py')
+core_mtime = max(path.stat().st_mtime for path in [ROOT / 'index.html', ROOT / 'ui-v2/src/app.js', ROOT / 'ui-v2/src/style.css', ROOT / 'ui-v2/src/compat.js', ROOT / 'ui-v2/src/webgl.js'])
 if browser_report_path.stat().st_mtime < core_mtime:
-    raise SystemExit('FAIL browser report is stale; run python3 browser_smoke.py')
+    raise SystemExit('FAIL V2 browser report is stale; run python3 scripts/v2_browser_smoke.py')
 report = json.loads(browser_report_path.read_text(encoding='utf-8'))
 expected = {
-    'version': '10.2.0',
-    'initial_nodes': 48,
-    'initial_clusters': 6,
-    'initial_relations': 6,
-    'initial_annotations': 0,
-    'auto_route_hard_collisions': 0,
-    'auto_route_crossings': 0,
-    'tooltip_visible': True,
-    'entity_drawer': True,
-    'markdown_preview': True,
-    'focus_reading': True,
-    'custom_field_created': True,
-    'custom_field_value': 'alta',
-    'tags_updated': True,
-    'field_color_rule': 'status',
-    'image_uploaded': True,
-    'image_mode': 'icon',
-    'relation_drawer': True,
-    'routing_handle': True,
-    'manual_curve_flip': True,
-    'routing_mode_after_flip': 'assisted',
-    'routing_reset_auto': 'auto',
-    'cluster_drag_changed': True,
-    'cluster_drag_member_count': 7,
-    'annotation_created': True,
-    'axes_layout': 'axes',
-    'axis_main': 1,
-    'axes_cluster_keys': 6,
-    'axes_hulls_hidden': 0,
-    'new_relation_count': 7,
-    'export_schema_version': '1.0.0',
-    'export_has_positions': True,
-    'export_has_routing': True,
-    'export_has_fields': True,
-    'export_has_visuals': True,
-    'export_has_viewport': True,
-    'import_roundtrip': True,
-    'workspace_panel': True,
-    'search_result_count': 1,
-    'search_dims_nonmatches': True,
-    'workspace_bundle_nodes': 2,
-    'workspace_bundle_title': 'Exemplo Local-first',
-    'workspace_bundle_connected': True,
-    'workspace_export_format': 'hexmap-workspace',
-    'workspace_export_markdown': True,
-    'responsive_all_inside': True,
-    'zoom_200_layout_equivalent': True,
-    'keyboard_help': True,
-    'closed_drawer_hidden': True,
-    'tablet_overflow_menu': True,
-    'presentation_read_only': True,
-    'presentation_chrome_clean': True,
+    'version': '0.10.2',
+    'brand': 'hexmap STUDIO',
+    'canonical_schema': '1.0.0',
+    'nodes_2d': 48,
+    'clusters_2d': 6,
+    'relations_2d': 6,
+    'toolbelt': True,
+    'reader_before': 0,
+    'projection_3d': True,
+    'webgl_canvas': True,
+    'camera_controls': True,
+    'reader_title': 'Autonomia',
+    'reader_context': True,
+    'export_is_canonical': True,
+    'set_map_roundtrip': True,
+    'mobile_no_horizontal_overflow': True,
+    'mobile_toolbelt': True,
     'errors': [],
 }
 for key, value in expected.items():
     assert report.get(key) == value, f'browser report {key}: expected {value!r}, got {report.get(key)!r}'
-assert report.get('style_color_inputs', 0) >= 1
-assert report.get('clusters_grouped_by_field', 0) >= 2
-print('PASS browser smoke')
+print('PASS V2 browser smoke')
 
-preview_names = [
-    'default.png', 'reading-focus.png', 'fields-and-style.png',
-    'relation-routing.png', 'canvas-text.png', 'axes.png',
-]
-missing_previews = [name for name in preview_names if not (ROOT / 'previews' / name).exists()]
+preview_names = ['desktop-2d.png', 'desktop-3d.png', 'reader.png', 'mobile.png']
+preview_root = ROOT / 'previews' / 'v2-integration'
+missing_previews = [name for name in preview_names if not (preview_root / name).exists()]
 if missing_previews:
     raise SystemExit(f'FAIL missing previews: {missing_previews}')
 for name in preview_names:
-    assert (ROOT / 'previews' / name).stat().st_size > 10_000, f'preview too small: {name}'
-for name in ['viewport-320.png', 'viewport-375.png', 'viewport-768.png', 'viewport-1440.png', 'presentation-tablet.png']:
-    path = ROOT / 'previews' / 'audit' / name
-    assert path.exists() and path.stat().st_size > 10_000, f'audit preview missing or too small: {name}'
-print('PASS preview evidence')
+    assert (preview_root / name).stat().st_size > 10_000, f'preview too small: {name}'
+print('PASS V2 preview evidence')
 
 html = (ROOT / 'index.html').read_text(encoding='utf-8')
-app = (ROOT / 'app.js').read_text(encoding='utf-8')
-styles = (ROOT / 'styles.css').read_text(encoding='utf-8')
-router = (ROOT / 'router.js').read_text(encoding='utf-8')
+app = (ROOT / 'ui-v2/src/app.js').read_text(encoding='utf-8')
+styles = (ROOT / 'ui-v2/src/style.css').read_text(encoding='utf-8')
+compat = (ROOT / 'ui-v2/src/compat.js').read_text(encoding='utf-8')
 schema = json.loads((ROOT / 'schemas/hexmap.schema.json').read_text(encoding='utf-8'))
-for expected_text in ['data-tool="move"', 'data-tool="connect"', 'data-tool="add"', 'data-tool="text"', 'id="layoutSelect"']:
+for expected_text in ['id="app"', 'HexMap Studio', 'Atlas de conhecimento']:
     assert expected_text in html
-for expected_text in ['renderMarkdown', 'focusReadingHtml', 'groupByField', 'addTextAt', 'exportMap', 'importMap', 'renderWorkspaceDrawer', 'toggleSearch', 'window.HexMapStudio']:
+for expected_text in ['renderMap', 'openReader', 'setProjection', 'openProject', 'HexMapStudio', 'canonicalToV2', 'v2ToCanonical']:
     assert expected_text in app
-for expected_text in ['routeRelation', 'outwardPenalty', 'mapInteriorPenalty', 'hardCollisions', 'crossings']:
-    assert expected_text in router
-for expected_text in ['.hex-border', '.cluster-contour', '.cluster-label', '.drawer.focus', '.focus-document', '.hex-image']:
+for expected_text in ['canonicalToV2', 'v2ToCanonical', 'canonicalProjectFiles', 'PUBLIC_VERSION']:
+    assert expected_text in compat
+for expected_text in ['.toolbelt', '.reader-dialog', '.camera-controls', '.map-svg', '.inspector']:
     assert expected_text in styles
 assert schema['$schema'] == 'https://json-schema.org/draft/2020-12/schema'
 print('PASS feature gates')

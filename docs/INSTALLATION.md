@@ -8,12 +8,12 @@ Em um ambiente virtual:
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
 python -m pip install --upgrade pip
-python -m pip install hexmap-studio==10.2.0
+python -m pip install hexmap-studio==0.10.2
 hexmap doctor --json
 ```
 
 O pacote instala `hexmap` e `hexmap-mcp`. A dependência `visual` é opcional:
-`python -m pip install 'hexmap-studio[visual]==10.2.0'` instala Playwright para
+`python -m pip install 'hexmap-studio[visual]==0.10.2'` instala Playwright para
 capturas; o editor e a CLI headless não precisam dela.
 
 ## GitHub / fonte
@@ -32,7 +32,7 @@ Não execute `pip install` de um branch móvel em produção.
 ## Download local
 
 O arquivo `preview-inline.html` pode ser aberto diretamente. Para a distribuição
-standalone, extraia `hexmap-studio-10.2.0-standalone.zip` e abra `index.html`
+standalone, extraia `hexmap-studio-0.10.2-standalone.zip` e abra `index.html`
 ou `preview-inline.html`. O ZIP não executa código de instalação e não requer
 Python.
 

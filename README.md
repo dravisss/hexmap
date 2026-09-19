@@ -1,10 +1,10 @@
-# HexaMap Studio V10
+# HexMap Studio 0.10
 
-**Versão atual: 10.2.0 · beta pública · MIT**
+**Versão atual: 0.10.2 · beta pública · MIT**
 
 Editor autocontido de mapas hexagonais para **organizar, decompor, recombinar, relacionar e aprofundar informação** numa única superfície de trabalho.
 
-A V10 mantém a superfície simples — um canvas, hexágonos, clusters e setas — e transforma o editor num workspace local-first baseado em Markdown, YAML e arquivos portáteis:
+A série 0.10 mantém a superfície simples — um atlas, unidades, territórios e relações — e transforma o editor num workspace local-first baseado em Markdown, YAML e arquivos portáteis:
 
 - routing automático consciente de obstáculos;
 - ajuste manual e assistido de curvas;
@@ -29,14 +29,14 @@ em arquivos que podem ser versionados e lidos sem o HexMap.
 ```bash
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
-python -m pip install hexmap-studio==10.2.0
+python -m pip install hexmap-studio==0.10.2
 hexmap doctor --json
 ```
 
 ### Fonte / GitHub
 
 Clone uma tag ou SHA do repositório e execute `python -m pip install .`. Para
-um uso sem Python, baixe o `hexmap-studio-10.2.0-standalone.zip`, confirme o
+um uso sem Python, baixe o `hexmap-studio-0.10.2-standalone.zip`, confirme o
 SHA-256 em `SHA256SUMS.txt` e abra `preview-inline.html`.
 
 O procedimento completo, incluindo clean install e rebuild reproduzível, está
@@ -263,7 +263,7 @@ O agrupamento por campo reorganiza a composição, mas o JSON continua contendo 
 
 ### Workspace local-first
 
-O HexaMap pode abrir uma pasta comum como projeto. Cada hexágono é projetado a partir de um arquivo Markdown comum; frontmatter YAML enriquece a nota, mas não é obrigatório. Layout e relações ficam separados em `.hexmap/map.json`.
+O HexMap pode abrir uma pasta comum como projeto. Cada unidade é projetada a partir de um arquivo Markdown comum; frontmatter YAML enriquece a nota, mas não é obrigatório. Layout e relações ficam separados em `.hexmap/map.json`.
 
 Wikilinks podem ser importados opcionalmente como relações entre hexágonos. Um
 mesmo corpus pode ter várias **leituras**: cada uma guarda somente posições,
