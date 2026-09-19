@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test ../tests/v2-compat.test.mjs",
-    "test:ui": "python tests/browser.py && python tests/visual-v2.py",
+    "test:ui": "python3 ../scripts/v2_browser_smoke.py",
     "start": "node scripts/serve.mjs",
     "cli": "node src/cli.mjs",
     "test:load": "python tests/load-v2.py"

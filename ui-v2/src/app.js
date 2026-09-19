@@ -1,4 +1,4 @@
-import { Store, emptyProject, activeView, getNote, getCluster, getEntity, relationName, members, allCells, cellPosition, axisPosition, visualFor, createNote, createCluster, createAnnotation, createRelation, deleteEntity, dissolveCluster, detachNote, moveCells, moveOnAxes, duplicateView, searchProject, wikilinkDiagnostics, validateProject, assertProject, applyOperation, effectiveRelationStyle, externalImages, imageSource, FIELD_TYPES, GRAMMARS, LIMITS, PALETTE } from './core.js';
+import { Store, emptyProject, activeView, getNote, getCluster, getEntity, relationName, members, allCells, cellPosition, axisPosition, visualFor, createNote, createCluster, createAnnotation, createRelation, deleteEntity, dissolveCluster, detachNote, duplicateView, searchProject, wikilinkDiagnostics, validateProject, assertProject, applyOperation, effectiveRelationStyle, externalImages, imageSource, FIELD_TYPES, GRAMMARS, LIMITS, PALETTE } from './core.js';
 import { demoProject, templateProject } from './demo.js';
 import { HEX, axialToPixel, pixelToAxial, hexPoints, pointString, prepareScene, routeRelations, bounds, rectPoints } from './geometry.js';
 import { sceneSVG, svgDefs, exportSVG } from './svg.js';
@@ -12,6 +12,7 @@ import { publishHTML } from './publish.js';
 import { SessionStorage, BrowserFolderAdapter, FolderSession, SESSION_KEY, decodeSession } from './persistence.js';
 import { esc, clone, uid, hash, clamp, fold, safeHttp, safePath, adjacent, bytesToBase64, utf8, fileDownload, debounce, HexmapError } from './util.js';
 import { icon } from './icons.js';
+import { applyCommand, commandLabel } from './commands.js';
 const LABELS = { hex: 'Unidade de conhecimento', cluster: 'Território', relation: 'Relação explícita', annotation: 'Texto livre' };
 const SHORT_LABELS = { hex: 'Unidade', cluster: 'Grupo', relation: 'Relação', annotation: 'Anotação' };
 const TOOLS = { move: { label: 'Mover', key: 'M', icon: 'move' }, connect: { label: 'Conectar', key: 'C', icon: 'connect' }, create: { label: 'Hexágono', key: 'H', icon: 'add' }, annotate: { label: 'Texto', key: 'T', icon: 'text' } };
@@ -107,6 +108,25 @@ export class HexMapApp {
         return null;
     } try {
         return this.store.commit(label, fn);
+    }
+    catch (error) {
+        this.fail(error);
+        return null;
+    } }
+    executeCommand(input, label = '') { if (this.ui.presentation) {
+        this.toast('A apresentação é somente leitura. Saia dela para editar.');
+        return null;
+    } try {
+        let execution = null;
+        const prepared = applyCommand(this.p, input, { timestamp: new Date().toISOString() });
+        this.store.commit(label || commandLabel(prepared.command), draft => {
+            for (const key of Object.keys(draft))
+                delete draft[key];
+            Object.assign(draft, clone(prepared.nextProject));
+            execution = prepared;
+            return execution;
+        });
+        return execution;
     }
     catch (error) {
         this.fail(error);
@@ -424,21 +444,21 @@ export class HexMapApp {
                 const reference = d.id && getNote(this.p, d.id) ? d.id : d.ids[0];
                 const original = axisPosition(this.p, getNote(this.p, reference));
                 const deltaX = d.axes.x - original.x, deltaY = d.axes.y - original.y;
-                apply = p => { for (const id of d.ids) {
-                    const pos = axisPosition(p, getNote(p, id));
-                    moveOnAxes(p, id, pos.x + deltaX, pos.y + deltaY);
-                } };
+                apply = () => this.executeCommand({ name: 'cells.moveAxes', viewId: this.v.id, ids: d.ids, delta: { x: deltaX, y: deltaY } }, label);
             }
             else {
                 label = d.ids.length > 1 ? 'Mover conjunto' : 'Mover unidade';
-                apply = p => { moveCells(p, d.ids, d.delta || { q: 0, r: 0 }); if (d.entityType === 'cluster') {
-                    const v = activeView(p), manual = v.clusterStyles[d.id]?.title;
-                    if (manual) {
-                        const delta = axialToPixel(d.delta.q, d.delta.r);
-                        manual.x += delta.x;
-                        manual.y += delta.y;
-                    }
-                } };
+                const titleDelta = d.entityType === 'cluster' && this.v.clusterStyles[d.id]?.title
+                    ? axialToPixel(d.delta.q, d.delta.r)
+                    : null;
+                apply = () => this.executeCommand({
+                    name: 'cells.move',
+                    viewId: this.v.id,
+                    ids: d.ids,
+                    delta: d.delta || { q: 0, r: 0 },
+                    autoGroup: this.v.preferences.autoGroup,
+                    ...(titleDelta ? { clusterTitle: { id: d.id, delta: titleDelta } } : {}),
+                }, label);
             }
             after = () => { this.ui.selected = d.ids; this.ui.selection = d.entityType === 'cluster' ? { type: 'cluster', id: d.id } : { type: 'hex', id: d.ids[0] }; this.renderInspector(); this.renderSidebar(); this.renderMap(); };
         }
@@ -461,12 +481,12 @@ export class HexMapApp {
         if (!apply)
             return;
         if (this.ui.projection === '3d') {
-            this.ui.pending = { title: label, description: d.kind === 'cells' ? `${d.ids.length} unidade(s). Confira a origem e o destino desenhados antes de confirmar.` : 'O ajuste só será gravado após sua confirmação.', ids: d.ids, drag: d, apply: () => { this.mutate(label, apply); after?.(); } };
+            this.ui.pending = { title: label, description: d.kind === 'cells' ? `${d.ids.length} unidade(s). Confira a origem e o destino desenhados antes de confirmar.` : 'O ajuste só será gravado após sua confirmação.', ids: d.ids, drag: d, apply: () => { d.kind === 'cells' ? apply() : this.mutate(label, apply); after?.(); } };
             this.renderMap();
             $(this.targetConflict()?'[data-action=cancel-pending]':'#confirm-pending')?.focus({ preventScroll: true });
         }
         else {
-            this.mutate(label, apply);
+            d.kind === 'cells' ? apply() : this.mutate(label, apply);
             after?.();
             this.renderMap();
         }
@@ -1800,21 +1820,18 @@ export class HexMapApp {
                 return;
             const direction = { ArrowLeft: { q: -1, r: 0, x: -1, y: 0 }, ArrowRight: { q: 1, r: 0, x: 1, y: 0 }, ArrowUp: { q: 0, r: -1, x: 0, y: 1 }, ArrowDown: { q: 0, r: 1, x: 0, y: -1 } }[e.key];
             if (e.altKey && !this.ui.presentation) {
-                const ids = this.ui.selected.includes(id) ? this.ui.selected : [id], apply = p => { if (activeView(p).grammar === 'axes') {
-                    for (const key of ids) {
-                        const pos = axisPosition(p, getNote(p, key));
-                        moveOnAxes(p, key, pos.x + direction.x * .025, pos.y + direction.y * .025);
-                    }
-                }
-                else
-                    moveCells(p, ids, direction); };
+                const ids = this.ui.selected.includes(id) ? this.ui.selected : [id];
+                const command = this.v.grammar === 'axes'
+                    ? { name: 'cells.moveAxes', viewId: this.v.id, ids, delta: { x: direction.x * .025, y: direction.y * .025 } }
+                    : { name: 'cells.move', viewId: this.v.id, ids, delta: direction, autoGroup: this.v.preferences.autoGroup };
+                const apply = () => this.executeCommand(command, 'Mover pelo teclado');
                 if (this.ui.projection === '3d') {
-                    this.ui.pending = { kind: 'cells', title: 'Mover pelo teclado', ids, delta: direction, drag: { kind: 'cells', ids, delta: direction, startWorld: { x: 0, y: 0 }, currentWorld: { x: direction.x * 32, y: -direction.y * 19.5 } }, apply: () => this.mutate('Mover pelo teclado', apply), description: `Mover ${ids.length} unidade(s) um passo. Confirme para aplicar.` };
+                    this.ui.pending = { kind: 'cells', title: 'Mover pelo teclado', ids, delta: direction, drag: { kind: 'cells', ids, delta: direction, startWorld: { x: 0, y: 0 }, currentWorld: { x: direction.x * 32, y: -direction.y * 19.5 } }, apply, description: `Mover ${ids.length} unidade(s) um passo. Confirme para aplicar.` };
                     this.renderMap();
                     $(this.targetConflict()?'#canvas-overlays [data-action=cancel-pending]':'#canvas-overlays [data-action=confirm-pending]')?.focus();
                 }
                 else
-                    this.mutate('Mover pelo teclado', apply);
+                    apply();
                 return;
             }
             const scene = this.scene || prepareScene(this.p), a = scene.cells.find(c => c.id === id);
