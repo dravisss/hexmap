@@ -1,0 +1,101 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import socket
+import subprocess
+
+from playwright.sync_api import expect, sync_playwright
+
+root = Path(__file__).resolve().parents[2]
+browser_candidates = [
+    Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+    Path('/Applications/Chromium.app/Contents/MacOS/Chromium'),
+    Path('/usr/bin/chromium'),
+]
+browser_executable = next((str(path) for path in browser_candidates if path.exists()), None)
+
+with socket.socket() as probe:
+    probe.bind(('127.0.0.1', 0))
+    port = probe.getsockname()[1]
+
+with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
+    database = str(Path(temporary) / 'rooms.sqlite')
+    server = subprocess.Popen(
+        ['node', 'tests/server/browser-fixture.mjs', database, str(port)],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        ready = json.loads(server.stdout.readline())
+        origin, grant = ready['origin'], ready['grant']
+        errors = []
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, executable_path=browser_executable)
+            owner = browser.new_context(viewport={'width': 1280, 'height': 800})
+            owner_page = owner.new_page()
+            owner_page.on('pageerror', lambda error: errors.append(f'owner:{error}'))
+            owner_page.goto(f'{origin}/acesso#grant={grant}')
+            owner_page.get_by_label('Seu nome').fill('Ravi QA')
+            owner_page.get_by_role('button', name='Ativar', exact=True).click()
+            owner_page.wait_for_url(f'{origin}/salas/nova')
+            owner_page.wait_for_timeout(500)
+            if owner_page.get_by_role('button', name='Criar sala', exact=True).count() == 0:
+                session_debug = owner_page.evaluate("fetch('/api/v1/session').then(r => r.json())")
+                raise AssertionError(f"create room dialog missing; modal={owner_page.locator('#modal').inner_text()!r}; errors={errors!r}; session={session_debug!r}")
+            owner_page.get_by_role('button', name='Criar sala', exact=True).click()
+            owner_page.wait_for_url(f'{origin}/salas/*')
+            expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
+            room_url = owner_page.url
+
+            owner_page.get_by_role('button', name='Convidar para a sala', exact=True).click()
+            owner_page.get_by_role('button', name='Criar convite', exact=True).click()
+            owner_page.wait_for_selector('#invite-link')
+            invite_link = owner_page.locator('#invite-link').inner_text()
+            owner_page.get_by_role('button', name='Concluir', exact=True).click()
+
+            editor = browser.new_context(viewport={'width': 1280, 'height': 800})
+            editor_page = editor.new_page()
+            editor_page.on('pageerror', lambda error: errors.append(f'editor:{error}'))
+            editor_page.goto(invite_link)
+            editor_page.get_by_label('Como você quer aparecer').fill('Lu QA')
+            editor_page.get_by_role('button', name='Entrar na sala', exact=True).click()
+            editor_page.wait_for_url(room_url)
+            expect(editor_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
+
+            selector = '[data-entity="hex"][data-id="platforms"]'
+            position_expression = "(({q, r}) => ({q, r}))(HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms'))"
+            before = owner_page.evaluate(position_expression)
+            owner_page.evaluate("HexMapStudio.selectHexagon('platforms')")
+            owner_page.locator('#surface').focus()
+            owner_page.evaluate("document.querySelector('#surface').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, bubbles: true}))")
+            owner_page.wait_for_timeout(750)
+            if 'revisão 1' not in owner_page.locator('#status').inner_text():
+                raise AssertionError(f"movement not confirmed; status={owner_page.locator('#status').inner_text()!r}; toasts={owner_page.locator('#toasts').inner_text()!r}; state={owner_page.evaluate('hexmap.getState()')!r}")
+            expect(editor_page.locator('#status')).to_contain_text('revisão 1')
+            owner_after = owner_page.evaluate(position_expression)
+            editor_after = editor_page.evaluate(position_expression)
+
+            assert before != owner_after, 'owner did not render the confirmed movement'
+            assert owner_after == editor_after, 'the two browsers rendered different confirmed state'
+            assert not errors, errors
+            assert owner_page.evaluate("localStorage.getItem('hexmap-studio-session-v1')") is None, 'room state leaked into the local draft'
+
+            editor.close()
+            owner.close()
+            browser.close()
+
+        print(json.dumps({
+            'ok': True,
+            'room': room_url,
+            'revision': 1,
+            'same_rendered_state': owner_after == editor_after,
+            'local_draft_untouched': True,
+        }, ensure_ascii=False, indent=2))
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()

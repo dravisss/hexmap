@@ -1,0 +1,221 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import WebSocket from 'ws';
+
+import { createServer } from '../../server/app.js';
+import { applyCommand } from '../../ui-v2/src/commands.js';
+import { canonicalDemo } from '../../ui-v2/src/compat.js';
+
+const ORIGIN = 'http://127.0.0.1:3100';
+
+function cookieFrom(response) {
+  const value = response.headers['set-cookie'];
+  return String(Array.isArray(value) ? value[0] : value).split(';')[0];
+}
+
+async function creatorSession(app, name = 'Ravi') {
+  const grant = app.hexmap.rooms.issueCreatorGrant();
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/creator-grants/redeem',
+    headers: { origin: ORIGIN },
+    payload: { grant, displayName: name },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  return { cookie: cookieFrom(response), session: response.json() };
+}
+
+async function createRoom(app, creator, project = canonicalDemo(), key = randomUUID()) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/rooms',
+    headers: {
+      origin: ORIGIN,
+      cookie: creator.cookie,
+      'x-hexmap-csrf': creator.session.csrfToken,
+      'idempotency-key': key,
+    },
+    payload: { project },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  return { room: response.json(), project, key };
+}
+
+async function inviteEditor(app, creator, roomId, displayName = 'Lu') {
+  const inviteResponse = await app.inject({
+    method: 'POST',
+    url: `/api/v1/rooms/${roomId}/invites`,
+    headers: { origin: ORIGIN, cookie: creator.cookie, 'x-hexmap-csrf': creator.session.csrfToken },
+    payload: { role: 'editor' },
+  });
+  assert.equal(inviteResponse.statusCode, 200, inviteResponse.body);
+  const invite = inviteResponse.json();
+  const inspect = await app.inject({
+    method: 'POST',
+    url: '/api/v1/invites/inspect',
+    headers: { origin: ORIGIN },
+    payload: { invite: invite.token },
+  });
+  assert.deepEqual(inspect.json(), { role: 'editor' });
+  assert.equal(inspect.body.includes('Organizações em movimento'), false);
+
+  const redeem = await app.inject({
+    method: 'POST',
+    url: '/api/v1/invites/redeem',
+    headers: { origin: ORIGIN },
+    payload: { invite: invite.token, displayName },
+  });
+  assert.equal(redeem.statusCode, 200, redeem.body);
+  return { cookie: cookieFrom(redeem), membership: redeem.json(), invite };
+}
+
+class SocketClient {
+  constructor(url, cookie) {
+    this.messages = [];
+    this.waiters = [];
+    this.socket = new WebSocket(url, { headers: { Cookie: cookie, Origin: ORIGIN } });
+    this.socket.on('message', bytes => {
+      const message = JSON.parse(bytes.toString());
+      this.messages.push(message);
+      for (const waiter of [...this.waiters]) {
+        if (waiter.predicate(message)) {
+          this.waiters.splice(this.waiters.indexOf(waiter), 1);
+          waiter.resolve(message);
+        }
+      }
+    });
+  }
+
+  async open() {
+    if (this.socket.readyState === WebSocket.OPEN) return;
+    await new Promise((resolve, reject) => {
+      this.socket.once('open', resolve);
+      this.socket.once('error', reject);
+    });
+  }
+
+  send(message) {
+    this.socket.send(JSON.stringify(message));
+  }
+
+  wait(type, predicate = () => true, timeoutMs = 3000) {
+    const existing = this.messages.find(message => message.type === type && predicate(message));
+    if (existing) return Promise.resolve(existing);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timeout waiting for ${type}: ${JSON.stringify(this.messages)}`)), timeoutMs);
+      const waiter = {
+        predicate: message => message.type === type && predicate(message),
+        resolve: message => { clearTimeout(timer); resolve(message); },
+      };
+      this.waiters.push(waiter);
+    });
+  }
+
+  close() {
+    if (this.socket.readyState < WebSocket.CLOSING) this.socket.close();
+  }
+}
+
+async function sync(client) {
+  client.send({ type: 'hello', protocolVersion: 1, roomEpoch: null, lastRevision: 0 });
+  const welcome = await client.wait('welcome');
+  await client.wait('sync.plan');
+  client.send({ type: 'sync.ready', protocolVersion: 1, revision: welcome.revision });
+  await client.wait('room.changed');
+  return welcome;
+}
+
+test('creator grant, room import and invite redemption are restricted and idempotent', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN] });
+  t.after(() => app.close());
+  const creator = await creatorSession(app);
+  const project = canonicalDemo();
+  const key = randomUUID();
+  const first = await createRoom(app, creator, project, key);
+  const second = await createRoom(app, creator, project, key);
+  assert.equal(second.room.roomId, first.room.roomId);
+
+  const otherProject = structuredClone(project);
+  otherProject.meta.title = 'Outro projeto';
+  const reused = await app.inject({
+    method: 'POST', url: '/api/v1/rooms',
+    headers: { origin: ORIGIN, cookie: creator.cookie, 'x-hexmap-csrf': creator.session.csrfToken, 'idempotency-key': key },
+    payload: { project: otherProject },
+  });
+  assert.equal(reused.statusCode, 409);
+  assert.equal(reused.json().error.code, 'IDEMPOTENCY_KEY_REUSED');
+
+  const editor = await inviteEditor(app, creator, first.room.roomId);
+  assert.equal(editor.membership.role, 'editor');
+  const rooms = await app.inject({ method: 'GET', url: '/api/v1/rooms', headers: { cookie: editor.cookie } });
+  assert.equal(rooms.json().rooms[0].roomId, first.room.roomId);
+});
+
+test('two clients share a leased movement, idempotent receipt and durable restart', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'hexmap-collab-'));
+  const database = path.join(directory, 'hexmap.sqlite');
+  let app = await createServer({ database, allowedOrigins: [ORIGIN] });
+  let closed = false;
+  t.after(async () => {
+    if (!closed) await app.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+  const creator = await creatorSession(app);
+  const created = await createRoom(app, creator);
+  const editor = await inviteEditor(app, creator, created.room.roomId);
+
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  const wsUrl = address.replace('http://', 'ws://') + `/api/v1/rooms/${created.room.roomId}/ws`;
+  const ownerSocket = new SocketClient(wsUrl, creator.cookie);
+  const editorSocket = new SocketClient(wsUrl, editor.cookie);
+  await Promise.all([ownerSocket.open(), editorSocket.open()]);
+  const [ownerWelcome, editorWelcome] = await Promise.all([sync(ownerSocket), sync(editorSocket)]);
+  assert.equal(ownerWelcome.role, 'owner');
+  assert.equal(editorWelcome.role, 'editor');
+
+  ownerSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'owner-lease', resources: ['note:autonomy'] });
+  const granted = await ownerSocket.wait('lease.granted', message => message.requestId === 'owner-lease');
+  editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-lease', resources: ['note:autonomy'] });
+  const denied = await editorSocket.wait('error', message => message.code === 'LEASE_DENIED');
+  assert.equal(denied.code, 'LEASE_DENIED');
+
+  const viewId = created.project.activeView;
+  const command = { name: 'cells.move', viewId, ids: ['autonomy'], delta: { q: 20, r: 0 }, autoGroup: false };
+  const prepared = applyCommand(created.project, command);
+  const envelope = {
+    type: 'command.submit', protocolVersion: 1, opId: randomUUID(), roomEpoch: created.room.roomEpoch,
+    baseRevision: 0, command,
+    expected: prepared.readSet.map(resource => ({ resource, stamp: 0 })),
+    lease: { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence },
+  };
+  ownerSocket.send(envelope);
+  const [ownerAccepted, editorAccepted] = await Promise.all([
+    ownerSocket.wait('command.accepted', message => message.opId === envelope.opId),
+    editorSocket.wait('command.accepted', message => message.opId === envelope.opId),
+  ]);
+  assert.equal(ownerAccepted.revision, 1);
+  assert.deepEqual(editorAccepted.effects, ownerAccepted.effects);
+
+  ownerSocket.messages = [];
+  ownerSocket.send(envelope);
+  const replayed = await ownerSocket.wait('command.accepted', message => message.opId === envelope.opId);
+  assert.equal(replayed.revision, 1);
+  const receipt = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/receipts/${envelope.opId}`, headers: { cookie: creator.cookie } });
+  assert.equal(receipt.json().revision, 1);
+
+  ownerSocket.close();
+  editorSocket.close();
+  await app.close();
+  closed = true;
+
+  app = await createServer({ database, allowedOrigins: [ORIGIN] });
+  closed = false;
+  const snapshot = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/snapshots/1`, headers: { cookie: creator.cookie } });
+  assert.equal(snapshot.statusCode, 200, snapshot.body);
+  assert.equal(snapshot.json().revision, 1);
+  assert.equal(snapshot.json().project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q + 20);
+});

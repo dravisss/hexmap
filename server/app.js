@@ -1,0 +1,293 @@
+import Fastify from 'fastify';
+import websocket from '@fastify/websocket';
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { opaqueId } from './auth/tokens.js';
+import { databaseReady, openDatabase } from './storage/database.js';
+import { RoomService } from './rooms/service.js';
+import { LeaseManager } from './rooms/leases.js';
+import { ServiceError, fail } from './errors.js';
+import { errorMessage, parseClientMessage, PROTOCOL_VERSION } from './protocol.js';
+
+export const SESSION_COOKIE = '__Host-hexmap_session';
+const DEVELOPMENT_SESSION_COOKIE = 'hexmap_session';
+const rootDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const cookieOptions = secure => ({
+    path: '/',
+    httpOnly: true,
+    secure,
+    sameSite: 'lax',
+});
+
+function readOrigin(request) {
+    return request.headers.origin || '';
+}
+
+export async function createServer(options = {}) {
+    const config = {
+        database: options.database || ':memory:',
+        allowedOrigins: options.allowedOrigins || ['http://localhost:3100'],
+        secureCookies: options.secureCookies ?? false,
+        logger: options.logger ?? false,
+    };
+    const sessionCookie = config.secureCookies ? SESSION_COOKIE : DEVELOPMENT_SESSION_COOKIE;
+    const app = Fastify({ logger: config.logger, bodyLimit: 70 * 1024 * 1024, trustProxy: false });
+    const db = options.db || openDatabase(config.database);
+    const rooms = new RoomService(db, options.serviceOptions);
+    const leases = new LeaseManager(options.leaseOptions);
+    const connections = new Map();
+
+    await app.register(cookie);
+    await app.register(rateLimit, { global: false, max: 60, timeWindow: '1 minute' });
+    await app.register(websocket, { options: { maxPayload: 16 * 1024 * 1024, perMessageDeflate: false } });
+
+    app.decorate('hexmap', { db, rooms, leases, connections, config });
+
+    function originAllowed(request) {
+        return config.allowedOrigins.includes(readOrigin(request));
+    }
+
+    function requireOrigin(request) {
+        if (!originAllowed(request))
+            fail('ORIGIN_DENIED', 'Esta origem não pode alterar o serviço.', 403);
+    }
+
+    function sessionFor(request, required = true) {
+        const session = rooms.sessionByToken(request.cookies?.[sessionCookie]);
+        if (!session && required)
+            fail('SESSION_REQUIRED', 'Entre novamente para continuar.', 401);
+        return session;
+    }
+
+    function requireCsrf(request, session) {
+        requireOrigin(request);
+        if (!session || request.headers['x-hexmap-csrf'] !== session.csrf)
+            fail('CSRF', 'A confirmação desta sessão é inválida.', 403);
+    }
+
+    function setSession(reply, token) {
+        reply.setCookie(sessionCookie, token, cookieOptions(config.secureCookies));
+    }
+
+    function roomConnections(roomId) {
+        if (!connections.has(roomId))
+            connections.set(roomId, new Set());
+        return connections.get(roomId);
+    }
+
+    function send(socket, message) {
+        if (socket.readyState === 1)
+            socket.send(JSON.stringify(message));
+    }
+
+    function broadcast(roomId, message, predicate = () => true) {
+        for (const connection of roomConnections(roomId))
+            if (predicate(connection))
+                send(connection.socket, message);
+    }
+
+    app.setErrorHandler((error, _request, reply) => {
+        const known = error instanceof ServiceError || error.code;
+        const statusCode = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
+        reply.code(statusCode).send({ error: { code: known ? error.code : 'INTERNAL_ERROR', message: known ? error.message : 'Não foi possível concluir esta ação.' } });
+    });
+
+    app.get('/health/live', async () => ({ status: 'live' }));
+    app.get('/health/ready', async (_request, reply) => {
+        if (!databaseReady(db))
+            return reply.code(503).send({ status: 'not-ready' });
+        return { status: 'ready' };
+    });
+
+    const standaloneHtml = options.editorHtml ?? readFileSync(resolve(rootDirectory, 'index.html'), 'utf8');
+    const hostedHtml = standaloneHtml
+        .replace("connect-src 'none'", "connect-src 'self' ws: wss:")
+        .replace('Sem contas, nuvem ou telemetria.', 'Local-first, com colaboração opcional e sem telemetria.');
+    const editorRoutes = ['/', '/salas', '/salas/nova', '/entrar', '/acesso'];
+    for (const route of editorRoutes)
+        app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
+    app.get('/salas/:roomId', async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
+
+    app.get('/api/v1/session', async request => rooms.sessionSummary(sessionFor(request, false)));
+
+    app.post('/api/v1/creator-grants/redeem', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+        requireOrigin(request);
+        const { grant, displayName } = request.body || {};
+        const result = rooms.redeemCreatorGrant(grant, displayName);
+        setSession(reply, result.session.token);
+        return rooms.sessionSummary(rooms.sessionByToken(result.session.token));
+    });
+
+    app.post('/api/v1/invites/inspect', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async request => {
+        requireOrigin(request);
+        return rooms.inspectInvite(request.body?.invite);
+    });
+
+    app.post('/api/v1/invites/redeem', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
+        requireOrigin(request);
+        const current = sessionFor(request, false);
+        const result = rooms.redeemInvite({ token: request.body?.invite, displayName: request.body?.displayName, session: current });
+        if (result.session)
+            setSession(reply, result.session.token);
+        return { roomId: result.membership.roomId, actorId: result.membership.actorId, role: result.membership.role };
+    });
+
+    app.get('/api/v1/rooms', async request => {
+        const session = sessionFor(request);
+        return { rooms: rooms.listRooms(session.principalId) };
+    });
+
+    app.post('/api/v1/rooms', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        return rooms.createRoom({ principalId: session.principalId, project: request.body?.project, idempotencyKey: request.headers['idempotency-key'] });
+    });
+
+    app.get('/api/v1/rooms/:roomId', async request => {
+        const session = sessionFor(request);
+        const membership = rooms.requireMembership(request.params.roomId, session.principalId);
+        return { roomId: membership.roomId, title: membership.title, state: membership.roomState, roomEpoch: membership.roomEpoch, revision: membership.revision, actorId: membership.actorId, role: membership.role };
+    });
+
+    app.get('/api/v1/rooms/:roomId/snapshots/:revision', async request => {
+        const session = sessionFor(request);
+        const revision = request.params.revision === 'latest' ? null : Number(request.params.revision);
+        return rooms.snapshot(request.params.roomId, session.principalId, revision);
+    });
+
+    app.get('/api/v1/rooms/:roomId/receipts/:opId', async (request, reply) => {
+        const session = sessionFor(request);
+        const receipt = rooms.receipt(request.params.roomId, session.principalId, request.params.opId);
+        return receipt || reply.code(404).send({ error: { code: 'RECEIPT_MISSING', message: 'Esta tentativa ainda não possui recibo.' } });
+    });
+
+    app.post('/api/v1/rooms/:roomId/invites', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        return rooms.createInvite({ roomId: request.params.roomId, principalId: session.principalId, role: request.body?.role });
+    });
+
+    async function websocketAccess(request) {
+        requireOrigin(request);
+        const session = sessionFor(request);
+        const membership = rooms.requireMembership(request.params.roomId, session.principalId);
+        request.hexmapSession = session;
+        request.hexmapMembership = membership;
+    }
+
+    app.get('/api/v1/rooms/:roomId/ws', { websocket: true, preValidation: websocketAccess }, (socket, request) => {
+        const roomId = request.params.roomId;
+        const session = request.hexmapSession;
+        const initialMembership = request.hexmapMembership;
+        const connectionId = opaqueId('connection');
+        const roomSet = roomConnections(roomId);
+        const identityConnections = [...roomSet].filter(item => item.membership.principalId === initialMembership.principalId).length;
+        if (roomSet.size >= 40 || identityConnections >= 2) {
+            send(socket, errorMessage(new ServiceError('ROOM_FULL', 'O limite de conexões desta sala foi atingido.', 409)));
+            socket.close(4409, 'ROOM_FULL');
+            return;
+        }
+        const connection = { socket, roomId, connectionId, session, membership: initialMembership, ready: false, presence: null, frameTimes: [] };
+        roomSet.add(connection);
+
+        const currentMembership = () => {
+            const currentSession = rooms.sessionByToken(request.cookies?.[sessionCookie]);
+            if (!currentSession)
+                fail('SESSION_REQUIRED', 'Sua sessão expirou.', 401);
+            const membership = rooms.requireMembership(roomId, currentSession.principalId);
+            connection.membership = membership;
+            return membership;
+        };
+
+        const rateFrame = () => {
+            const now = Date.now();
+            connection.frameTimes = connection.frameTimes.filter(value => now - value < 1000);
+            if (connection.frameTimes.length >= 40)
+                fail('RATE_LIMITED', 'Muitas mensagens foram enviadas em pouco tempo.', 429);
+            connection.frameTimes.push(now);
+        };
+
+        const handle = async raw => {
+            let message;
+            try {
+                rateFrame();
+                message = parseClientMessage(raw);
+                const membership = currentMembership();
+                if (message.type === 'hello') {
+                    send(socket, { type: 'welcome', protocolVersion: PROTOCOL_VERSION, connectionId, actorId: membership.actorId, role: membership.role, roomEpoch: membership.roomEpoch, revision: membership.revision });
+                    send(socket, { type: 'sync.plan', protocolVersion: PROTOCOL_VERSION, roomEpoch: membership.roomEpoch, revision: membership.revision, snapshotUrl: `/api/v1/rooms/${roomId}/snapshots/${membership.revision}` });
+                    return;
+                }
+                if (message.type === 'sync.ready') {
+                    if (message.revision !== membership.revision)
+                        fail('VERSION_CONFLICT', 'A sala avançou durante a sincronização; sincronize novamente.', 409);
+                    connection.ready = true;
+                    send(socket, { type: 'room.changed', protocolVersion: PROTOCOL_VERSION, state: membership.roomState, revision: membership.revision });
+                    return;
+                }
+                if (!connection.ready)
+                    fail('SYNC_REQUIRED', 'Conclua a sincronização antes de editar.', 409);
+                if (message.type === 'lease.acquire') {
+                    if (!['editor', 'owner'].includes(membership.role))
+                        fail('PERMISSION_DENIED', 'Seu acesso é somente leitura.', 403);
+                    const lease = leases.acquire({ roomId, actorId: membership.actorId, connectionId, resources: message.resources });
+                    send(socket, { type: 'lease.granted', protocolVersion: PROTOCOL_VERSION, requestId: message.requestId, lease });
+                    broadcast(roomId, { type: 'lease.changed', protocolVersion: PROTOCOL_VERSION, action: 'acquired', actorId: membership.actorId, resources: lease.resources, expiresAt: lease.expiresAt }, item => item !== connection);
+                    return;
+                }
+                if (message.type === 'lease.renew') {
+                    const lease = leases.renew({ roomId, actorId: membership.actorId, connectionId, lease: message.lease });
+                    send(socket, { type: 'lease.granted', protocolVersion: PROTOCOL_VERSION, lease });
+                    return;
+                }
+                if (message.type === 'lease.release') {
+                    leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease });
+                    broadcast(roomId, { type: 'lease.changed', protocolVersion: PROTOCOL_VERSION, action: 'released', actorId: membership.actorId }, () => true);
+                    return;
+                }
+                if (message.type === 'presence.update') {
+                    connection.presence = { actorId: membership.actorId, displayName: membership.displayName, color: membership.color, selectedIds: message.selectedIds, viewId: message.viewId, projection: message.projection || '2d' };
+                    broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...roomSet].filter(item => item.presence).map(item => item.presence) });
+                    return;
+                }
+                if (message.type === 'command.submit') {
+                    try {
+                        const accepted = await rooms.submitCommand({ roomId, membership, envelope: message, connectionId, leases });
+                        broadcast(roomId, accepted, item => item.ready);
+                    }
+                    catch (error) {
+                        send(socket, { type: 'command.rejected', protocolVersion: PROTOCOL_VERSION, opId: message.opId, code: error.code || 'INTERNAL_ERROR', message: error.code ? error.message : 'A alteração não foi salva.', ...(error.details ? { details: error.details } : {}) });
+                    }
+                    return;
+                }
+            }
+            catch (error) {
+                send(socket, errorMessage(error));
+            }
+        };
+
+        socket.on('message', raw => { void handle(raw); });
+        socket.on('close', () => {
+            leases.releaseConnection(roomId, connectionId);
+            roomSet.delete(connection);
+            broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...roomSet].filter(item => item.presence).map(item => item.presence) });
+            if (!roomSet.size)
+                connections.delete(roomId);
+        });
+    });
+
+    app.addHook('onClose', async () => {
+        for (const room of connections.values())
+            for (const connection of room)
+                connection.socket.close(1012, 'server.draining');
+        if (!options.db)
+            db.close();
+    });
+
+    return app;
+}

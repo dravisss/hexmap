@@ -214,3 +214,56 @@ export function applyCommand(project, input, context = {}) {
         },
     };
 }
+
+/**
+ * Apply authoritative effects received from the collaboration service. This is
+ * intentionally narrower than Store.commit: the server has already validated
+ * the command and this function only advances the confirmed replica.
+ */
+export function applyEffects(project, effects) {
+    const next = clone(project);
+    for (const effect of effects || []) {
+        if (effect.kind === 'position.set') {
+            const view = next.views.find(item => item.id === effect.viewId);
+            if (!view)
+                commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            view.positions[effect.entityId] = clone(effect.position);
+        }
+        else if (effect.kind === 'note.fields.set') {
+            const note = getNote(next, effect.entityId);
+            if (!note)
+                commandError('NOTE_MISSING', 'A unidade confirmada não existe mais.');
+            note.fields = clone(effect.fields);
+        }
+        else if (effect.kind === 'membership.set') {
+            if (effect.clusterId)
+                next.memberships[effect.entityId] = effect.clusterId;
+            else
+                delete next.memberships[effect.entityId];
+        }
+        else if (effect.kind === 'cluster.upsert' || effect.kind === 'relation.upsert') {
+            const collection = effect.kind.startsWith('cluster') ? next.clusters : next.relations;
+            const index = collection.findIndex(item => item.id === effect.entity.id);
+            if (index === -1)
+                collection.push(clone(effect.entity));
+            else
+                collection[index] = clone(effect.entity);
+        }
+        else if (effect.kind === 'cluster.remove' || effect.kind === 'relation.remove') {
+            const collection = effect.kind.startsWith('cluster') ? next.clusters : next.relations;
+            const index = collection.findIndex(item => item.id === effect.entityId);
+            if (index !== -1)
+                collection.splice(index, 1);
+        }
+        else if (effect.kind === 'cluster.title-position.set') {
+            const view = next.views.find(item => item.id === effect.viewId);
+            if (!view)
+                commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            view.clusterStyles[effect.entityId] ||= {};
+            view.clusterStyles[effect.entityId].title = clone(effect.position);
+        }
+        else
+            commandError('EFFECT_UNKNOWN', `Efeito confirmado não reconhecido: ${effect.kind}.`);
+    }
+    return assertProject(next);
+}

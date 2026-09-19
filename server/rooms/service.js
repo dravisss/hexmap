@@ -1,0 +1,363 @@
+import { applyCommand } from '../../ui-v2/src/commands.js';
+import { assertProject } from '../../ui-v2/src/core.js';
+import { clone, stableStringify } from '../../ui-v2/src/util.js';
+import { fail } from '../errors.js';
+import { opaqueId, secret, secretHash, stableHash } from '../auth/tokens.js';
+
+const COLORS = ['#C99068', '#6F88A3', '#798C69', '#9A7DAD', '#A46F68', '#5F8F8B'];
+const iso = value => new Date(value).toISOString();
+const plus = (now, milliseconds) => iso(now.getTime() + milliseconds);
+const json = value => JSON.stringify(value);
+const parse = value => JSON.parse(value);
+
+export class RoomService {
+    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10 } = {}) {
+        this.db = db;
+        this.now = now;
+        this.maxRoomsPerCreator = maxRoomsPerCreator;
+        this.queues = new Map();
+    }
+
+    issueCreatorGrant({ ttlMs = 24 * 60 * 60 * 1000 } = {}) {
+        const token = secret();
+        const now = this.now();
+        this.db.prepare(`INSERT INTO creator_grants(id, token_hash, expires_at, created_at)
+                         VALUES (?, ?, ?, ?)`)
+            .run(opaqueId('grant'), secretHash(token), plus(now, ttlMs), iso(now));
+        return token;
+    }
+
+    createPrincipal(displayName, canCreateRooms = false) {
+        const name = String(displayName || 'Participante').trim().slice(0, 80) || 'Participante';
+        const principal = { id: opaqueId('principal'), displayName: name, canCreateRooms: Boolean(canCreateRooms) };
+        this.db.prepare(`INSERT INTO principals(id, display_name, can_create_rooms, created_at)
+                         VALUES (?, ?, ?, ?)`)
+            .run(principal.id, principal.displayName, principal.canCreateRooms ? 1 : 0, iso(this.now()));
+        return principal;
+    }
+
+    createSession(principalId) {
+        const token = secret();
+        const csrf = secret();
+        const now = this.now();
+        const session = {
+            id: opaqueId('session'),
+            token,
+            csrf,
+            principalId,
+            absoluteExpiresAt: plus(now, 30 * 24 * 60 * 60 * 1000),
+            inactiveExpiresAt: plus(now, 7 * 24 * 60 * 60 * 1000),
+        };
+        this.db.prepare(`INSERT INTO sessions(id, token_hash, principal_id, csrf_token, created_at, last_seen_at, absolute_expires_at, inactive_expires_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(session.id, secretHash(token), principalId, csrf, iso(now), iso(now), session.absoluteExpiresAt, session.inactiveExpiresAt);
+        return session;
+    }
+
+    redeemCreatorGrant(token, displayName) {
+        const now = this.now();
+        const transaction = this.db.transaction(() => {
+            const grant = this.db.prepare('SELECT * FROM creator_grants WHERE token_hash = ?').get(secretHash(token));
+            if (!grant || grant.used_at)
+                fail('GRANT_INVALID', 'Este código de ativação é inválido ou já foi utilizado.', 403);
+            if (grant.expires_at <= iso(now))
+                fail('GRANT_EXPIRED', 'Este código de ativação expirou.', 403);
+            const principal = this.createPrincipal(displayName, true);
+            this.db.prepare('UPDATE creator_grants SET used_at = ? WHERE id = ?').run(iso(now), grant.id);
+            const session = this.createSession(principal.id);
+            return { principal, session };
+        });
+        return transaction();
+    }
+
+    sessionByToken(token, { touch = true } = {}) {
+        if (!token)
+            return null;
+        const now = this.now();
+        const row = this.db.prepare(`SELECT s.*, p.display_name, p.can_create_rooms, p.state AS principal_state
+                                     FROM sessions s JOIN principals p ON p.id = s.principal_id
+                                     WHERE s.token_hash = ?`).get(secretHash(token));
+        if (!row || row.revoked_at || row.principal_state !== 'active'
+            || row.absolute_expires_at <= iso(now) || row.inactive_expires_at <= iso(now))
+            return null;
+        if (touch)
+            this.db.prepare('UPDATE sessions SET last_seen_at = ?, inactive_expires_at = ? WHERE id = ?')
+                .run(iso(now), plus(now, 7 * 24 * 60 * 60 * 1000), row.id);
+        return {
+            id: row.id,
+            principalId: row.principal_id,
+            displayName: row.display_name,
+            canCreateRooms: Boolean(row.can_create_rooms),
+            csrf: row.csrf_token,
+            absoluteExpiresAt: row.absolute_expires_at,
+        };
+    }
+
+    sessionSummary(session) {
+        if (!session)
+            return { authenticated: false, capabilities: [] };
+        return {
+            authenticated: true,
+            principalId: session.principalId,
+            displayName: session.displayName,
+            capabilities: session.canCreateRooms ? ['createRoom'] : [],
+            csrfToken: session.csrf,
+            rooms: this.listRooms(session.principalId),
+        };
+    }
+
+    listRooms(principalId) {
+        return this.db.prepare(`SELECT r.id, r.title, r.state, r.revision, m.actor_id, m.role, r.updated_at
+                                FROM memberships m JOIN rooms r ON r.id = m.room_id
+                                WHERE m.principal_id = ? AND m.revoked_at IS NULL AND r.deleted_at IS NULL
+                                ORDER BY r.updated_at DESC LIMIT 100`)
+            .all(principalId)
+            .map(row => ({ roomId: row.id, title: row.title, state: row.state, revision: row.revision, actorId: row.actor_id, role: row.role, updatedAt: row.updated_at }));
+    }
+
+    createRoom({ principalId, project, idempotencyKey }) {
+        if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 200)
+            fail('IDEMPOTENCY_KEY_REQUIRED', 'Informe uma chave de idempotência válida.');
+        const principal = this.db.prepare('SELECT * FROM principals WHERE id = ?').get(principalId);
+        if (!principal?.can_create_rooms)
+            fail('PERMISSION_DENIED', 'Esta sessão não pode criar salas.', 403);
+        const safeProject = assertProject(clone(project));
+        const requestHash = stableHash(stableStringify(safeProject));
+        const existing = this.db.prepare('SELECT * FROM room_requests WHERE principal_id = ? AND request_key = ?').get(principalId, idempotencyKey);
+        if (existing) {
+            if (existing.request_hash !== requestHash)
+                fail('IDEMPOTENCY_KEY_REUSED', 'Esta chave já foi usada para outro projeto.', 409);
+            return parse(existing.response_json);
+        }
+        const count = this.db.prepare(`SELECT COUNT(*) AS count FROM rooms WHERE owner_principal_id = ? AND deleted_at IS NULL`).get(principalId).count;
+        if (count >= this.maxRoomsPerCreator)
+            fail('ROOM_QUOTA', 'O limite de salas ativas desta sessão foi atingido.', 409);
+
+        const now = this.now();
+        const roomId = opaqueId('room');
+        const epoch = opaqueId('epoch');
+        const actorId = opaqueId('actor');
+        const recoveryKey = secret();
+        const response = { roomId, roomEpoch: epoch, revision: 0, actorId, role: 'owner', recoveryKey };
+        const stateJson = json(safeProject);
+        const transaction = this.db.transaction(() => {
+            this.db.prepare(`INSERT INTO rooms(id, epoch, title, owner_principal_id, project_json, created_at, updated_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?)`)
+                .run(roomId, epoch, safeProject.meta.title, principalId, stateJson, iso(now), iso(now));
+            this.db.prepare(`INSERT INTO memberships(id, room_id, principal_id, actor_id, display_name, color, role, created_at)
+                             VALUES (?, ?, ?, ?, ?, ?, 'owner', ?)`)
+                .run(opaqueId('member'), roomId, principalId, actorId, principal.display_name, COLORS[0], iso(now));
+            this.db.prepare(`INSERT INTO recovery_keys(id, room_id, token_hash, generation, created_at)
+                             VALUES (?, ?, ?, 1, ?)`)
+                .run(opaqueId('recovery'), roomId, secretHash(recoveryKey), iso(now));
+            this.db.prepare(`INSERT INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
+                             VALUES (?, 0, ?, 1, ?, ?, ?)`)
+                .run(roomId, epoch, stateJson, stableHash(stateJson), iso(now));
+            this.db.prepare(`INSERT INTO room_requests(principal_id, request_key, request_hash, response_json, created_at)
+                             VALUES (?, ?, ?, ?, ?)`)
+                .run(principalId, idempotencyKey, requestHash, json(response), iso(now));
+        });
+        transaction();
+        return response;
+    }
+
+    membership(roomId, principalId) {
+        const row = this.db.prepare(`SELECT m.*, r.state AS room_state, r.epoch, r.revision, r.title
+                                     FROM memberships m JOIN rooms r ON r.id = m.room_id
+                                     WHERE m.room_id = ? AND m.principal_id = ? AND m.revoked_at IS NULL AND r.deleted_at IS NULL`)
+            .get(roomId, principalId);
+        return row ? {
+            id: row.id,
+            roomId,
+            principalId,
+            actorId: row.actor_id,
+            displayName: row.display_name,
+            color: row.color,
+            role: row.role,
+            roomState: row.room_state,
+            roomEpoch: row.epoch,
+            revision: row.revision,
+            title: row.title,
+        } : null;
+    }
+
+    requireMembership(roomId, principalId, roles = ['reader', 'editor', 'owner']) {
+        const membership = this.membership(roomId, principalId);
+        if (!membership || !roles.includes(membership.role))
+            fail('PERMISSION_DENIED', 'Você não tem acesso a esta sala.', 403);
+        return membership;
+    }
+
+    createInvite({ roomId, principalId, role = 'editor', ttlMs = 7 * 24 * 60 * 60 * 1000, maxRedemptions = 50 }) {
+        this.requireMembership(roomId, principalId, ['owner']);
+        if (!['reader', 'editor'].includes(role))
+            fail('INVITE_ROLE', 'O convite precisa permitir leitura ou edição.');
+        const inviteId = opaqueId('invite');
+        const token = secret();
+        const now = this.now();
+        this.db.prepare(`INSERT INTO invites(id, room_id, token_hash, role, expires_at, max_redemptions, created_by, created_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(inviteId, roomId, secretHash(token), role, plus(now, ttlMs), maxRedemptions, principalId, iso(now));
+        return { inviteId, token, role, expiresAt: plus(now, ttlMs), maxRedemptions };
+    }
+
+    inspectInvite(token) {
+        const row = this.db.prepare('SELECT role, expires_at, max_redemptions, redemptions, revoked_at FROM invites WHERE token_hash = ?').get(secretHash(token));
+        if (!row || row.revoked_at)
+            fail('INVITE_INVALID', 'Este convite é inválido ou foi revogado.', 404);
+        if (row.expires_at <= iso(this.now()))
+            fail('INVITE_EXPIRED', 'Este convite expirou.', 410);
+        if (row.redemptions >= row.max_redemptions)
+            fail('INVITE_EXHAUSTED', 'Este convite atingiu seu limite de entradas.', 409);
+        return { role: row.role };
+    }
+
+    redeemInvite({ token, displayName, session = null }) {
+        const now = this.now();
+        const transaction = this.db.transaction(() => {
+            const invite = this.db.prepare('SELECT * FROM invites WHERE token_hash = ?').get(secretHash(token));
+            if (!invite || invite.revoked_at)
+                fail('INVITE_INVALID', 'Este convite é inválido ou foi revogado.', 404);
+            if (invite.expires_at <= iso(now))
+                fail('INVITE_EXPIRED', 'Este convite expirou.', 410);
+            if (invite.redemptions >= invite.max_redemptions)
+                fail('INVITE_EXHAUSTED', 'Este convite atingiu seu limite de entradas.', 409);
+            const principal = session
+                ? this.db.prepare('SELECT id, display_name, can_create_rooms FROM principals WHERE id = ?').get(session.principalId)
+                : this.createPrincipal(displayName, false);
+            let membership = this.membership(invite.room_id, principal.id);
+            if (!membership) {
+                const active = this.db.prepare(`SELECT COUNT(*) AS count FROM memberships WHERE room_id = ? AND revoked_at IS NULL`).get(invite.room_id).count;
+                if (active >= 20)
+                    fail('ROOM_FULL', 'A sala atingiu o limite de participantes.', 409);
+                const actorId = opaqueId('actor');
+                this.db.prepare(`INSERT INTO memberships(id, room_id, principal_id, actor_id, display_name, color, role, invite_id, created_at)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                    .run(opaqueId('member'), invite.room_id, principal.id, actorId, String(displayName || principal.display_name).trim().slice(0, 80) || 'Participante', COLORS[active % COLORS.length], invite.role, invite.id, iso(now));
+                this.db.prepare('UPDATE invites SET redemptions = redemptions + 1 WHERE id = ?').run(invite.id);
+                membership = this.membership(invite.room_id, principal.id);
+            }
+            const nextSession = session ? null : this.createSession(principal.id);
+            return { membership, session: nextSession };
+        });
+        return transaction();
+    }
+
+    snapshot(roomId, principalId, revision = null) {
+        this.requireMembership(roomId, principalId);
+        const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
+        if (!room)
+            fail('ROOM_MISSING', 'Sala não encontrada.', 404);
+        if (revision !== null && Number(revision) !== room.revision) {
+            const stored = this.db.prepare('SELECT * FROM snapshots WHERE room_id = ? AND revision = ?').get(roomId, Number(revision));
+            if (!stored)
+                fail('SNAPSHOT_MISSING', 'A revisão solicitada não está disponível.', 404);
+            return { roomEpoch: stored.epoch, revision: stored.revision, project: parse(stored.state_json), hash: stored.state_hash, stamps: this.stamps(roomId) };
+        }
+        return { roomEpoch: room.epoch, revision: room.revision, project: parse(room.project_json), hash: stableHash(room.project_json), stamps: this.stamps(roomId) };
+    }
+
+    stamps(roomId) {
+        return this.db.prepare('SELECT resource, stamp FROM resource_stamps WHERE room_id = ? ORDER BY resource').all(roomId)
+            .map(row => ({ resource: row.resource, stamp: row.stamp }));
+    }
+
+    receipt(roomId, principalId, opId) {
+        const membership = this.requireMembership(roomId, principalId);
+        const row = this.db.prepare('SELECT * FROM operation_receipts WHERE room_id = ? AND op_id = ?').get(roomId, opId);
+        if (!row || (row.actor_id !== membership.actorId && membership.role !== 'owner'))
+            return null;
+        return parse(row.result_json);
+    }
+
+    async enqueue(roomId, task) {
+        const previous = this.queues.get(roomId) || Promise.resolve();
+        const current = previous.catch(() => undefined).then(task);
+        this.queues.set(roomId, current);
+        try {
+            return await current;
+        }
+        finally {
+            if (this.queues.get(roomId) === current)
+                this.queues.delete(roomId);
+        }
+    }
+
+    async submitCommand({ roomId, membership, envelope, connectionId, leases }) {
+        return this.enqueue(roomId, () => this.commitCommand({ roomId, membership, envelope, connectionId, leases }));
+    }
+
+    commitCommand({ roomId, membership, envelope, connectionId, leases }) {
+        if (membership.role === 'reader')
+            fail('PERMISSION_DENIED', 'Seu acesso a esta sala é somente leitura.', 403);
+        if (membership.roomState !== 'active')
+            fail('ROOM_ARCHIVED', 'A sala está arquivada e aceita somente leitura.', 409);
+        const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
+        if (!room)
+            fail('ROOM_MISSING', 'Sala não encontrada.', 404);
+        if (envelope.roomEpoch !== room.epoch)
+            fail('ROOM_EPOCH_MISMATCH', 'A sala foi recuperada; sincronize novamente antes de editar.', 409);
+        if (envelope.baseRevision > room.revision)
+            fail('VERSION_CONFLICT', 'A revisão enviada está à frente do servidor.', 409);
+        const intentHash = stableHash(stableStringify({ actorId: membership.actorId, roomEpoch: envelope.roomEpoch, command: envelope.command, expected: envelope.expected }));
+        const existing = this.db.prepare('SELECT * FROM operation_receipts WHERE room_id = ? AND op_id = ?').get(roomId, envelope.opId);
+        if (existing) {
+            if (existing.actor_id !== membership.actorId || existing.intent_hash !== intentHash)
+                fail('OP_ID_REUSED', 'Este identificador já foi usado para outra intenção.', 409);
+            return parse(existing.result_json);
+        }
+
+        const project = parse(room.project_json);
+        const execution = applyCommand(project, envelope.command, { timestamp: iso(this.now()) });
+        const expected = new Map((envelope.expected || []).map(item => [item.resource, item.stamp]));
+        for (const resource of execution.readSet) {
+            if (!expected.has(resource))
+                fail('VERSION_CONFLICT', 'O comando não informou todas as condições necessárias.', 409, { resource });
+            const current = this.db.prepare('SELECT stamp FROM resource_stamps WHERE room_id = ? AND resource = ?').get(roomId, resource)?.stamp || 0;
+            if (expected.get(resource) !== current)
+                fail('VERSION_CONFLICT', 'Este elemento mudou enquanto você editava.', 409, { resource, expected: expected.get(resource), current });
+        }
+        leases.validate({
+            roomId,
+            actorId: membership.actorId,
+            connectionId,
+            proof: envelope.lease,
+            resources: envelope.command.ids.map(id => `note:${id}`),
+        });
+
+        if (!execution.effects.length) {
+            const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision: room.revision, opId: envelope.opId, actorId: membership.actorId, committedAt: iso(this.now()), label: execution.label, effects: [], stamps: [], noop: true };
+            this.db.prepare(`INSERT INTO operation_receipts(room_id, op_id, actor_id, intent_hash, status, result_json, created_at)
+                             VALUES (?, ?, ?, ?, 'noop', ?, ?)`)
+                .run(roomId, envelope.opId, membership.actorId, intentHash, json(result), result.committedAt);
+            return result;
+        }
+
+        const revision = room.revision + 1;
+        const committedAt = iso(this.now());
+        const stamped = execution.writeSet.map(resource => ({ resource, stamp: revision }));
+        const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision, opId: envelope.opId, actorId: membership.actorId, committedAt, label: execution.label, effects: execution.effects, stamps: stamped };
+        const stateJson = json(execution.nextProject);
+        const transaction = this.db.transaction(() => {
+            this.db.prepare('UPDATE rooms SET revision = ?, project_json = ?, updated_at = ? WHERE id = ?')
+                .run(revision, stateJson, committedAt, roomId);
+            this.db.prepare(`INSERT INTO operations(room_id, revision, op_id, actor_id, command_json, effects_json, inverse_json, read_set_json, write_set_json, committed_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(roomId, revision, envelope.opId, membership.actorId, json(execution.command), json(execution.effects), json(execution.inverseCandidate), json(execution.readSet), json(execution.writeSet), committedAt);
+            this.db.prepare(`INSERT INTO operation_receipts(room_id, op_id, actor_id, intent_hash, status, result_json, created_at)
+                             VALUES (?, ?, ?, ?, 'accepted', ?, ?)`)
+                .run(roomId, envelope.opId, membership.actorId, intentHash, json(result), committedAt);
+            const stamp = this.db.prepare(`INSERT INTO resource_stamps(room_id, resource, stamp, exists_flag)
+                                           VALUES (?, ?, ?, 1)
+                                           ON CONFLICT(room_id, resource) DO UPDATE SET stamp = excluded.stamp, exists_flag = excluded.exists_flag`);
+            for (const resource of execution.writeSet)
+                stamp.run(roomId, resource, revision);
+            this.db.prepare(`INSERT INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
+                             VALUES (?, ?, ?, 1, ?, ?, ?)`)
+                .run(roomId, revision, room.epoch, stateJson, stableHash(stateJson), committedAt);
+        });
+        transaction();
+        return result;
+    }
+}
+
