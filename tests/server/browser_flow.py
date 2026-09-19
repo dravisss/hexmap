@@ -79,6 +79,14 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
 
             assert before != owner_after, 'owner did not render the confirmed movement'
             assert owner_after == editor_after, 'the two browsers rendered different confirmed state'
+
+            owner_page.get_by_role('button', name='Editar', exact=True).click()
+            owner_page.get_by_label('Título', exact=True).fill('Plataformas compartilhadas')
+            owner_page.get_by_role('button', name='Aplicar ao mapa', exact=True).click()
+            expect(owner_page.locator('#status')).to_contain_text('revisão 2')
+            expect(editor_page.locator('#status')).to_contain_text('revisão 2')
+            editor_title = editor_page.evaluate("HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms').title")
+            assert editor_title == 'Plataformas compartilhadas', 'content transaction did not converge'
             assert not errors, errors
             assert owner_page.evaluate("localStorage.getItem('hexmap-studio-session-v1')") is None, 'room state leaked into the local draft'
 
@@ -89,8 +97,9 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
         print(json.dumps({
             'ok': True,
             'room': room_url,
-            'revision': 1,
+            'revision': 2,
             'same_rendered_state': owner_after == editor_after,
+            'content_transaction': editor_title,
             'local_draft_untouched': True,
         }, ensure_ascii=False, indent=2))
     finally:

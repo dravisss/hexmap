@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyCommand, prepareCommand } from '../ui-v2/src/commands.js';
-import { createNote, duplicateView, emptyProject } from '../ui-v2/src/core.js';
+import { applyCommand, mutationEffects, prepareCommand } from '../ui-v2/src/commands.js';
+import { createCluster, createNote, createRelation, duplicateView, emptyProject } from '../ui-v2/src/core.js';
 import { prepareScene } from '../ui-v2/src/geometry.js';
 import { editorial3D } from '../ui-v2/src/editorial3d.js';
 
@@ -83,4 +83,25 @@ test('axis movement versions linked note fields in the same command', () => {
   assert.equal(execution.nextProject.views[0].positions['note-axis'].y, .4);
   assert.ok(execution.effects.some(effect => effect.kind === 'note.fields.set'));
   assert.ok(execution.writeSet.includes('note:note-axis:content'));
+});
+
+test('entity mutation effects cover content, structure, views and assets atomically', () => {
+  const before = emptyProject('Transação');
+  const noteA = createNote(before, { id: 'note-a', title: 'A' });
+  const noteB = createNote(before, { id: 'note-b', title: 'B' });
+  const after = structuredClone(before);
+  after.notes.find(note => note.id === noteA.id).title = 'A revisada';
+  const cluster = createCluster(after, [noteA.id, noteB.id], 'Grupo');
+  createRelation(after, { type: 'hex', id: noteA.id }, { type: 'hex', id: noteB.id }, 'curve', 'liga');
+  duplicateView(after, 'Segunda leitura');
+  after.assets['assets/test.png'] = { mime: 'image/png', data: 'iVBORw0KGgo=' };
+
+  const effects = mutationEffects(before, after);
+  const execution = applyCommand(before, { name: 'project.mutate', label: 'Atualizar atlas', effects });
+  assert.deepEqual(execution.nextProject, after);
+  assert.ok(execution.writeSet.includes('note:note-a'));
+  assert.ok(execution.writeSet.includes(`cluster:${cluster.id}`));
+  assert.ok(execution.writeSet.some(resource => resource.startsWith('relation:')));
+  assert.ok(execution.writeSet.includes('asset:assets/test.png'));
+  assert.deepEqual(applyCommand(after, execution.inverseCandidate).nextProject, before);
 });

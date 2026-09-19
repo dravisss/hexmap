@@ -4209,8 +4209,24 @@ class HexMapApp {
     }
     mutate(label, fn) {
         if (this.room) {
-            this.toast('Esta ação ainda está temporariamente indisponível na sala. O projeto local continua completo.', 'info');
-            return null;
+            if (this.room.role === 'reader') {
+                this.toast('Seu acesso a esta sala é somente leitura.', 'info');
+                return null;
+            }
+            try {
+                const next = (0, util_js_1.clone)(this.p);
+                const result = fn(next);
+                (0, core_js_1.assertProject)(next);
+                const effects = (0, commands_js_1.mutationEffects)(this.p, next);
+                if (!effects.length)
+                    return result;
+                void this.executeCommand({ name: 'project.mutate', label, effects }, label);
+                return result;
+            }
+            catch (error) {
+                this.fail(error);
+                return null;
+            }
         }
         if (this.ui.presentation) {
             this.toast('A apresentação é somente leitura. Saia dela para editar.');
@@ -6678,12 +6694,13 @@ class HexMapApp {
 exports.HexMapApp = HexMapApp;
 const app = new HexMapApp().init();
 // A single, documented automation surface. Publications do not contain this API.
-const automationApi = Object.freeze({ version: compat_js_1.PUBLIC_VERSION, inspect: () => (0, compat_js_1.v2ToCanonical)(app.p), validate: () => (0, core_js_1.validateProject)(app.p), search: q => (0, core_js_1.searchProject)(app.p, q), exportJSON: () => (0, files_js_1.exportJSON)(app.p), exportBundle: () => (0, files_js_1.exportBundle)(app.p), publish: () => (0, publish_js_1.publishHTML)(app.p), setMap: map => { app.replaceProject((0, compat_js_1.canonicalToV2)(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return (0, compat_js_1.v2ToCanonical)(app.p); }, audit: () => ({ diagnostics: [...(0, core_js_1.validateProject)(app.p), ...(0, core_js_1.wikilinkDiagnostics)(app.p)], externalImages: (0, core_js_1.externalImages)(app.p) }), getState: () => ({ selection: (0, util_js_1.clone)(app.ui.selection), selected: [...app.ui.selected], projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: (0, util_js_1.clone)(app.source), camera: { ...app.camera }, camera3D: { ...projection3d_js_1.CAMERA }, graphics: app.graphic ? { ...app.graphic.info, frames: app.graphic.frameCount } : null, orbit: app.ui.orbit }), compose: operations => {
+const automationApi = Object.freeze({ version: compat_js_1.PUBLIC_VERSION, inspect: () => (0, compat_js_1.v2ToCanonical)(app.p), validate: () => (0, core_js_1.validateProject)(app.p), search: q => (0, core_js_1.searchProject)(app.p, q), exportJSON: () => (0, files_js_1.exportJSON)(app.p), exportBundle: () => (0, files_js_1.exportBundle)(app.p), publish: () => (0, publish_js_1.publishHTML)(app.p), setMap: map => { if (app.room)
+        throw new util_js_1.HexmapError('ROOM_REPLACE', 'Substituir a sala inteira pela automação não é permitido. Use operações explícitas.'); app.replaceProject((0, compat_js_1.canonicalToV2)(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return (0, compat_js_1.v2ToCanonical)(app.p); }, audit: () => ({ diagnostics: [...(0, core_js_1.validateProject)(app.p), ...(0, core_js_1.wikilinkDiagnostics)(app.p)], externalImages: (0, core_js_1.externalImages)(app.p) }), getState: () => ({ selection: (0, util_js_1.clone)(app.ui.selection), selected: [...app.ui.selected], projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: (0, util_js_1.clone)(app.source), camera: { ...app.camera }, camera3D: { ...projection3d_js_1.CAMERA }, graphics: app.graphic ? { ...app.graphic.info, frames: app.graphic.frameCount } : null, orbit: app.ui.orbit }), compose: operations => {
         if (app.ui.presentation)
             throw new util_js_1.HexmapError('READ_ONLY', 'A apresentação é somente leitura.');
         if (app.editingDirty)
             throw new util_js_1.HexmapError('DRAFT_PENDING', 'Aplique ou cancele o formulário.');
-        return app.store.commit('Operações de automação', p => operations.map(op => (0, core_js_1.applyOperation)(p, op)));
+        return app.mutate('Operações de automação', p => operations.map(op => (0, core_js_1.applyOperation)(p, op)));
     } });
 Object.defineProperty(window, 'hexmap', { value: automationApi, writable: false });
 Object.defineProperty(window, 'HexMapStudio', { value: Object.freeze({
@@ -6697,7 +6714,8 @@ Object.defineProperty(window, 'HexMapStudio', { value: Object.freeze({
             return app.v.grammar; app.mutate('Alterar gramática', p => { (0, core_js_1.activeView)(p).grammar = grammar; }); return app.v.grammar; },
         forceThreeContextLossForQA: () => new URLSearchParams(location.search).has('qa') && Boolean(app.graphic?.forceContextLossForQA()),
         fit: () => app.fit(),
-        reset: () => app.replaceProject((0, demo_js_1.demoProject)(), { kind: 'browser', name: '' }),
+        reset: () => { if (app.room)
+            throw new util_js_1.HexmapError('ROOM_REPLACE', 'Uma sala não pode ser substituída pelo reset local.'); return app.replaceProject((0, demo_js_1.demoProject)(), { kind: 'browser', name: '' }); },
         routingReport: () => (app.completeRoutes || (0, geometry_js_1.routeRelations)((0, geometry_js_1.prepareScene)(app.p), app.p.relations, app.routeCache)).map(route => ({
             id: route.id, score: route.score || 0, hardCollisions: route.hardCollisions || 0,
             crossings: route.crossings || 0, offset: { along: route.advance ?? .35, perpendicular: route.bend ?? 0 },
@@ -14224,6 +14242,8 @@ exports.COMMAND_PROTOCOL_VERSION = void 0;
 exports.prepareCommand = prepareCommand;
 exports.commandLabel = commandLabel;
 exports.applyCommand = applyCommand;
+exports.mutationEffects = mutationEffects;
+exports.applyMutationEffects = applyMutationEffects;
 exports.applyEffects = applyEffects;
 const core_js_1 = require("src/core.js");
 const util_js_1 = require("src/util.js");
@@ -14237,6 +14257,13 @@ const uniqueStrings = value => Array.isArray(value)
     && value.length <= 5000
     && value.every(item => typeof item === 'string' && item.length > 0 && item.length <= 160)
     && new Set(value).size === value.length;
+const MUTATION_EFFECTS = new Set([
+    'meta.set', 'note.upsert', 'note.remove', 'cluster.upsert', 'cluster.remove',
+    'relation.upsert', 'relation.remove', 'annotation.upsert', 'annotation.remove',
+    'view.upsert', 'view.remove', 'membership.set', 'field-definitions.set',
+    'visual-rules.set', 'active-view.set', 'asset.set', 'asset.remove',
+    'detached-paths.set', 'extension.set', 'extension.remove',
+]);
 function finitePair(value, keys) {
     return plainObject(value) && keys.every(key => Number.isFinite(value[key]));
 }
@@ -14293,6 +14320,22 @@ function prepareCommand(input) {
             ids: [...input.ids],
             delta: { x: input.delta.x, y: input.delta.y },
         });
+    }
+    if (input.name === 'project.mutate') {
+        commandKeys(input, ['name', 'label', 'effects']);
+        if (typeof input.label !== 'string' || !input.label.trim() || input.label.length > 180)
+            commandError('COMMAND_LABEL', 'A transação precisa de um rótulo curto.');
+        if (!Array.isArray(input.effects) || !input.effects.length || input.effects.length > 20000)
+            commandError('COMMAND_EFFECTS', 'A transação precisa de efeitos explícitos.');
+        const effects = input.effects.map(effect => {
+            if (!plainObject(effect) || !MUTATION_EFFECTS.has(effect.kind))
+                commandError('COMMAND_EFFECT', 'A transação contém um efeito inválido.');
+            const serialized = (0, util_js_1.stableStringify)(effect);
+            if (serialized.length > 16 * 1024 * 1024)
+                commandError('COMMAND_EFFECT_SIZE', 'Um efeito excede o limite do protocolo.');
+            return (0, util_js_1.clone)(effect);
+        });
+        return Object.freeze({ name: input.name, label: input.label.trim(), effects });
     }
     commandError('COMMAND_UNKNOWN', `Comando não reconhecido: ${input.name}.`);
 }
@@ -14375,6 +14418,8 @@ function inverseFor(before, command) {
     };
 }
 function commandLabel(command) {
+    if (command.name === 'project.mutate')
+        return command.label;
     if (command.name === 'cells.moveAxes')
         return command.ids.length > 1 ? `Moveu ${command.ids.length} unidades nos eixos` : 'Moveu uma unidade nos eixos';
     return command.ids.length > 1 ? `Moveu ${command.ids.length} unidades` : 'Moveu uma unidade';
@@ -14383,6 +14428,22 @@ function commandLabel(command) {
 function applyCommand(project, input, context = {}) {
     const command = prepareCommand(input);
     const before = (0, core_js_1.assertProject)((0, util_js_1.clone)(project));
+    if (command.name === 'project.mutate') {
+        const nextProject = applyMutationEffects(before, command.effects);
+        const resources = resourcesForMutation(command.effects);
+        return {
+            command,
+            nextProject,
+            effects: (0, util_js_1.clone)(command.effects),
+            readSet: resources,
+            writeSet: resources,
+            leaseResources: resources,
+            inverseCandidate: { name: 'project.mutate', label: `Desfazer: ${command.label}`, effects: mutationEffects(nextProject, before) },
+            diagnostics: [],
+            label: command.label,
+            context: { viewId: null, timestamp: typeof context.timestamp === 'string' ? context.timestamp : null },
+        };
+    }
     const nextProject = (0, util_js_1.clone)(before);
     const view = nextProject.views.find(item => item.id === command.viewId);
     if (!view)
@@ -14414,6 +14475,7 @@ function applyCommand(project, input, context = {}) {
         effects: changes.effects,
         readSet: changes.readSet,
         writeSet: changes.writeSet,
+        leaseResources: command.ids.map(id => resource('note', id)),
         inverseCandidate: inverseFor(before, command),
         diagnostics: [],
         label: commandLabel(command),
@@ -14423,12 +14485,166 @@ function applyCommand(project, input, context = {}) {
         },
     };
 }
+function collectionEffects(kind, before, after) {
+    const previous = new Map(before.map(item => [item.id, item]));
+    const next = new Map(after.map(item => [item.id, item]));
+    const effects = [];
+    for (const id of new Set([...previous.keys(), ...next.keys()])) {
+        if ((0, util_js_1.stableStringify)(previous.get(id)) === (0, util_js_1.stableStringify)(next.get(id)))
+            continue;
+        effects.push(next.has(id)
+            ? { kind: `${kind}.upsert`, entity: (0, util_js_1.clone)(next.get(id)) }
+            : { kind: `${kind}.remove`, entityId: id });
+    }
+    return effects;
+}
+/** Convert a validated before/after pair into stable entity-addressed effects. */
+function mutationEffects(beforeInput, afterInput) {
+    const before = (0, core_js_1.assertProject)((0, util_js_1.clone)(beforeInput));
+    const after = (0, core_js_1.assertProject)((0, util_js_1.clone)(afterInput));
+    const effects = [];
+    if ((0, util_js_1.stableStringify)(before.meta) !== (0, util_js_1.stableStringify)(after.meta))
+        effects.push({ kind: 'meta.set', value: (0, util_js_1.clone)(after.meta) });
+    for (const [kind, key] of [['note', 'notes'], ['cluster', 'clusters'], ['relation', 'relations'], ['annotation', 'annotations'], ['view', 'views']])
+        effects.push(...collectionEffects(kind, before[key], after[key]));
+    for (const id of new Set([...Object.keys(before.memberships), ...Object.keys(after.memberships)]))
+        if (before.memberships[id] !== after.memberships[id])
+            effects.push({ kind: 'membership.set', entityId: id, clusterId: after.memberships[id] || null });
+    if ((0, util_js_1.stableStringify)(before.fieldDefs) !== (0, util_js_1.stableStringify)(after.fieldDefs))
+        effects.push({ kind: 'field-definitions.set', value: (0, util_js_1.clone)(after.fieldDefs) });
+    if ((0, util_js_1.stableStringify)(before.visualRules) !== (0, util_js_1.stableStringify)(after.visualRules))
+        effects.push({ kind: 'visual-rules.set', value: (0, util_js_1.clone)(after.visualRules) });
+    if (before.activeView !== after.activeView)
+        effects.push({ kind: 'active-view.set', viewId: after.activeView });
+    for (const path of new Set([...Object.keys(before.assets), ...Object.keys(after.assets)])) {
+        if ((0, util_js_1.stableStringify)(before.assets[path]) === (0, util_js_1.stableStringify)(after.assets[path]))
+            continue;
+        effects.push(Object.hasOwn(after.assets, path)
+            ? { kind: 'asset.set', path, value: (0, util_js_1.clone)(after.assets[path]) }
+            : { kind: 'asset.remove', path });
+    }
+    if ((0, util_js_1.stableStringify)(before.detachedPaths) !== (0, util_js_1.stableStringify)(after.detachedPaths))
+        effects.push({ kind: 'detached-paths.set', value: (0, util_js_1.clone)(after.detachedPaths) });
+    const beforeExtensions = Object.keys(before).filter(key => key.startsWith('x-'));
+    const afterExtensions = Object.keys(after).filter(key => key.startsWith('x-'));
+    for (const key of new Set([...beforeExtensions, ...afterExtensions])) {
+        if ((0, util_js_1.stableStringify)(before[key]) === (0, util_js_1.stableStringify)(after[key]))
+            continue;
+        effects.push(Object.hasOwn(after, key)
+            ? { kind: 'extension.set', key, value: (0, util_js_1.clone)(after[key]) }
+            : { kind: 'extension.remove', key });
+    }
+    return effects;
+}
+function resourcesForMutation(effects) {
+    const resources = new Set();
+    for (const effect of effects) {
+        if (effect.kind.startsWith('note.'))
+            resources.add(resource('note', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('cluster.'))
+            resources.add(resource('cluster', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('relation.'))
+            resources.add(resource('relation', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('annotation.'))
+            resources.add(resource('annotation', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('view.'))
+            resources.add(resource('view', effect.entity?.id || effect.entityId));
+        else if (effect.kind === 'membership.set')
+            resources.add(resource('note', effect.entityId));
+        else if (effect.kind.startsWith('asset.'))
+            resources.add(resource('asset', effect.path));
+        else
+            resources.add(resource('project', effect.kind.replace(/\..*$/, '')));
+    }
+    return [...resources].sort();
+}
+function upsert(collection, entity) {
+    const index = collection.findIndex(item => item.id === entity.id);
+    if (index === -1)
+        collection.push((0, util_js_1.clone)(entity));
+    else
+        collection[index] = (0, util_js_1.clone)(entity);
+}
+function remove(collection, id) {
+    const index = collection.findIndex(item => item.id === id);
+    if (index !== -1)
+        collection.splice(index, 1);
+}
+function applyMutationEffects(project, effects) {
+    const next = (0, util_js_1.clone)(project);
+    for (const effect of effects) {
+        if (effect.kind === 'position.set') {
+            const view = next.views.find(item => item.id === effect.viewId);
+            if (!view)
+                commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            view.positions[effect.entityId] = (0, util_js_1.clone)(effect.position);
+        }
+        else if (effect.kind === 'note.fields.set') {
+            const note = (0, core_js_1.getNote)(next, effect.entityId);
+            if (!note)
+                commandError('NOTE_MISSING', 'A unidade confirmada não existe mais.');
+            note.fields = (0, util_js_1.clone)(effect.fields);
+        }
+        else if (effect.kind === 'cluster.title-position.set') {
+            const view = next.views.find(item => item.id === effect.viewId);
+            if (!view)
+                commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            view.clusterStyles[effect.entityId] ||= {};
+            view.clusterStyles[effect.entityId].title = (0, util_js_1.clone)(effect.position);
+        }
+        else if (effect.kind === 'meta.set')
+            next.meta = (0, util_js_1.clone)(effect.value);
+        else if (effect.kind === 'note.upsert')
+            upsert(next.notes, effect.entity);
+        else if (effect.kind === 'note.remove')
+            remove(next.notes, effect.entityId);
+        else if (effect.kind === 'cluster.upsert')
+            upsert(next.clusters, effect.entity);
+        else if (effect.kind === 'cluster.remove')
+            remove(next.clusters, effect.entityId);
+        else if (effect.kind === 'relation.upsert')
+            upsert(next.relations, effect.entity);
+        else if (effect.kind === 'relation.remove')
+            remove(next.relations, effect.entityId);
+        else if (effect.kind === 'annotation.upsert')
+            upsert(next.annotations, effect.entity);
+        else if (effect.kind === 'annotation.remove')
+            remove(next.annotations, effect.entityId);
+        else if (effect.kind === 'view.upsert')
+            upsert(next.views, effect.entity);
+        else if (effect.kind === 'view.remove')
+            remove(next.views, effect.entityId);
+        else if (effect.kind === 'membership.set')
+            effect.clusterId ? next.memberships[effect.entityId] = effect.clusterId : delete next.memberships[effect.entityId];
+        else if (effect.kind === 'field-definitions.set')
+            next.fieldDefs = (0, util_js_1.clone)(effect.value);
+        else if (effect.kind === 'visual-rules.set')
+            next.visualRules = (0, util_js_1.clone)(effect.value);
+        else if (effect.kind === 'active-view.set')
+            next.activeView = effect.viewId;
+        else if (effect.kind === 'asset.set')
+            next.assets[effect.path] = (0, util_js_1.clone)(effect.value);
+        else if (effect.kind === 'asset.remove')
+            delete next.assets[effect.path];
+        else if (effect.kind === 'detached-paths.set')
+            next.detachedPaths = (0, util_js_1.clone)(effect.value);
+        else if (effect.kind === 'extension.set')
+            next[effect.key] = (0, util_js_1.clone)(effect.value);
+        else if (effect.kind === 'extension.remove')
+            delete next[effect.key];
+        else
+            commandError('EFFECT_UNKNOWN', `Efeito de transação desconhecido: ${effect.kind}.`);
+    }
+    return (0, core_js_1.assertProject)(next);
+}
 /**
  * Apply authoritative effects received from the collaboration service. This is
  * intentionally narrower than Store.commit: the server has already validated
  * the command and this function only advances the confirmed replica.
  */
 function applyEffects(project, effects) {
+    if ((effects || []).some(effect => MUTATION_EFFECTS.has(effect.kind)))
+        return applyMutationEffects(project, effects);
     const next = (0, util_js_1.clone)(project);
     for (const effect of effects || []) {
         if (effect.kind === 'position.set') {
@@ -14635,7 +14851,7 @@ class RoomAdapter extends EventTarget {
         if (!['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'Seu acesso é somente leitura.');
         const execution = (0, commands_js_1.applyCommand)(this.project, input, { timestamp: new Date().toISOString() });
-        const lease = await this.acquire(execution.command.ids.map(id => `note:${id}`));
+        const lease = await this.acquire(execution.leaseResources);
         const opId = crypto.randomUUID();
         const envelope = {
             type: 'command.submit', protocolVersion: VERSION, opId,

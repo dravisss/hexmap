@@ -161,7 +161,7 @@ export class RoomAdapter extends EventTarget {
         if (!['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'Seu acesso é somente leitura.');
         const execution = applyCommand(this.project, input, { timestamp: new Date().toISOString() });
-        const lease = await this.acquire(execution.command.ids.map(id => `note:${id}`));
+        const lease = await this.acquire(execution.leaseResources);
         const opId = crypto.randomUUID();
         const envelope = {
             type: 'command.submit', protocolVersion: VERSION, opId,

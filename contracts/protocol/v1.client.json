@@ -36,7 +36,7 @@
           "minItems": 1,
           "maxItems": 100,
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^(note|cluster|relation|annotation|view):[^:]{1,160}$" }
+          "items": { "type": "string", "pattern": "^(note|cluster|relation|annotation|view|asset|project):[^:]{1,500}$" }
         }
       }
     },
@@ -149,9 +149,37 @@
               "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "label", "effects"],
+          "properties": {
+            "name": { "const": "project.mutate" },
+            "label": { "type": "string", "minLength": 1, "maxLength": 180 },
+            "effects": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20000,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind"],
+                "properties": {
+                  "kind": { "enum": ["meta.set", "note.upsert", "note.remove", "cluster.upsert", "cluster.remove", "relation.upsert", "relation.remove", "annotation.upsert", "annotation.remove", "view.upsert", "view.remove", "membership.set", "field-definitions.set", "visual-rules.set", "active-view.set", "asset.set", "asset.remove", "detached-paths.set", "extension.set", "extension.remove"] },
+                  "entity": { "type": "object" },
+                  "entityId": { "type": "string", "minLength": 1, "maxLength": 160 },
+                  "clusterId": { "type": ["string", "null"], "maxLength": 160 },
+                  "value": {},
+                  "viewId": { "type": "string", "minLength": 1, "maxLength": 160 },
+                  "path": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                  "key": { "type": "string", "pattern": "^x-", "maxLength": 160 }
+                }
+              }
+            }
+          }
         }
       ]
     }
   }
 }
-

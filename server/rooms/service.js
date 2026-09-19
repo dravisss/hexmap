@@ -322,7 +322,7 @@ export class RoomService {
             actorId: membership.actorId,
             connectionId,
             proof: envelope.lease,
-            resources: envelope.command.ids.map(id => `note:${id}`),
+            resources: execution.leaseResources,
         });
 
         if (!execution.effects.length) {
@@ -360,4 +360,3 @@ export class RoomService {
         return result;
     }
 }
-

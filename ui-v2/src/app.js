@@ -12,7 +12,7 @@ import { publishHTML } from './publish.js';
 import { SessionStorage, BrowserFolderAdapter, FolderSession, SESSION_KEY, decodeSession } from './persistence.js';
 import { esc, clone, uid, hash, clamp, fold, safeHttp, safePath, adjacent, bytesToBase64, utf8, fileDownload, debounce, HexmapError } from './util.js';
 import { icon } from './icons.js';
-import { applyCommand, commandLabel } from './commands.js';
+import { applyCommand, commandLabel, mutationEffects } from './commands.js';
 import { RoomAdapter, jsonRequest } from './collab/room-adapter.js';
 const LABELS = { hex: 'Unidade de conhecimento', cluster: 'Território', relation: 'Relação explícita', annotation: 'Texto livre' };
 const SHORT_LABELS = { hex: 'Unidade', cluster: 'Grupo', relation: 'Relação', annotation: 'Anotação' };
@@ -108,8 +108,24 @@ export class HexMapApp {
     fail(error) { console.error(error); this.toast(error.message || String(error), 'error', 7500); if (error.diagnostics?.length)
         this.ui.lastDiagnostics = error.diagnostics; }
     mutate(label, fn) { if (this.room) {
-        this.toast('Esta ação ainda está temporariamente indisponível na sala. O projeto local continua completo.', 'info');
-        return null;
+        if (this.room.role === 'reader') {
+            this.toast('Seu acesso a esta sala é somente leitura.', 'info');
+            return null;
+        }
+        try {
+            const next = clone(this.p);
+            const result = fn(next);
+            assertProject(next);
+            const effects = mutationEffects(this.p, next);
+            if (!effects.length)
+                return result;
+            void this.executeCommand({ name: 'project.mutate', label, effects }, label);
+            return result;
+        }
+        catch (error) {
+            this.fail(error);
+            return null;
+        }
     } if (this.ui.presentation) {
         this.toast('A apresentação é somente leitura. Saia dela para editar.');
         return null;
@@ -2023,9 +2039,9 @@ export class HexMapApp {
 }
 const app = new HexMapApp().init();
 // A single, documented automation surface. Publications do not contain this API.
-const automationApi = Object.freeze({ version: PUBLIC_VERSION, inspect: () => v2ToCanonical(app.p), validate: () => validateProject(app.p), search: q => searchProject(app.p, q), exportJSON: () => exportJSON(app.p), exportBundle: () => exportBundle(app.p), publish: () => publishHTML(app.p), setMap: map => { app.replaceProject(canonicalToV2(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return v2ToCanonical(app.p); }, audit: () => ({ diagnostics: [...validateProject(app.p), ...wikilinkDiagnostics(app.p)], externalImages: externalImages(app.p) }), getState: () => ({ selection: clone(app.ui.selection), selected: [...app.ui.selected], projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: clone(app.source), camera:{...app.camera}, camera3D:{...CAMERA}, graphics:app.graphic?{...app.graphic.info,frames:app.graphic.frameCount}:null, orbit:app.ui.orbit }), compose: operations => { if (app.ui.presentation)
+const automationApi = Object.freeze({ version: PUBLIC_VERSION, inspect: () => v2ToCanonical(app.p), validate: () => validateProject(app.p), search: q => searchProject(app.p, q), exportJSON: () => exportJSON(app.p), exportBundle: () => exportBundle(app.p), publish: () => publishHTML(app.p), setMap: map => { if (app.room) throw new HexmapError('ROOM_REPLACE', 'Substituir a sala inteira pela automação não é permitido. Use operações explícitas.'); app.replaceProject(canonicalToV2(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return v2ToCanonical(app.p); }, audit: () => ({ diagnostics: [...validateProject(app.p), ...wikilinkDiagnostics(app.p)], externalImages: externalImages(app.p) }), getState: () => ({ selection: clone(app.ui.selection), selected: [...app.ui.selected], projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: clone(app.source), camera:{...app.camera}, camera3D:{...CAMERA}, graphics:app.graphic?{...app.graphic.info,frames:app.graphic.frameCount}:null, orbit:app.ui.orbit }), compose: operations => { if (app.ui.presentation)
             throw new HexmapError('READ_ONLY', 'A apresentação é somente leitura.'); if (app.editingDirty)
-            throw new HexmapError('DRAFT_PENDING', 'Aplique ou cancele o formulário.'); return app.store.commit('Operações de automação', p => operations.map(op => applyOperation(p, op))); } });
+            throw new HexmapError('DRAFT_PENDING', 'Aplique ou cancele o formulário.'); return app.mutate('Operações de automação', p => operations.map(op => applyOperation(p, op))); } });
 Object.defineProperty(window, 'hexmap', { value: automationApi, writable: false });
 Object.defineProperty(window, 'HexMapStudio', { value: Object.freeze({
     version: PUBLIC_VERSION,
@@ -2037,7 +2053,7 @@ Object.defineProperty(window, 'HexMapStudio', { value: Object.freeze({
     setLayout: type => { const grammar = type === 'free' ? 'territories' : type; if (!Object.hasOwn(GRAMMARS, grammar)) return app.v.grammar; app.mutate('Alterar gramática', p => { activeView(p).grammar = grammar; }); return app.v.grammar; },
     forceThreeContextLossForQA: () => new URLSearchParams(location.search).has('qa') && Boolean(app.graphic?.forceContextLossForQA()),
     fit: () => app.fit(),
-    reset: () => app.replaceProject(demoProject(), { kind: 'browser', name: '' }),
+    reset: () => { if (app.room) throw new HexmapError('ROOM_REPLACE', 'Uma sala não pode ser substituída pelo reset local.'); return app.replaceProject(demoProject(), { kind: 'browser', name: '' }); },
     routingReport: () => (app.completeRoutes || routeRelations(prepareScene(app.p), app.p.relations, app.routeCache)).map(route => ({
         id: route.id, score: route.score || 0, hardCollisions: route.hardCollisions || 0,
         crossings: route.crossings || 0, offset: { along: route.advance ?? .35, perpendicular: route.bend ?? 0 },

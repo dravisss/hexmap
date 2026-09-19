@@ -13,6 +13,13 @@ const uniqueStrings = value => Array.isArray(value)
     && value.length <= 5000
     && value.every(item => typeof item === 'string' && item.length > 0 && item.length <= 160)
     && new Set(value).size === value.length;
+const MUTATION_EFFECTS = new Set([
+    'meta.set', 'note.upsert', 'note.remove', 'cluster.upsert', 'cluster.remove',
+    'relation.upsert', 'relation.remove', 'annotation.upsert', 'annotation.remove',
+    'view.upsert', 'view.remove', 'membership.set', 'field-definitions.set',
+    'visual-rules.set', 'active-view.set', 'asset.set', 'asset.remove',
+    'detached-paths.set', 'extension.set', 'extension.remove',
+]);
 
 function finitePair(value, keys) {
     return plainObject(value) && keys.every(key => Number.isFinite(value[key]));
@@ -72,6 +79,22 @@ export function prepareCommand(input) {
             ids: [...input.ids],
             delta: { x: input.delta.x, y: input.delta.y },
         });
+    }
+    if (input.name === 'project.mutate') {
+        commandKeys(input, ['name', 'label', 'effects']);
+        if (typeof input.label !== 'string' || !input.label.trim() || input.label.length > 180)
+            commandError('COMMAND_LABEL', 'A transação precisa de um rótulo curto.');
+        if (!Array.isArray(input.effects) || !input.effects.length || input.effects.length > 20000)
+            commandError('COMMAND_EFFECTS', 'A transação precisa de efeitos explícitos.');
+        const effects = input.effects.map(effect => {
+            if (!plainObject(effect) || !MUTATION_EFFECTS.has(effect.kind))
+                commandError('COMMAND_EFFECT', 'A transação contém um efeito inválido.');
+            const serialized = stableStringify(effect);
+            if (serialized.length > 16 * 1024 * 1024)
+                commandError('COMMAND_EFFECT_SIZE', 'Um efeito excede o limite do protocolo.');
+            return clone(effect);
+        });
+        return Object.freeze({ name: input.name, label: input.label.trim(), effects });
     }
     commandError('COMMAND_UNKNOWN', `Comando não reconhecido: ${input.name}.`);
 }
@@ -163,6 +186,8 @@ function inverseFor(before, command) {
 }
 
 export function commandLabel(command) {
+    if (command.name === 'project.mutate')
+        return command.label;
     if (command.name === 'cells.moveAxes')
         return command.ids.length > 1 ? `Moveu ${command.ids.length} unidades nos eixos` : 'Moveu uma unidade nos eixos';
     return command.ids.length > 1 ? `Moveu ${command.ids.length} unidades` : 'Moveu uma unidade';
@@ -172,6 +197,22 @@ export function commandLabel(command) {
 export function applyCommand(project, input, context = {}) {
     const command = prepareCommand(input);
     const before = assertProject(clone(project));
+    if (command.name === 'project.mutate') {
+        const nextProject = applyMutationEffects(before, command.effects);
+        const resources = resourcesForMutation(command.effects);
+        return {
+            command,
+            nextProject,
+            effects: clone(command.effects),
+            readSet: resources,
+            writeSet: resources,
+            leaseResources: resources,
+            inverseCandidate: { name: 'project.mutate', label: `Desfazer: ${command.label}`, effects: mutationEffects(nextProject, before) },
+            diagnostics: [],
+            label: command.label,
+            context: { viewId: null, timestamp: typeof context.timestamp === 'string' ? context.timestamp : null },
+        };
+    }
     const nextProject = clone(before);
     const view = nextProject.views.find(item => item.id === command.viewId);
     if (!view)
@@ -205,6 +246,7 @@ export function applyCommand(project, input, context = {}) {
         effects: changes.effects,
         readSet: changes.readSet,
         writeSet: changes.writeSet,
+        leaseResources: command.ids.map(id => resource('note', id)),
         inverseCandidate: inverseFor(before, command),
         diagnostics: [],
         label: commandLabel(command),
@@ -215,12 +257,137 @@ export function applyCommand(project, input, context = {}) {
     };
 }
 
+function collectionEffects(kind, before, after) {
+    const previous = new Map(before.map(item => [item.id, item]));
+    const next = new Map(after.map(item => [item.id, item]));
+    const effects = [];
+    for (const id of new Set([...previous.keys(), ...next.keys()])) {
+        if (stableStringify(previous.get(id)) === stableStringify(next.get(id)))
+            continue;
+        effects.push(next.has(id)
+            ? { kind: `${kind}.upsert`, entity: clone(next.get(id)) }
+            : { kind: `${kind}.remove`, entityId: id });
+    }
+    return effects;
+}
+
+/** Convert a validated before/after pair into stable entity-addressed effects. */
+export function mutationEffects(beforeInput, afterInput) {
+    const before = assertProject(clone(beforeInput));
+    const after = assertProject(clone(afterInput));
+    const effects = [];
+    if (stableStringify(before.meta) !== stableStringify(after.meta))
+        effects.push({ kind: 'meta.set', value: clone(after.meta) });
+    for (const [kind, key] of [['note', 'notes'], ['cluster', 'clusters'], ['relation', 'relations'], ['annotation', 'annotations'], ['view', 'views']])
+        effects.push(...collectionEffects(kind, before[key], after[key]));
+    for (const id of new Set([...Object.keys(before.memberships), ...Object.keys(after.memberships)]))
+        if (before.memberships[id] !== after.memberships[id])
+            effects.push({ kind: 'membership.set', entityId: id, clusterId: after.memberships[id] || null });
+    if (stableStringify(before.fieldDefs) !== stableStringify(after.fieldDefs))
+        effects.push({ kind: 'field-definitions.set', value: clone(after.fieldDefs) });
+    if (stableStringify(before.visualRules) !== stableStringify(after.visualRules))
+        effects.push({ kind: 'visual-rules.set', value: clone(after.visualRules) });
+    if (before.activeView !== after.activeView)
+        effects.push({ kind: 'active-view.set', viewId: after.activeView });
+    for (const path of new Set([...Object.keys(before.assets), ...Object.keys(after.assets)])) {
+        if (stableStringify(before.assets[path]) === stableStringify(after.assets[path]))
+            continue;
+        effects.push(Object.hasOwn(after.assets, path)
+            ? { kind: 'asset.set', path, value: clone(after.assets[path]) }
+            : { kind: 'asset.remove', path });
+    }
+    if (stableStringify(before.detachedPaths) !== stableStringify(after.detachedPaths))
+        effects.push({ kind: 'detached-paths.set', value: clone(after.detachedPaths) });
+    const beforeExtensions = Object.keys(before).filter(key => key.startsWith('x-'));
+    const afterExtensions = Object.keys(after).filter(key => key.startsWith('x-'));
+    for (const key of new Set([...beforeExtensions, ...afterExtensions])) {
+        if (stableStringify(before[key]) === stableStringify(after[key]))
+            continue;
+        effects.push(Object.hasOwn(after, key)
+            ? { kind: 'extension.set', key, value: clone(after[key]) }
+            : { kind: 'extension.remove', key });
+    }
+    return effects;
+}
+
+function resourcesForMutation(effects) {
+    const resources = new Set();
+    for (const effect of effects) {
+        if (effect.kind.startsWith('note.')) resources.add(resource('note', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('cluster.')) resources.add(resource('cluster', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('relation.')) resources.add(resource('relation', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('annotation.')) resources.add(resource('annotation', effect.entity?.id || effect.entityId));
+        else if (effect.kind.startsWith('view.')) resources.add(resource('view', effect.entity?.id || effect.entityId));
+        else if (effect.kind === 'membership.set') resources.add(resource('note', effect.entityId));
+        else if (effect.kind.startsWith('asset.')) resources.add(resource('asset', effect.path));
+        else resources.add(resource('project', effect.kind.replace(/\..*$/, '')));
+    }
+    return [...resources].sort();
+}
+
+function upsert(collection, entity) {
+    const index = collection.findIndex(item => item.id === entity.id);
+    if (index === -1) collection.push(clone(entity));
+    else collection[index] = clone(entity);
+}
+
+function remove(collection, id) {
+    const index = collection.findIndex(item => item.id === id);
+    if (index !== -1) collection.splice(index, 1);
+}
+
+export function applyMutationEffects(project, effects) {
+    const next = clone(project);
+    for (const effect of effects) {
+        if (effect.kind === 'position.set') {
+            const view = next.views.find(item => item.id === effect.viewId);
+            if (!view) commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            view.positions[effect.entityId] = clone(effect.position);
+        }
+        else if (effect.kind === 'note.fields.set') {
+            const note = getNote(next, effect.entityId);
+            if (!note) commandError('NOTE_MISSING', 'A unidade confirmada não existe mais.');
+            note.fields = clone(effect.fields);
+        }
+        else if (effect.kind === 'cluster.title-position.set') {
+            const view = next.views.find(item => item.id === effect.viewId);
+            if (!view) commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            view.clusterStyles[effect.entityId] ||= {};
+            view.clusterStyles[effect.entityId].title = clone(effect.position);
+        }
+        else if (effect.kind === 'meta.set') next.meta = clone(effect.value);
+        else if (effect.kind === 'note.upsert') upsert(next.notes, effect.entity);
+        else if (effect.kind === 'note.remove') remove(next.notes, effect.entityId);
+        else if (effect.kind === 'cluster.upsert') upsert(next.clusters, effect.entity);
+        else if (effect.kind === 'cluster.remove') remove(next.clusters, effect.entityId);
+        else if (effect.kind === 'relation.upsert') upsert(next.relations, effect.entity);
+        else if (effect.kind === 'relation.remove') remove(next.relations, effect.entityId);
+        else if (effect.kind === 'annotation.upsert') upsert(next.annotations, effect.entity);
+        else if (effect.kind === 'annotation.remove') remove(next.annotations, effect.entityId);
+        else if (effect.kind === 'view.upsert') upsert(next.views, effect.entity);
+        else if (effect.kind === 'view.remove') remove(next.views, effect.entityId);
+        else if (effect.kind === 'membership.set') effect.clusterId ? next.memberships[effect.entityId] = effect.clusterId : delete next.memberships[effect.entityId];
+        else if (effect.kind === 'field-definitions.set') next.fieldDefs = clone(effect.value);
+        else if (effect.kind === 'visual-rules.set') next.visualRules = clone(effect.value);
+        else if (effect.kind === 'active-view.set') next.activeView = effect.viewId;
+        else if (effect.kind === 'asset.set') next.assets[effect.path] = clone(effect.value);
+        else if (effect.kind === 'asset.remove') delete next.assets[effect.path];
+        else if (effect.kind === 'detached-paths.set') next.detachedPaths = clone(effect.value);
+        else if (effect.kind === 'extension.set') next[effect.key] = clone(effect.value);
+        else if (effect.kind === 'extension.remove') delete next[effect.key];
+        else commandError('EFFECT_UNKNOWN', `Efeito de transação desconhecido: ${effect.kind}.`);
+    }
+    return assertProject(next);
+}
+
 /**
  * Apply authoritative effects received from the collaboration service. This is
  * intentionally narrower than Store.commit: the server has already validated
  * the command and this function only advances the confirmed replica.
  */
 export function applyEffects(project, effects) {
+    if ((effects || []).some(effect => MUTATION_EFFECTS.has(effect.kind)))
+        return applyMutationEffects(project, effects);
     const next = clone(project);
     for (const effect of effects || []) {
         if (effect.kind === 'position.set') {
