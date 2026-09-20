@@ -45,12 +45,12 @@ async function createRoom(app, creator, project = canonicalDemo(), key = randomU
   return { room: response.json(), project, key };
 }
 
-async function inviteEditor(app, creator, roomId, displayName = 'Lu') {
+async function inviteEditor(app, creator, roomId, displayName = 'Lu', role = 'editor') {
   const inviteResponse = await app.inject({
     method: 'POST',
     url: `/api/v1/rooms/${roomId}/invites`,
     headers: { origin: ORIGIN, cookie: creator.cookie, 'x-hexmap-csrf': creator.session.csrfToken },
-    payload: { role: 'editor' },
+    payload: { role },
   });
   assert.equal(inviteResponse.statusCode, 200, inviteResponse.body);
   const invite = inviteResponse.json();
@@ -60,7 +60,7 @@ async function inviteEditor(app, creator, roomId, displayName = 'Lu') {
     headers: { origin: ORIGIN },
     payload: { invite: invite.token },
   });
-  assert.deepEqual(inspect.json(), { role: 'editor' });
+  assert.deepEqual(inspect.json(), { role });
   assert.equal(inspect.body.includes('Organizações em movimento'), false);
 
   const redeem = await app.inject({
@@ -390,4 +390,50 @@ test('room batch commits concurrent commands atomically and preserves idempotent
     const current = snapshot.project.views.find(view => view.id === viewId).positions[noteId];
     assert.equal(current.q, initial.q + 3);
   }
+});
+
+test('reader access is isolated, export-bound and revoked in real time', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN] });
+  t.after(() => app.close());
+  const ownerA = await creatorSession(app, 'Responsável A');
+  const ownerB = await creatorSession(app, 'Responsável B');
+  const roomA = await createRoom(app, ownerA);
+  const roomB = await createRoom(app, ownerB);
+  const reader = await inviteEditor(app, ownerA, roomA.room.roomId, 'Leitora', 'reader');
+
+  const ownSnapshot = await app.inject({ method: 'GET', url: `/api/v1/rooms/${roomA.room.roomId}/snapshots/latest`, headers: { cookie: reader.cookie } });
+  assert.equal(ownSnapshot.statusCode, 200, ownSnapshot.body);
+  const foreignSnapshot = await app.inject({ method: 'GET', url: `/api/v1/rooms/${roomB.room.roomId}/snapshots/latest`, headers: { cookie: reader.cookie } });
+  assert.equal(foreignSnapshot.statusCode, 403, foreignSnapshot.body);
+
+  const exported = await app.inject({
+    method: 'POST', url: `/api/v1/rooms/${roomA.room.roomId}/exports`,
+    headers: { origin: ORIGIN, cookie: ownerA.cookie, 'x-hexmap-csrf': ownerA.session.csrfToken }, payload: { revision: 0 },
+  });
+  assert.equal(exported.statusCode, 200, exported.body);
+  const stolenExport = await app.inject({ method: 'GET', url: exported.json().downloadUrl, headers: { cookie: reader.cookie } });
+  assert.equal(stolenExport.statusCode, 404, stolenExport.body);
+
+  const readerPrincipalId = app.hexmap.db.prepare('SELECT principal_id FROM memberships WHERE room_id = ? AND actor_id = ?').get(roomA.room.roomId, reader.membership.actorId).principal_id;
+  const readerMembership = app.hexmap.rooms.requireMembership(roomA.room.roomId, readerPrincipalId);
+  await assert.rejects(
+    app.hexmap.rooms.submitCommand({ roomId: roomA.room.roomId, membership: readerMembership, envelope: {}, connectionId: 'reader', leases: { validate() {} } }),
+    error => error.code === 'PERMISSION_DENIED',
+  );
+
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  const socket = new SocketClient(address.replace('http://', 'ws://') + `/api/v1/rooms/${roomA.room.roomId}/ws`, reader.cookie);
+  await socket.open();
+  await sync(socket);
+  const participants = await app.inject({ method: 'GET', url: `/api/v1/rooms/${roomA.room.roomId}/participants`, headers: { cookie: ownerA.cookie } });
+  const readerRow = participants.json().participants.find(item => item.actorId === reader.membership.actorId);
+  const revoked = await app.inject({
+    method: 'PATCH', url: `/api/v1/rooms/${roomA.room.roomId}/members/${readerRow.membershipId}`,
+    headers: { origin: ORIGIN, cookie: ownerA.cookie, 'x-hexmap-csrf': ownerA.session.csrfToken }, payload: { revoke: true },
+  });
+  assert.equal(revoked.statusCode, 200, revoked.body);
+  assert.equal((await socket.wait('access.changed')).state, 'revoked');
+  const afterRevoke = await app.inject({ method: 'GET', url: `/api/v1/rooms/${roomA.room.roomId}/snapshots/latest`, headers: { cookie: reader.cookie } });
+  assert.equal(afterRevoke.statusCode, 403, afterRevoke.body);
+  socket.close();
 });
