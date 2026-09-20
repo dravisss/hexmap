@@ -348,6 +348,21 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   assert.equal(snapshot.json().revision, 5);
   assert.equal(snapshot.json().project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q + 40);
   assert.equal(snapshot.json().project.notes.find(note => note.id === 'autonomy').title, 'Autonomia por Lu');
+
+  const initialSnapshot = app.hexmap.db.prepare('SELECT state_hash FROM snapshots WHERE room_id = ? AND revision = 0').get(created.room.roomId);
+  app.hexmap.db.prepare("UPDATE snapshots SET state_hash = 'corrupt' WHERE room_id = ? AND revision = 0").run(created.room.roomId);
+  app.hexmap.rooms.projects.delete(created.room.roomId);
+  assert.throws(
+    () => app.hexmap.rooms.snapshot(created.room.roomId, creator.session.principalId),
+    error => error.code === 'SNAPSHOT_CORRUPT',
+  );
+  app.hexmap.db.prepare('UPDATE snapshots SET state_hash = ? WHERE room_id = ? AND revision = 0').run(initialSnapshot.state_hash, created.room.roomId);
+  app.hexmap.db.prepare('DELETE FROM operations WHERE room_id = ? AND revision = 5').run(created.room.roomId);
+  app.hexmap.rooms.projects.delete(created.room.roomId);
+  assert.throws(
+    () => app.hexmap.rooms.snapshot(created.room.roomId, creator.session.principalId),
+    error => error.code === 'SNAPSHOT_REPLAY',
+  );
 });
 
 test('room batch commits concurrent commands atomically and preserves idempotent receipts', async t => {
