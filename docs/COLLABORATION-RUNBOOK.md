@@ -10,6 +10,16 @@ HEXMAP_DATABASE=/var/lib/hexmap/hexmap.sqlite npm run server:doctor
 
 `ready` só responde 200 quando schema, checksum, `user_version` e integridade SQLite são válidos.
 
+## Ativação de criadores
+
+A emissão continua restrita ao operador, mas a pessoa autorizada conclui a ativação na própria interface. Gere um código de uso único no servidor:
+
+```sh
+HEXMAP_DATABASE=/var/lib/hexmap/production/hexmap.sqlite npm run server:grant
+```
+
+Entregue o código por um canal privado. Ao clicar em **Criar uma sala compartilhada**, a pessoa informa o código e seu nome no diálogo **Ativar criação de salas**. A interface troca o código por uma sessão e retorna diretamente à revisão da sala, sem recarregar ou enviar o mapa antes da confirmação. O link por `/acesso#grant=...` permanece disponível como alternativa compatível.
+
 ## Backup e restauração
 
 Faça backup pela API SQLite, nunca copiando apenas o arquivo aberto:

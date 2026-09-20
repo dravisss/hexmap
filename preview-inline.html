@@ -5637,7 +5637,8 @@ class HexMapApp {
         try {
             const session = await (0, room_adapter_js_1.jsonRequest)('/api/v1/session');
             if (!session.authenticated || !session.capabilities.includes('createRoom')) {
-                this.dialog('Ative a criação de salas', '<p class="dialog-intro">Criar salas exige um link de ativação emitido pelo operador. Entrar por convite não exige cadastro.</p><div class="notice info">Seu mapa continua local e nada foi enviado.</div>', { kind: 'share-access', eyebrow: 'Colaboração opcional', footer: btn('close-dialog', 'Continuar localmente', '', 'primary') });
+                this.grantContinueToShare = true;
+                this.openGrant();
                 return;
             }
             const files = (0, files_js_1.projectFiles)(this.p);
@@ -5894,18 +5895,29 @@ class HexMapApp {
             this.fail(error);
         }
     }
-    openGrant(token) {
+    openGrant(token = '') {
         this.pendingGrant = token;
-        this.dialog('Ativar criação de salas', `<p class="dialog-intro">Este código permite criar salas compartilhadas. Ele só pode ser usado uma vez.</p><form id="grant-form">${field('Seu nome', 'displayName', '', 'text', 'required autofocus maxlength="80"')}</form>`, { kind: 'grant-redeem', eyebrow: 'Ativação do operador', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('redeem-grant', 'Ativar', 'check', 'primary')}` });
+        const code = token ? '' : field('Código de ativação', 'grant', '', 'password', 'required autofocus autocomplete="off" spellcheck="false"');
+        const focus = token ? 'autofocus ' : '';
+        this.dialog('Ativar criação de salas', `<p class="dialog-intro">Informe o código fornecido por quem administra este servidor. A ativação fica vinculada a este navegador e não será exigida a cada sala.</p><form id="grant-form" class="field-stack">${code}${field('Seu nome', 'displayName', '', 'text', `required ${focus}maxlength="80" autocomplete="name"`)}</form><div class="notice info"><strong>O código só pode ser usado uma vez.</strong> Entrar em salas por convite não exige ativação. Seu mapa continua local até você confirmar a criação da sala.</div>`, { kind: 'grant-redeem', eyebrow: 'Colaboração opcional · acesso autorizado', footer: `${btn('close-dialog', 'Continuar localmente', '', 'secondary')}${btn('redeem-grant', token ? 'Ativar' : 'Ativar e continuar', 'check', 'primary')}` });
     }
     async redeemGrant() {
-        const displayName = new FormData($('#grant-form')).get('displayName');
+        const form = new FormData($('#grant-form'));
+        const displayName = form.get('displayName');
+        const grant = this.pendingGrant || String(form.get('grant') || '').trim();
+        if (!grant)
+            return this.toast('Informe o código de ativação.', 'error');
         if (!String(displayName || '').trim())
             return this.toast('Informe seu nome.', 'error');
         try {
-            await (0, room_adapter_js_1.jsonRequest)('/api/v1/creator-grants/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant: this.pendingGrant, displayName }) });
+            await (0, room_adapter_js_1.jsonRequest)('/api/v1/creator-grants/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant, displayName }) });
             this.pendingGrant = null;
-            location.assign('/salas/nova');
+            if (this.grantContinueToShare) {
+                this.grantContinueToShare = false;
+                await this.openShare();
+            }
+            else
+                location.assign('/salas/nova');
         }
         catch (error) {
             this.fail(error);
