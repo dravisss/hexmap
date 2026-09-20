@@ -21,6 +21,7 @@ export class RoomService {
         this.queues = new Map();
         this.projects = new Map();
         this.hashes = new Map();
+        this.historySizes = new Map();
     }
 
     issueCreatorGrant({ ttlMs = 24 * 60 * 60 * 1000 } = {}) {
@@ -579,10 +580,17 @@ export class RoomService {
         const command = { name: 'history.undo', targetOpId: target.op_id, label: `Desfez: ${commandLabel(parse(target.command_json))}` };
         const stamped = resources.map(resource => ({ resource, stamp: revision }));
         const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision, opId: envelope.opId, actorId: membership.actorId, committedAt, label: command.label, effects: execution.effects, stamps: stamped, undoOf: target.op_id };
+        const operationJson = {
+            command: json(command),
+            effects: json(execution.effects),
+            inverse: target.command_json,
+            readSet: json(resources),
+            writeSet: json(resources),
+        };
         const transaction = this.db.transaction(() => {
             this.db.prepare('UPDATE rooms SET revision = ?, updated_at = ? WHERE id = ?').run(revision, committedAt, roomId);
             this.db.prepare(`INSERT INTO operations(room_id, revision, op_id, actor_id, command_json, effects_json, inverse_json, read_set_json, write_set_json, committed_at)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(roomId, revision, envelope.opId, membership.actorId, json(command), json(execution.effects), target.command_json, json(resources), json(resources), committedAt);
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(roomId, revision, envelope.opId, membership.actorId, operationJson.command, operationJson.effects, operationJson.inverse, operationJson.readSet, operationJson.writeSet, committedAt);
             this.db.prepare(`INSERT INTO operation_receipts(room_id, op_id, actor_id, intent_hash, status, result_json, created_at)
                              VALUES (?, ?, ?, ?, 'accepted', ?, ?)`).run(roomId, envelope.opId, membership.actorId, intentHash, json(result), committedAt);
             const stamp = this.db.prepare(`INSERT INTO resource_stamps(room_id, resource, stamp, exists_flag) VALUES (?, ?, ?, 1)
@@ -591,6 +599,7 @@ export class RoomService {
             this.persistSnapshot(roomId, revision, room.epoch, execution.nextProject, committedAt);
         });
         transaction();
+        this.addHistoryBytes(roomId, operationJson);
         this.projects.set(roomId, { revision, project: execution.nextProject });
         this.hashes.delete(roomId);
         return result;
@@ -625,6 +634,7 @@ export class RoomService {
         catch (error) {
             this.projects.delete(roomId);
             this.hashes.delete(roomId);
+            this.historySizes.delete(roomId);
             for (const item of queue) item.reject(error);
             return;
         }
@@ -633,9 +643,21 @@ export class RoomService {
     }
 
     historyBytes(roomId) {
+        const cached = this.historySizes.get(roomId);
+        if (cached !== undefined)
+            return cached;
         const row = this.db.prepare(`SELECT COALESCE(SUM(length(command_json) + length(effects_json) + length(COALESCE(inverse_json,'')) + length(read_set_json) + length(write_set_json)), 0) AS bytes
                                      FROM operations WHERE room_id = ?`).get(roomId);
-        return Number(row.bytes) || 0;
+        const bytes = Number(row.bytes) || 0;
+        this.historySizes.set(roomId, bytes);
+        return bytes;
+    }
+
+    addHistoryBytes(roomId, operationJson) {
+        const current = this.historyBytes(roomId);
+        const added = operationJson.command.length + operationJson.effects.length + operationJson.inverse.length
+            + operationJson.readSet.length + operationJson.writeSet.length;
+        this.historySizes.set(roomId, current + added);
     }
 
     assertHistoryCapacity(roomId) {
@@ -723,12 +745,19 @@ export class RoomService {
         const committedAt = iso(this.now());
         const stamped = execution.writeSet.map(resource => ({ resource, stamp: revision }));
         const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision, opId: envelope.opId, actorId: membership.actorId, committedAt, label: execution.label, effects: execution.effects, stamps: stamped };
+        const operationJson = {
+            command: json(execution.command),
+            effects: json(execution.effects),
+            inverse: json(execution.inverseCandidate),
+            readSet: json(execution.readSet),
+            writeSet: json(execution.writeSet),
+        };
         const transaction = this.db.transaction(() => {
             this.db.prepare('UPDATE rooms SET revision = ?, updated_at = ? WHERE id = ?')
                 .run(revision, committedAt, roomId);
             this.db.prepare(`INSERT INTO operations(room_id, revision, op_id, actor_id, command_json, effects_json, inverse_json, read_set_json, write_set_json, committed_at)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .run(roomId, revision, envelope.opId, membership.actorId, json(execution.command), json(execution.effects), json(execution.inverseCandidate), json(execution.readSet), json(execution.writeSet), committedAt);
+                .run(roomId, revision, envelope.opId, membership.actorId, operationJson.command, operationJson.effects, operationJson.inverse, operationJson.readSet, operationJson.writeSet, committedAt);
             this.db.prepare(`INSERT INTO operation_receipts(room_id, op_id, actor_id, intent_hash, status, result_json, created_at)
                              VALUES (?, ?, ?, ?, 'accepted', ?, ?)`)
                 .run(roomId, envelope.opId, membership.actorId, intentHash, json(result), committedAt);
@@ -740,6 +769,7 @@ export class RoomService {
             this.persistSnapshot(roomId, revision, room.epoch, execution.nextProject, committedAt);
         });
         transaction();
+        this.addHistoryBytes(roomId, operationJson);
         this.projects.set(roomId, { revision, project: execution.nextProject });
         this.hashes.delete(roomId);
         return result;
