@@ -19,6 +19,7 @@ export class RoomService {
         this.maxHistoryBytes = maxHistoryBytes;
         this.queues = new Map();
         this.projects = new Map();
+        this.hashes = new Map();
     }
 
     issueCreatorGrant({ ttlMs = 24 * 60 * 60 * 1000 } = {}) {
@@ -162,6 +163,7 @@ export class RoomService {
         });
         transaction();
         this.projects.set(roomId, { revision: 0, project: safeProject });
+        this.hashes.set(roomId, { revision: 0, hash: stableHash(stateJson) });
         return response;
     }
 
@@ -181,6 +183,15 @@ export class RoomService {
             project = applyEffects(project, parse(operation.effects_json));
         this.projects.set(room.id, { revision: room.revision, project });
         return project;
+    }
+
+    stateHashForRoom(room) {
+        const cached = this.hashes.get(room.id);
+        if (cached?.revision === room.revision)
+            return cached.hash;
+        const hash = stableHash(json(this.projectForRoom(room)));
+        this.hashes.set(room.id, { revision: room.revision, hash });
+        return hash;
     }
 
     membership(roomId, principalId) {
@@ -292,7 +303,9 @@ export class RoomService {
         }
         const project = this.projectForRoom(room);
         const stateJson = json(project);
-        return { roomEpoch: room.epoch, revision: room.revision, project, hash: stableHash(stateJson), stamps: this.stamps(roomId) };
+        const hash = stableHash(stateJson);
+        this.hashes.set(roomId, { revision: room.revision, hash });
+        return { roomEpoch: room.epoch, revision: room.revision, project, hash, stamps: this.stamps(roomId) };
     }
 
     operationsAfter(roomId, principalId, after = 0, limit = 200) {
@@ -406,6 +419,7 @@ export class RoomService {
         const now = iso(this.now());
         this.db.prepare(`UPDATE rooms SET state = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?`).run(now, now, roomId);
         this.projects.delete(roomId);
+        this.hashes.delete(roomId);
         return { roomId, state: 'deleted', actorId: membership.actorId, removalScheduled: true };
     }
 
@@ -577,6 +591,7 @@ export class RoomService {
         });
         transaction();
         this.projects.set(roomId, { revision, project: execution.nextProject });
+        this.hashes.delete(roomId);
         return result;
     }
 
@@ -702,6 +717,7 @@ export class RoomService {
         });
         transaction();
         this.projects.set(roomId, { revision, project: execution.nextProject });
+        this.hashes.delete(roomId);
         return result;
     }
 }

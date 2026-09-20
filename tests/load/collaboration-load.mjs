@@ -160,13 +160,15 @@ class LoadClient {
     };
     const started = performance.now();
     await sleep(artificialRttMs / 2);
+    const sentAt = Date.now();
     this.send(envelope);
     const response = await this.wait(message => (message.type === 'command.accepted' || message.type === 'command.rejected') && message.opId === opId, 30_000);
     const latency = performance.now() - started;
     this.send({ type: 'lease.release', protocolVersion: 1, lease });
     if (response.type !== 'command.accepted') throw new Error(`command:${response.code}`);
     this.accepted += 1;
-    return latency;
+    const committedAt = Date.parse(response.committedAt);
+    return { latency, serverObserved: committedAt - sentAt, returnObserved: Date.now() - committedAt };
   }
 
   startPresence() {
@@ -235,17 +237,20 @@ const workers = clients.slice(0, identities).map(async (client, index) => {
 await Promise.all(workers);
 await sleep(Math.max(1000, artificialRttMs * 4));
 
-const finalSnapshots = await Promise.all(sessions.map(session => request(`/api/v1/rooms/${roomId}/snapshots/latest`, { cookie: session.cookie }).then(result => result.payload)));
-const canonical = finalSnapshots[0];
-const stateEqual = finalSnapshots.every(snapshot => snapshot.roomEpoch === canonical.roomEpoch && snapshot.revision === canonical.revision && snapshot.hash === canonical.hash);
+const finalMetadata = await Promise.all(sessions.map(session => request(`/api/v1/rooms/${roomId}`, { cookie: session.cookie }).then(result => result.payload)));
+const canonical = (await request(`/api/v1/rooms/${roomId}/snapshots/latest`, { cookie: sessions[0].cookie })).payload;
+const stateEqual = finalMetadata.every(metadata => metadata.roomEpoch === canonical.roomEpoch && metadata.revision === canonical.revision && metadata.stateHash === canonical.hash);
 const clientRevisionsEqual = clients.every(client => client.revision === canonical.revision);
 const gaps = clients.flatMap(client => client.errors);
 const presenceSent = clients.reduce((sum, client) => sum + client.presenceSent, 0);
 clients.forEach(client => client.close());
 
 const elapsedSeconds = (Date.now() - startedAt) / 1000;
+const totalLatencies = latencies.map(item => item.latency);
+const serverObserved = latencies.map(item => item.serverObserved);
+const returnObserved = latencies.map(item => item.returnObserved);
 const result = {
-  ok: commandErrors.length === 0 && gaps.length === 0 && stateEqual && clientRevisionsEqual && percentile(latencies, .95) <= 500,
+  ok: commandErrors.length === 0 && gaps.length === 0 && stateEqual && clientRevisionsEqual && percentile(totalLatencies, .95) <= 500,
   origin,
   roomId,
   durationSeconds: elapsedSeconds,
@@ -253,7 +258,12 @@ const result = {
   identities,
   connections: clients.length,
   project: { notes: project.notes.length, relations: project.relations.length, views: project.views.length, bytes: projectBytes },
-  commands: { accepted: latencies.length, errors: commandErrors.length, perSecond: latencies.length / elapsedSeconds, p50Ms: percentile(latencies, .5), p95Ms: percentile(latencies, .95), maxMs: latencies.length ? Math.max(...latencies) : null },
+  commands: {
+    accepted: latencies.length, errors: commandErrors.length, perSecondDuringRun: latencies.length / durationSeconds,
+    p50Ms: percentile(totalLatencies, .5), p95Ms: percentile(totalLatencies, .95), maxMs: totalLatencies.length ? Math.max(...totalLatencies) : null,
+    serverObservedP50Ms: percentile(serverObserved, .5), serverObservedP95Ms: percentile(serverObserved, .95),
+    returnObservedP50Ms: percentile(returnObserved, .5), returnObservedP95Ms: percentile(returnObserved, .95),
+  },
   presence: { sent: presenceSent, perSecond: presenceSent / elapsedSeconds },
   final: { revision: canonical.revision, hash: canonical.hash, stateEqual, clientRevisionsEqual, gaps: gaps.length },
   sampleErrors: commandErrors.slice(0, 10),

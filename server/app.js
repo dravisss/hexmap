@@ -225,7 +225,8 @@ export async function createServer(options = {}) {
     app.get('/api/v1/rooms/:roomId', async request => {
         const session = sessionFor(request);
         const membership = rooms.requireMembership(request.params.roomId, session.principalId);
-        return { roomId: membership.roomId, title: membership.title, state: membership.roomState, roomEpoch: membership.roomEpoch, revision: membership.revision, actorId: membership.actorId, role: membership.role };
+        const room = rooms.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(request.params.roomId);
+        return { roomId: membership.roomId, title: membership.title, state: membership.roomState, roomEpoch: membership.roomEpoch, revision: membership.revision, stateHash: rooms.stateHashForRoom(room), actorId: membership.actorId, role: membership.role };
     });
 
     app.get('/api/v1/rooms/:roomId/snapshots/:revision', async request => {
