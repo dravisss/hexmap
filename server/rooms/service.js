@@ -94,7 +94,7 @@ export class RoomService {
         if (!row || row.revoked_at || row.principal_state !== 'active'
             || row.absolute_expires_at <= iso(now) || row.inactive_expires_at <= iso(now))
             return null;
-        if (touch)
+        if (touch && now.getTime() - Date.parse(row.last_seen_at) >= 60_000)
             this.db.prepare('UPDATE sessions SET last_seen_at = ?, inactive_expires_at = ? WHERE id = ?')
                 .run(iso(now), plus(now, 7 * 24 * 60 * 60 * 1000), row.id);
         return {
