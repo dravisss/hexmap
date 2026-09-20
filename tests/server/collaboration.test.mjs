@@ -193,13 +193,45 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   assert.equal(denied.code, 'LEASE_DENIED');
 
   const viewId = created.project.activeView;
+  const leaseProof = { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence };
+  ownerSocket.send({
+    type: 'drag.preview', protocolVersion: 1, lease: leaseProof, viewId, projection: '2d', ids: ['autonomy'],
+    sequence: 1, movement: { kind: 'axial', q: 2, r: -1 },
+  });
+  const remotePreview = await editorSocket.wait('drag.preview', message => message.active && message.leaseId === granted.lease.id);
+  assert.deepEqual({
+    actorId: remotePreview.actorId,
+    displayName: remotePreview.displayName,
+    color: remotePreview.color,
+    viewId: remotePreview.viewId,
+    projection: remotePreview.projection,
+    ids: remotePreview.ids,
+    sequence: remotePreview.sequence,
+    movement: remotePreview.movement,
+  }, {
+    actorId: created.room.actorId,
+    displayName: 'Ravi',
+    color: ownerMembership.color,
+    viewId,
+    projection: '2d',
+    ids: ['autonomy'],
+    sequence: 1,
+    movement: { kind: 'axial', q: 2, r: -1 },
+  });
+  assert.equal(app.hexmap.rooms.snapshot(created.room.roomId, creator.session.principalId).revision, 0, 'preview must not create a durable revision');
+  editorSocket.send({
+    type: 'drag.preview', protocolVersion: 1, lease: leaseProof, viewId, projection: '2d', ids: ['autonomy'],
+    sequence: 1, movement: { kind: 'axial', q: 1, r: 0 },
+  });
+  assert.equal((await editorSocket.wait('error', message => message.code === 'LEASE_REQUIRED')).code, 'LEASE_REQUIRED');
+
   const command = { name: 'cells.move', viewId, ids: ['autonomy'], delta: { q: 20, r: 0 }, autoGroup: false };
   const prepared = applyCommand(created.project, command);
   const envelope = {
     type: 'command.submit', protocolVersion: 1, opId: randomUUID(), roomEpoch: created.room.roomEpoch,
     baseRevision: 0, command,
     expected: prepared.readSet.map(resource => ({ resource, stamp: 0 })),
-    lease: { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence },
+    lease: leaseProof,
   };
   ownerSocket.send(envelope);
   const [ownerAccepted, editorAccepted] = await Promise.all([
@@ -253,7 +285,9 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   assert.equal(staleWelcome.revision, 1);
 
   editorSocket.messages = [];
-  ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence } });
+  ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: leaseProof });
+  const clearedPreview = await editorSocket.wait('drag.preview', message => message.active === false && message.leaseId === granted.lease.id);
+  assert.equal(clearedPreview.active, false);
   const releasedLock = await editorSocket.wait('lease.changed', message => !message.locks.some(lock => lock.resources.includes('note:autonomy')));
   assert.equal(releasedLock.locks.some(lock => lock.resources.includes('note:autonomy')), false);
   editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-content', resources: ['note:autonomy'] });

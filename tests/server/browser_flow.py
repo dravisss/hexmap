@@ -20,6 +20,7 @@ external_origin = os.environ.get('HEXMAP_TEST_ORIGIN', '').rstrip('/')
 grant_file = os.environ.get('HEXMAP_TEST_GRANT_FILE')
 browser_name = os.environ.get('HEXMAP_BROWSER', 'chromium').lower()
 restart_during_flow = os.environ.get('HEXMAP_TEST_RESTART') == '1'
+screenshot_directory = os.environ.get('HEXMAP_TEST_SCREENSHOT_DIR')
 if browser_name not in {'chromium', 'firefox', 'webkit'}:
     raise RuntimeError('HEXMAP_BROWSER deve ser chromium, firefox ou webkit.')
 
@@ -117,6 +118,26 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             owner_page.mouse.move(owner_box['x'] + owner_box['width'] / 2, owner_box['y'] + owner_box['height'] / 2)
             owner_page.mouse.down()
             expect(editor_page.locator(selector)).to_have_class(re.compile(r'\bis-locked\b'))
+            expect(editor_page.locator(f'{selector} .lease-outline')).to_be_visible()
+            expect(editor_page.locator(f'{selector} .lease-name')).to_contain_text('Ravi QA movendo')
+            owner_page.mouse.move(owner_box['x'] + owner_box['width'] / 2 + 90, owner_box['y'] + owner_box['height'] / 2 + 20)
+            expect(editor_page.locator('.remote-drag-preview .remote-drag-target')).to_be_visible()
+            expect(editor_page.locator('.remote-drag-preview .remote-drag-label')).to_contain_text('Ravi QA está movendo')
+            expect(editor_page.locator('#status')).to_contain_text('1 movendo')
+            expect(editor_page.locator('#live-region')).to_contain_text('Ravi QA está movendo uma unidade')
+            if screenshot_directory:
+                screenshot_path = Path(screenshot_directory)
+                screenshot_path.mkdir(parents=True, exist_ok=True)
+                editor_page.screenshot(path=str(screenshot_path / 'remote-drag-preview-2d.png'))
+            if browser_name == 'chromium':
+                editor_page.get_by_role('button', name='3D', exact=True).click()
+                expect(editor_page.locator('#surface')).to_have_attribute('data-projection', '3d')
+                expect(editor_page.locator(f'{selector} .lease-outline')).to_be_visible()
+                expect(editor_page.locator('.remote-drag-preview .remote-drag-target')).to_be_visible()
+                if screenshot_directory:
+                    editor_page.screenshot(path=str(screenshot_path / 'remote-drag-preview-3d.png'))
+                editor_page.get_by_role('button', name='2D', exact=True).click()
+                expect(editor_page.locator('#surface')).to_have_attribute('data-projection', '2d')
 
             editor_box = editor_page.locator(selector).bounding_box()
             assert editor_box, 'editor hexagon is not visible for the lease test'
@@ -127,11 +148,24 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             editor_page.locator('#surface').dispatch_event('pointerup', {'button': 0, 'buttons': 0, 'pointerId': 77, 'clientX': editor_x + 30, 'clientY': editor_y})
             expect(editor_page.locator('#toasts')).to_contain_text('Ravi QA')
 
+            owner_page.keyboard.press('Escape')
             owner_page.mouse.up()
             expect(editor_page.locator(selector)).not_to_have_class(re.compile(r'\bis-locked\b'))
+            expect(editor_page.locator('.remote-drag-preview')).to_have_count(0)
             owner_page.evaluate("HexMapStudio.selectHexagon('platforms')")
             owner_page.locator('#surface').focus()
-            owner_page.evaluate("document.querySelector('#surface').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, bubbles: true}))")
+            movement_key = owner_page.evaluate("""(() => {
+                const cells = HexMapStudio.getMap().hexagons;
+                const cell = cells.find(item => item.id === 'platforms');
+                const occupied = new Set(cells.map(item => `${item.q},${item.r}`));
+                const choices = [
+                    ['ArrowRight', 1, 0], ['ArrowLeft', -1, 0],
+                    ['ArrowDown', 0, 1], ['ArrowUp', 0, -1],
+                ];
+                return choices.find(([, q, r]) => !occupied.has(`${cell.q + q},${cell.r + r}`))?.[0] || null;
+            })()""")
+            assert movement_key, 'platforms has no free keyboard destination in this imported layout'
+            owner_page.evaluate("([key]) => document.querySelector('#surface').dispatchEvent(new KeyboardEvent('keydown', {key, altKey: true, bubbles: true}))", [movement_key])
             owner_page.wait_for_timeout(750)
             if 'revisão 1' not in owner_page.locator('#status').inner_text():
                 raise AssertionError(f"movement not confirmed; status={owner_page.locator('#status').inner_text()!r}; toasts={owner_page.locator('#toasts').inner_text()!r}; state={owner_page.evaluate('hexmap.getState()')!r}")

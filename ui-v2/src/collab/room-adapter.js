@@ -42,6 +42,12 @@ export class RoomAdapter extends EventTarget {
         this.editSequence = 0;
         this.locks = [];
         this.lockExpiryTimer = null;
+        this.dragPreviews = new Map();
+        this.dragPreviewExpiryTimer = null;
+        this.dragPreviewTimer = null;
+        this.dragPreviewQueued = null;
+        this.dragPreviewSequence = 0;
+        this.lastDragPreviewAt = 0;
     }
 
     notify(state, detail = {}) {
@@ -73,6 +79,7 @@ export class RoomAdapter extends EventTarget {
         socket.addEventListener('message', event => { void this.handle(JSON.parse(event.data)); });
         socket.addEventListener('close', () => {
             this.setLocks([]);
+            this.clearDragPreviews();
             if (!this.closed) void this.reconnect();
         });
         this.send({ type: 'hello', protocolVersion: VERSION, roomEpoch: this.roomEpoch, lastRevision: this.revision });
@@ -129,6 +136,10 @@ export class RoomAdapter extends EventTarget {
         }
         if (message.type === 'lease.changed') {
             this.setLocks(message.locks || []);
+            return;
+        }
+        if (message.type === 'drag.preview') {
+            this.setDragPreview(message);
             return;
         }
         if (message.type === 'command.accepted') {
@@ -193,6 +204,35 @@ export class RoomAdapter extends EventTarget {
         const nextExpiry = Math.min(...this.locks.map(lock => lock.expiresAt));
         if (Number.isFinite(nextExpiry))
             this.lockExpiryTimer = setTimeout(() => this.setLocks(this.locks), Math.max(25, nextExpiry - now + 25));
+    }
+
+    setDragPreview(preview) {
+        if (!preview?.leaseId)
+            return;
+        if (preview.active === false)
+            this.dragPreviews.delete(preview.leaseId);
+        else
+            this.dragPreviews.set(preview.leaseId, { ...preview, receivedAt: Date.now() });
+        this.emitDragPreviews();
+    }
+
+    emitDragPreviews() {
+        clearTimeout(this.dragPreviewExpiryTimer);
+        const now = Date.now();
+        for (const [leaseId, preview] of this.dragPreviews)
+            if (now - preview.receivedAt >= 1_500)
+                this.dragPreviews.delete(leaseId);
+        this.callbacks.onDragPreviews?.([...this.dragPreviews.values()]);
+        if (this.dragPreviews.size) {
+            const nextExpiry = Math.min(...[...this.dragPreviews.values()].map(preview => preview.receivedAt + 1_500));
+            this.dragPreviewExpiryTimer = setTimeout(() => this.emitDragPreviews(), Math.max(25, nextExpiry - now + 25));
+        }
+    }
+
+    clearDragPreviews() {
+        clearTimeout(this.dragPreviewExpiryTimer);
+        this.dragPreviews.clear();
+        this.callbacks.onDragPreviews?.([]);
     }
 
     acquire(resources) {
@@ -281,10 +321,46 @@ export class RoomAdapter extends EventTarget {
         return proof;
     }
 
+    updateDragPreview(preview) {
+        if (!this.editLease || this.state !== 'ready')
+            return;
+        this.dragPreviewQueued = preview;
+        const flush = () => {
+            this.dragPreviewTimer = null;
+            const current = this.dragPreviewQueued;
+            this.dragPreviewQueued = null;
+            if (!current || !this.editLease || this.state !== 'ready')
+                return;
+            this.lastDragPreviewAt = Date.now();
+            try {
+                this.send({
+                    type: 'drag.preview', protocolVersion: VERSION,
+                    lease: this.editLease.proof,
+                    viewId: current.viewId,
+                    projection: current.projection,
+                    ids: current.ids.slice(0, 100),
+                    sequence: ++this.dragPreviewSequence,
+                    movement: current.movement,
+                });
+            }
+            catch { /* Ephemeral preview may be dropped while reconnecting. */ }
+        };
+        if (this.dragPreviewTimer)
+            return;
+        const wait = Math.max(0, 80 - (Date.now() - this.lastDragPreviewAt));
+        if (!wait)
+            flush();
+        else
+            this.dragPreviewTimer = setTimeout(flush, wait);
+    }
+
     async endEdit() {
         this.editSequence++;
         clearInterval(this.editRenewal);
         this.editRenewal = null;
+        clearTimeout(this.dragPreviewTimer);
+        this.dragPreviewTimer = null;
+        this.dragPreviewQueued = null;
         const lease = this.editLease?.proof;
         this.editLease = null;
         if (lease) {
@@ -345,6 +421,7 @@ export class RoomAdapter extends EventTarget {
         this.closed = true;
         clearTimeout(this.lockExpiryTimer);
         this.setLocks([]);
+        this.clearDragPreviews();
         void this.endEdit();
         this.socket?.close(1000, 'client-close');
     }

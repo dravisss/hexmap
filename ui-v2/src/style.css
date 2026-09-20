@@ -848,9 +848,65 @@ button[aria-selected=true] {
   stroke-width:2.8!important;
   stroke-dasharray:5 4
 }
-.lease-badge text {
+.lease-outline {
+  fill:var(--collaborator);
+  fill-opacity:.12;
+  stroke:var(--collaborator);
+  stroke-width:3.4;
+  stroke-dasharray:7 4;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 0 5px color-mix(in srgb,var(--collaborator) 58%,transparent));
+  animation:lease-pulse 1.35s ease-in-out infinite
+}
+.lease-badge rect {
+  fill:#FFFDF8;
+  stroke:var(--collaborator);
+  stroke-width:1.8;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 2px 4px rgba(44,37,28,.18))
+}
+.lease-badge circle {
+  fill:var(--collaborator);
+  stroke:#FFFDF8;
+  stroke-width:2
+}
+.lease-badge .lease-initial {
   fill:#fff;
   font:700 10px/1 system-ui,sans-serif
+}
+.lease-badge .lease-name {
+  fill:#2E2923;
+  font:700 10.5px/1 system-ui,sans-serif;
+  letter-spacing:.01em
+}
+.remote-drag-route {
+  fill:none;
+  stroke:var(--collaborator);
+  stroke-width:2;
+  stroke-dasharray:4 5;
+  stroke-opacity:.7;
+  vector-effect:non-scaling-stroke
+}
+.remote-drag-target {
+  fill:var(--collaborator);
+  fill-opacity:.2;
+  stroke:var(--collaborator);
+  stroke-width:3;
+  stroke-dasharray:7 4;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 2px 5px rgba(44,37,28,.16))
+}
+.remote-drag-label {
+  fill:var(--collaborator);
+  stroke:#FFFDF8;
+  stroke-width:3.5px;
+  paint-order:stroke fill;
+  font:700 12px/1 system-ui,sans-serif;
+  letter-spacing:.01em
+}
+@keyframes lease-pulse {
+  0%,100% {stroke-opacity:.68;fill-opacity:.08}
+  50% {stroke-opacity:1;fill-opacity:.17}
 }
 .hex-unit.is-selected .hex-paper,.hex-unit.is-origin .hex-paper {
   stroke:#327FCE!important;

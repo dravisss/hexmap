@@ -47,7 +47,7 @@ export class HexMapApp {
     catch (error) {
         this.local = null;
         recovery = { kind: 'unavailable', error };
-    } this.recovery = recovery; this.store = new Store(recovery.kind === 'recoverable' || recovery.kind === 'corrupt' ? emptyProject('Recuperação de rascunho') : legacyProject || demoProject()); this.persistSoon = debounce(() => this.persist(), 250); this.room = null; this.roomState = null; this.participants = []; this.roomParticipants = []; this.roomLocks = []; this.shareAfterOpen = false; this.roomDrafts = null; this.saveRoomDraftSoon = debounce(() => { void this.saveRoomDraft(); }, 300); }
+    } this.recovery = recovery; this.store = new Store(recovery.kind === 'recoverable' || recovery.kind === 'corrupt' ? emptyProject('Recuperação de rascunho') : legacyProject || demoProject()); this.persistSoon = debounce(() => this.persist(), 250); this.room = null; this.roomState = null; this.participants = []; this.roomParticipants = []; this.roomLocks = []; this.remoteDrags = []; this.shareAfterOpen = false; this.roomDrafts = null; this.saveRoomDraftSoon = debounce(() => { void this.saveRoomDraft(); }, 300); }
     get p() { return this.store.project; }
     get v() { return activeView(this.p); }
     get selectedEntity() { const s = this.ui.selection; return s ? getEntity(this.p, s.type, s.id) : null; }
@@ -105,7 +105,7 @@ export class HexMapApp {
     renderSidebar() { const p = this.p; const expanded = this.ui.indexExpanded; const s = this.ui.selection; const sidebar = $('#sidebar'), workspace = $('#workspace'); const collapsed = this.ui.sidebarCollapsed && innerWidth > 960; workspace.classList.toggle('sidebar-collapsed', collapsed); sidebar.classList.toggle('mobile-open', this.ui.sidebarOpen); sidebar.setAttribute('aria-hidden', String(collapsed)); sidebar.inert = collapsed; sidebar.innerHTML = `<div class="sidebar-title"><button type="button" class="sidebar-collapse" data-action="collapse-sidebar" aria-label="Recolher índice do atlas" title="Recolher índice do atlas">${icon('chevron', 14)}</button><div class="eyebrow">Caderno de investigação</div><h1>${esc(p.meta.title)}</h1><p>${esc(p.meta.description || 'Uma superfície para desenvolver ideias, investigar relações e construir outras leituras.')}</p></div><div class="index-tabs" role="tablist" aria-label="Navegação do projeto"><button role="tab" id="nav-index" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'index'}" data-action="sidebar-tab" data-tab="index">Índice do atlas</button><button role="tab" id="nav-views" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'views'}" data-action="sidebar-tab" data-tab="views">Leituras <span class="muted">${p.views.length}</span></button></div><div class="index-scroll" id="nav-panel" role="tabpanel" aria-labelledby="nav-${this.ui.sidebarTab}">${this.ui.sidebarTab === 'index' ? `<div class="index-label"><span>Territórios</span><span>${String(p.clusters.length).padStart(2, '0')}</span></div>${p.clusters.map((c, i) => `<div class="index-group"><div class="index-group-head"><button class="index-item ${s?.type === 'cluster' && s.id === c.id ? 'is-active' : ''}" data-action="entity" data-type="cluster" data-id="${esc(c.id)}" aria-label="Abrir território ${esc(c.title)}"><span class="index-number">${String(i + 1).padStart(2, '0')}</span><i class="index-swatch" style="background:${c.color}"></i><span class="index-name">${esc(c.title)}</span><span class="index-count">${members(p, c.id).length}</span></button><button class="index-expander" data-action="expand-group" data-id="${esc(c.id)}" aria-expanded="${expanded.has(c.id)}" aria-label="${expanded.has(c.id) ? 'Ocultar' : 'Mostrar'} unidades de ${esc(c.title)}">${icon(expanded.has(c.id) ? 'down' : 'chevron', 13)}</button></div>${expanded.has(c.id) ? `<div class="index-children">${members(p, c.id).map(n => `<button class="index-child ${s?.id === n.id ? 'is-active' : ''}" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${esc(n.title)}</button>`).join('')}</div>` : ''}</div>`).join('')}${p.notes.some(n => !p.memberships[n.id]) ? `<div class="index-label" style="margin-top:21px"><span>Sem grupo</span><span>${p.notes.filter(n => !p.memberships[n.id]).length}</span></div>${p.notes.filter(n => !p.memberships[n.id]).slice(0, 100).map(n => `<button class="index-child" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${icon('hex', 13)}${esc(n.title)}</button>`).join('')}` : ''}${p.annotations.length ? `<div class="index-label" style="margin-top:24px"><span>À margem</span><span>${p.annotations.length}</span></div>${p.annotations.slice(0, 40).map(a => `<button class="index-child" data-action="entity" data-type="annotation" data-id="${esc(a.id)}">${icon('text', 14)}${esc(a.title)}</button>`).join('')}` : ''}${!p.notes.length ? `<p class="fine-print" style="padding:6px 12px">O atlas ainda está vazio. Crie uma unidade no papel ou traga suas notas Markdown.</p>` : ''}<div style="margin:18px 9px 0">${btn('search', 'Explorar todo o projeto', 'search', 'small quiet')}</div>` : `<div class="index-label"><span>O mesmo conteúdo, outras leituras</span></div>${p.views.map((v, i) => `<button class="view-item ${v.id === p.activeView ? 'is-active' : ''}" data-action="switch-view" data-id="${esc(v.id)}"><span class="eyebrow" style="font-size:8px">LEITURA ${String(i + 1).padStart(2, '0')} ${v.id === p.activeView ? '· ATUAL' : ''}</span><strong>${esc(v.title)}</strong><small>${GRAMMARS[v.grammar]} · ${p.notes.length} notas compartilhadas</small></button>`).join('')}${btn('new-view', 'Nova leitura', 'plus', 'secondary small', `style="width:100%;margin-top:5px"`)}`}</div><div class="sidebar-footer"><div class="ownership">${icon('shield', 20)}<div><strong>Seu mapa. Seus arquivos.</strong><span>Markdown aberto. Nenhuma conta.<br>Conhecimento que continua seu.</span></div></div><div class="footer-links">${btn('help', 'Como usar')}${btn('audit', 'Verificar mapa')}${btn('sidebar-close', 'Fechar', '', 'sidebar-close', `style="${innerWidth > 960 ? 'display:none' : ''}"`)}</div></div>`; }
     renderMapbar() { const v = this.v; $('#mapbar').innerHTML = `<div class="mapbar-left">${iconButton('toggle-sidebar', 'Abrir índice do atlas', 'index', 'class="mobile-index-toggle"').replace('class="icon-btn"', 'class="icon-btn mobile-index-toggle"')}<div class="eyebrow">Leitura ${String(this.p.views.indexOf(v) + 1).padStart(2, '0')}</div><div class="grammars" role="group" aria-label="Gramática visual">${Object.entries(GRAMMARS).map(([key, label]) => `<button type="button" data-action="grammar" data-grammar="${key}" aria-pressed="${v.grammar === key}" ${this.ui.presentation ? 'disabled' : ''}>${label}</button>`).join('')}</div></div><div class="mapbar-right"><div class="projection-switch" role="group" aria-label="Projeção do mesmo mapa"><button data-action="projection" data-mode="2d" aria-pressed="${this.ui.projection === '2d'}">2D</button><button data-action="projection" data-mode="3d" aria-pressed="${this.ui.projection === '3d'}">${icon('cube', 13)}3D</button></div>${iconButton('view-settings', 'Ajustar esta leitura', 'settings').replace('class="icon-btn"', 'class="icon-btn view-settings"')}</div>`; }
     renderTools() { const readonly = this.ui.presentation; $('#tools').innerHTML = `${readonly ? '' : `<div class="toolbelt" role="toolbar" aria-label="Ferramentas do mapa">${Object.entries(TOOLS).map(([key, t], i) => `${i === 2 ? '<span class="separator"></span>' : ''}<button type="button" data-action="tool" data-tool="${key}" aria-label="${t.label} (${t.key})" title="${t.label} (${t.key})" aria-pressed="${this.ui.tool === key}">${icon(t.icon, 19)}<span class="tool-label">${t.label}</span><kbd>${t.key}</kbd></button>`).join('')}</div>`}<div class="zoom-controls" role="toolbar" aria-label="Navegação espacial">${iconButton('zoom-out', 'Afastar', 'minus').replace('icon-btn', 'icon-btn zoom-minus')}<span id="zoom-value" class="zoom-value">${Math.round(this.camera.zoom * 100)}%</span>${iconButton('zoom-in', 'Aproximar', 'plus')}${iconButton('fit', 'Enquadrar mapa (F)', 'fit').replace('icon-btn', 'icon-btn fit-button')}</div>${!readonly && this.v.grammar !== 'axes' ? `<div class="map-legend"><div class="legend-dots">${this.p.clusters.slice(0, 6).map(c => `<i style="background:${c.color}"></i>`).join('')}</div><span>${this.p.clusters.length} grupos semânticos</span></div>` : ''}`; $('#presentation-exit').innerHTML = readonly ? `<div class="presentation-exit"><span class="badge">SOMENTE LEITURA</span>${btn('presentation', 'Sair da apresentação', 'close', 'small')}<kbd>Esc</kbd></div>` : ''; }
-    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Bundle · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${relationName(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${esc(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : esc(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
+    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Bundle · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${relationName(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; const moving = this.remoteDrags.filter(preview => preview.viewId === this.v.id).length; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${esc(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : esc(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}${moving ? ` · ${moving} movendo` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
     announce(s) { $('#live-region').textContent = s; }
     toast(message, type = '', duration = 4400) { const el = document.createElement('div'); el.className = 'toast ' + type; el.innerHTML = `${icon(type === 'error' ? 'warning' : type === 'success' ? 'check' : 'book', 17)}<span>${esc(message)}</span>`; $('#toasts').append(el); setTimeout(() => el.remove(), duration); this.announce(message); }
     fail(error) { console.error(error); this.toast(error.message || String(error), 'error', 7500); if (error.diagnostics?.length)
@@ -253,6 +253,31 @@ export class HexMapApp {
     scheduleMapRender(){if(this.mapFrame)return;this.mapFrame=requestAnimationFrame(()=>{this.mapFrame=null;this.renderMap();});}
     lockForNotes(ids = []) { return this.roomLocks.find(lock => ids.some(id => lock.resources.includes(`note:${id}`))) || null; }
     lockMap() { const result = new Map(); for (const lock of this.roomLocks) for (const resource of lock.resources) if (resource.startsWith('note:')) result.set(resource.slice(5), lock); return result; }
+    setRemoteDrags(previews) {
+        const previous = new Set(this.remoteDrags.map(preview => preview.leaseId));
+        const next = previews.filter(preview => preview.actorId !== this.room?.actorId);
+        const started = next.find(preview => !previous.has(preview.leaseId));
+        const countChanged = next.length !== this.remoteDrags.length;
+        this.remoteDrags = next;
+        this.drawTransient();
+        if (countChanged)
+            this.renderStatus();
+        if (started)
+            this.announce(`${started.displayName} está movendo ${started.ids.length > 1 ? `${started.ids.length} unidades` : 'uma unidade'}.`);
+    }
+    publishDragPreview(d) {
+        if (!this.room || !d?.leaseAcquired || !d.moved || d.kind !== 'cells' || !d.currentWorld)
+            return;
+        let movement;
+        if (this.v.grammar === 'axes') {
+            const reference = d.id && getNote(this.p, d.id) ? d.id : d.ids[0];
+            const original = axisPosition(this.p, getNote(this.p, reference));
+            movement = { kind: 'axes', x: (d.axes?.x ?? original.x) - original.x, y: (d.axes?.y ?? original.y) - original.y };
+        }
+        else
+            movement = { kind: 'axial', q: d.delta?.q || 0, r: d.delta?.r || 0 };
+        this.room.updateDragPreview({ viewId: this.v.id, projection: this.ui.projection, ids: d.ids, movement });
+    }
     renderMap() {
         const surface=$('#surface'); if(!surface)return;
         const focus=document.activeElement;
@@ -422,6 +447,8 @@ export class HexMapApp {
         data.roomLease = true;
         data.leasePromise = this.room.beginEdit(ids.map(id => `note:${id}`)).then(() => {
             data.leaseAcquired = true;
+            if (this.ui.drag === data && data.moved)
+                this.publishDragPreview(data);
             return true;
         }).catch(error => {
             data.leaseError = error;
@@ -463,7 +490,7 @@ export class HexMapApp {
             d.axes = { x: clamp(.5 + (cell.px + dx) / 1280, 0, 1), y: clamp(.5 - (cell.py + dy) / 780, 0, 1) };
         }
     } if (d.kind === 'resize')
-        d.newWidth = clamp(d.width + (this.ui.projection==='3d'?(e.clientX-d.startX)/this.camera.zoom:d.currentWorld.x-d.startWorld.x), 80, 2000); $('#surface').classList.add('is-dragging'); if(this.ui.projection==='3d'&&d.kind==='cells')this.scheduleMapRender();else{this.renderOverlays();this.drawTransient();} }
+        d.newWidth = clamp(d.width + (this.ui.projection==='3d'?(e.clientX-d.startX)/this.camera.zoom:d.currentWorld.x-d.startWorld.x), 80, 2000); $('#surface').classList.add('is-dragging'); if(this.ui.projection==='3d'&&d.kind==='cells')this.scheduleMapRender();else{this.renderOverlays();this.drawTransient();} this.publishDragPreview(d); }
     async pointerUp(e) {
         this.pointers.delete(e.pointerId);
         if (this.ui.pinch) {
@@ -482,6 +509,8 @@ export class HexMapApp {
         catch { }
         if (d.roomLease && !await d.leasePromise)
             return;
+        if (d.moved)
+            this.publishDragPreview(d);
         if (!d.moved) {
             if (d.roomLease)
                 await this.room.endEdit();
@@ -570,6 +599,29 @@ export class HexMapApp {
         const d = this.ui.drag?.moved ? this.ui.drag : this.ui.pending?.drag;
         let html = '';
         const proj = p => this.ui.projection === '3d' ? project3D(p) : p;
+        for (const preview of this.remoteDrags) {
+            if (preview.viewId !== this.v.id)
+                continue;
+            const movement = preview.movement || {};
+            if ((this.v.grammar === 'axes') !== (movement.kind === 'axes'))
+                continue;
+            const color = /^#[a-f0-9]{6}$/i.test(preview.color || '') ? preview.color : '#8D7759';
+            for (const [index, id] of preview.ids.entries()) {
+                const c = this.scene.cellMap.get(id);
+                if (!c)
+                    continue;
+                const pt = movement.kind === 'axes'
+                    ? { x: c.px + movement.x * 1280, y: c.py - movement.y * 780 }
+                    : axialToPixel(c.q + movement.q, c.r + movement.r);
+                const height = semanticHeight(this.scene, c);
+                const from = this.ui.projection === '3d' ? project3D({ x: c.px, y: c.py }, height) : { x: c.px, y: c.py };
+                const to = this.ui.projection === '3d' ? project3D(pt, height) : pt;
+                const projectTile = point => this.ui.projection === '3d' ? project3D(point, height) : point;
+                const label = `${preview.displayName} está movendo`;
+                const labelScale = 1 / Math.max(.22, this.camera.zoom);
+                html += `<g class="remote-drag-preview" data-preview-lease="${esc(preview.leaseId)}" data-preview-actor="${esc(preview.actorId)}" style="--collaborator:${color}"><path class="remote-drag-route" d="M${from.x},${from.y}L${to.x},${to.y}"/><polygon class="remote-drag-target" points="${pointString(hexPoints(pt.x, pt.y, this.ui.projection === '3d' ? TILE_TOP_RADIUS : HEX - 3).map(projectTile))}"/>${index === 0 ? `<g transform="translate(${to.x},${to.y}) scale(${labelScale})"><text class="remote-drag-label" x="0" y="${this.ui.projection === '3d' ? 28 : 22}" text-anchor="middle">${esc(label)}</text></g>` : ''}</g>`;
+            }
+        }
         if (this.ui.pending?.newPosition) {
             const np = this.ui.pending.newPosition;
             const pt = this.v.grammar === 'axes' ? np : axialToPixel(np.q, np.r);
@@ -1052,6 +1104,7 @@ export class HexMapApp {
             onAccepted: (project, _event, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'ready' }; this.store.replace(this.roomProject(project)); if (draft) requestAnimationFrame(() => this.restoreRoomDraft(draft)); },
             onPresence: participants => { this.participants = participants; this.renderStatus(); void this.loadRoomParticipants(); },
             onLocks: locks => { this.roomLocks = locks.filter(lock => lock.actorId !== this.room?.actorId); this.renderMap(); this.renderStatus(); },
+            onDragPreviews: previews => this.setRemoteDrags(previews),
             onError: error => this.fail(error),
         });
         try {

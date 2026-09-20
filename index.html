@@ -850,9 +850,65 @@ button[aria-selected=true] {
   stroke-width:2.8!important;
   stroke-dasharray:5 4
 }
-.lease-badge text {
+.lease-outline {
+  fill:var(--collaborator);
+  fill-opacity:.12;
+  stroke:var(--collaborator);
+  stroke-width:3.4;
+  stroke-dasharray:7 4;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 0 5px color-mix(in srgb,var(--collaborator) 58%,transparent));
+  animation:lease-pulse 1.35s ease-in-out infinite
+}
+.lease-badge rect {
+  fill:#FFFDF8;
+  stroke:var(--collaborator);
+  stroke-width:1.8;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 2px 4px rgba(44,37,28,.18))
+}
+.lease-badge circle {
+  fill:var(--collaborator);
+  stroke:#FFFDF8;
+  stroke-width:2
+}
+.lease-badge .lease-initial {
   fill:#fff;
   font:700 10px/1 system-ui,sans-serif
+}
+.lease-badge .lease-name {
+  fill:#2E2923;
+  font:700 10.5px/1 system-ui,sans-serif;
+  letter-spacing:.01em
+}
+.remote-drag-route {
+  fill:none;
+  stroke:var(--collaborator);
+  stroke-width:2;
+  stroke-dasharray:4 5;
+  stroke-opacity:.7;
+  vector-effect:non-scaling-stroke
+}
+.remote-drag-target {
+  fill:var(--collaborator);
+  fill-opacity:.2;
+  stroke:var(--collaborator);
+  stroke-width:3;
+  stroke-dasharray:7 4;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 2px 5px rgba(44,37,28,.16))
+}
+.remote-drag-label {
+  fill:var(--collaborator);
+  stroke:#FFFDF8;
+  stroke-width:3.5px;
+  paint-order:stroke fill;
+  font:700 12px/1 system-ui,sans-serif;
+  letter-spacing:.01em
+}
+@keyframes lease-pulse {
+  0%,100% {stroke-opacity:.68;fill-opacity:.08}
+  50% {stroke-opacity:1;fill-opacity:.17}
 }
 .hex-unit.is-selected .hex-paper,.hex-unit.is-origin .hex-paper {
   stroke:#327FCE!important;
@@ -4084,6 +4140,7 @@ class HexMapApp {
         this.participants = [];
         this.roomParticipants = [];
         this.roomLocks = [];
+        this.remoteDrags = [];
         this.shareAfterOpen = false;
         this.roomDrafts = null;
         this.saveRoomDraftSoon = (0, util_js_1.debounce)(() => { void this.saveRoomDraft(); }, 300);
@@ -4254,7 +4311,7 @@ class HexMapApp {
     renderSidebar() { const p = this.p; const expanded = this.ui.indexExpanded; const s = this.ui.selection; const sidebar = $('#sidebar'), workspace = $('#workspace'); const collapsed = this.ui.sidebarCollapsed && innerWidth > 960; workspace.classList.toggle('sidebar-collapsed', collapsed); sidebar.classList.toggle('mobile-open', this.ui.sidebarOpen); sidebar.setAttribute('aria-hidden', String(collapsed)); sidebar.inert = collapsed; sidebar.innerHTML = `<div class="sidebar-title"><button type="button" class="sidebar-collapse" data-action="collapse-sidebar" aria-label="Recolher índice do atlas" title="Recolher índice do atlas">${(0, icons_js_1.icon)('chevron', 14)}</button><div class="eyebrow">Caderno de investigação</div><h1>${(0, util_js_1.esc)(p.meta.title)}</h1><p>${(0, util_js_1.esc)(p.meta.description || 'Uma superfície para desenvolver ideias, investigar relações e construir outras leituras.')}</p></div><div class="index-tabs" role="tablist" aria-label="Navegação do projeto"><button role="tab" id="nav-index" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'index'}" data-action="sidebar-tab" data-tab="index">Índice do atlas</button><button role="tab" id="nav-views" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'views'}" data-action="sidebar-tab" data-tab="views">Leituras <span class="muted">${p.views.length}</span></button></div><div class="index-scroll" id="nav-panel" role="tabpanel" aria-labelledby="nav-${this.ui.sidebarTab}">${this.ui.sidebarTab === 'index' ? `<div class="index-label"><span>Territórios</span><span>${String(p.clusters.length).padStart(2, '0')}</span></div>${p.clusters.map((c, i) => `<div class="index-group"><div class="index-group-head"><button class="index-item ${s?.type === 'cluster' && s.id === c.id ? 'is-active' : ''}" data-action="entity" data-type="cluster" data-id="${(0, util_js_1.esc)(c.id)}" aria-label="Abrir território ${(0, util_js_1.esc)(c.title)}"><span class="index-number">${String(i + 1).padStart(2, '0')}</span><i class="index-swatch" style="background:${c.color}"></i><span class="index-name">${(0, util_js_1.esc)(c.title)}</span><span class="index-count">${(0, core_js_1.members)(p, c.id).length}</span></button><button class="index-expander" data-action="expand-group" data-id="${(0, util_js_1.esc)(c.id)}" aria-expanded="${expanded.has(c.id)}" aria-label="${expanded.has(c.id) ? 'Ocultar' : 'Mostrar'} unidades de ${(0, util_js_1.esc)(c.title)}">${(0, icons_js_1.icon)(expanded.has(c.id) ? 'down' : 'chevron', 13)}</button></div>${expanded.has(c.id) ? `<div class="index-children">${(0, core_js_1.members)(p, c.id).map(n => `<button class="index-child ${s?.id === n.id ? 'is-active' : ''}" data-action="entity" data-type="hex" data-id="${(0, util_js_1.esc)(n.id)}">${(0, util_js_1.esc)(n.title)}</button>`).join('')}</div>` : ''}</div>`).join('')}${p.notes.some(n => !p.memberships[n.id]) ? `<div class="index-label" style="margin-top:21px"><span>Sem grupo</span><span>${p.notes.filter(n => !p.memberships[n.id]).length}</span></div>${p.notes.filter(n => !p.memberships[n.id]).slice(0, 100).map(n => `<button class="index-child" data-action="entity" data-type="hex" data-id="${(0, util_js_1.esc)(n.id)}">${(0, icons_js_1.icon)('hex', 13)}${(0, util_js_1.esc)(n.title)}</button>`).join('')}` : ''}${p.annotations.length ? `<div class="index-label" style="margin-top:24px"><span>À margem</span><span>${p.annotations.length}</span></div>${p.annotations.slice(0, 40).map(a => `<button class="index-child" data-action="entity" data-type="annotation" data-id="${(0, util_js_1.esc)(a.id)}">${(0, icons_js_1.icon)('text', 14)}${(0, util_js_1.esc)(a.title)}</button>`).join('')}` : ''}${!p.notes.length ? `<p class="fine-print" style="padding:6px 12px">O atlas ainda está vazio. Crie uma unidade no papel ou traga suas notas Markdown.</p>` : ''}<div style="margin:18px 9px 0">${btn('search', 'Explorar todo o projeto', 'search', 'small quiet')}</div>` : `<div class="index-label"><span>O mesmo conteúdo, outras leituras</span></div>${p.views.map((v, i) => `<button class="view-item ${v.id === p.activeView ? 'is-active' : ''}" data-action="switch-view" data-id="${(0, util_js_1.esc)(v.id)}"><span class="eyebrow" style="font-size:8px">LEITURA ${String(i + 1).padStart(2, '0')} ${v.id === p.activeView ? '· ATUAL' : ''}</span><strong>${(0, util_js_1.esc)(v.title)}</strong><small>${core_js_1.GRAMMARS[v.grammar]} · ${p.notes.length} notas compartilhadas</small></button>`).join('')}${btn('new-view', 'Nova leitura', 'plus', 'secondary small', `style="width:100%;margin-top:5px"`)}`}</div><div class="sidebar-footer"><div class="ownership">${(0, icons_js_1.icon)('shield', 20)}<div><strong>Seu mapa. Seus arquivos.</strong><span>Markdown aberto. Nenhuma conta.<br>Conhecimento que continua seu.</span></div></div><div class="footer-links">${btn('help', 'Como usar')}${btn('audit', 'Verificar mapa')}${btn('sidebar-close', 'Fechar', '', 'sidebar-close', `style="${innerWidth > 960 ? 'display:none' : ''}"`)}</div></div>`; }
     renderMapbar() { const v = this.v; $('#mapbar').innerHTML = `<div class="mapbar-left">${iconButton('toggle-sidebar', 'Abrir índice do atlas', 'index', 'class="mobile-index-toggle"').replace('class="icon-btn"', 'class="icon-btn mobile-index-toggle"')}<div class="eyebrow">Leitura ${String(this.p.views.indexOf(v) + 1).padStart(2, '0')}</div><div class="grammars" role="group" aria-label="Gramática visual">${Object.entries(core_js_1.GRAMMARS).map(([key, label]) => `<button type="button" data-action="grammar" data-grammar="${key}" aria-pressed="${v.grammar === key}" ${this.ui.presentation ? 'disabled' : ''}>${label}</button>`).join('')}</div></div><div class="mapbar-right"><div class="projection-switch" role="group" aria-label="Projeção do mesmo mapa"><button data-action="projection" data-mode="2d" aria-pressed="${this.ui.projection === '2d'}">2D</button><button data-action="projection" data-mode="3d" aria-pressed="${this.ui.projection === '3d'}">${(0, icons_js_1.icon)('cube', 13)}3D</button></div>${iconButton('view-settings', 'Ajustar esta leitura', 'settings').replace('class="icon-btn"', 'class="icon-btn view-settings"')}</div>`; }
     renderTools() { const readonly = this.ui.presentation; $('#tools').innerHTML = `${readonly ? '' : `<div class="toolbelt" role="toolbar" aria-label="Ferramentas do mapa">${Object.entries(TOOLS).map(([key, t], i) => `${i === 2 ? '<span class="separator"></span>' : ''}<button type="button" data-action="tool" data-tool="${key}" aria-label="${t.label} (${t.key})" title="${t.label} (${t.key})" aria-pressed="${this.ui.tool === key}">${(0, icons_js_1.icon)(t.icon, 19)}<span class="tool-label">${t.label}</span><kbd>${t.key}</kbd></button>`).join('')}</div>`}<div class="zoom-controls" role="toolbar" aria-label="Navegação espacial">${iconButton('zoom-out', 'Afastar', 'minus').replace('icon-btn', 'icon-btn zoom-minus')}<span id="zoom-value" class="zoom-value">${Math.round(this.camera.zoom * 100)}%</span>${iconButton('zoom-in', 'Aproximar', 'plus')}${iconButton('fit', 'Enquadrar mapa (F)', 'fit').replace('icon-btn', 'icon-btn fit-button')}</div>${!readonly && this.v.grammar !== 'axes' ? `<div class="map-legend"><div class="legend-dots">${this.p.clusters.slice(0, 6).map(c => `<i style="background:${c.color}"></i>`).join('')}</div><span>${this.p.clusters.length} grupos semânticos</span></div>` : ''}`; $('#presentation-exit').innerHTML = readonly ? `<div class="presentation-exit"><span class="badge">SOMENTE LEITURA</span>${btn('presentation', 'Sair da apresentação', 'close', 'small')}<kbd>Esc</kbd></div>` : ''; }
-    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Bundle · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${(0, core_js_1.relationName)(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${(0, util_js_1.esc)(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : (0, util_js_1.esc)(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
+    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Bundle · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${(0, core_js_1.relationName)(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; const moving = this.remoteDrags.filter(preview => preview.viewId === this.v.id).length; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${(0, util_js_1.esc)(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : (0, util_js_1.esc)(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}${moving ? ` · ${moving} movendo` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
     announce(s) { $('#live-region').textContent = s; }
     toast(message, type = '', duration = 4400) { const el = document.createElement('div'); el.className = 'toast ' + type; el.innerHTML = `${(0, icons_js_1.icon)(type === 'error' ? 'warning' : type === 'success' ? 'check' : 'book', 17)}<span>${(0, util_js_1.esc)(message)}</span>`; $('#toasts').append(el); setTimeout(() => el.remove(), duration); this.announce(message); }
     fail(error) {
@@ -4476,6 +4533,31 @@ class HexMapApp {
         for (const resource of lock.resources)
             if (resource.startsWith('note:'))
                 result.set(resource.slice(5), lock); return result; }
+    setRemoteDrags(previews) {
+        const previous = new Set(this.remoteDrags.map(preview => preview.leaseId));
+        const next = previews.filter(preview => preview.actorId !== this.room?.actorId);
+        const started = next.find(preview => !previous.has(preview.leaseId));
+        const countChanged = next.length !== this.remoteDrags.length;
+        this.remoteDrags = next;
+        this.drawTransient();
+        if (countChanged)
+            this.renderStatus();
+        if (started)
+            this.announce(`${started.displayName} está movendo ${started.ids.length > 1 ? `${started.ids.length} unidades` : 'uma unidade'}.`);
+    }
+    publishDragPreview(d) {
+        if (!this.room || !d?.leaseAcquired || !d.moved || d.kind !== 'cells' || !d.currentWorld)
+            return;
+        let movement;
+        if (this.v.grammar === 'axes') {
+            const reference = d.id && (0, core_js_1.getNote)(this.p, d.id) ? d.id : d.ids[0];
+            const original = (0, core_js_1.axisPosition)(this.p, (0, core_js_1.getNote)(this.p, reference));
+            movement = { kind: 'axes', x: (d.axes?.x ?? original.x) - original.x, y: (d.axes?.y ?? original.y) - original.y };
+        }
+        else
+            movement = { kind: 'axial', q: d.delta?.q || 0, r: d.delta?.r || 0 };
+        this.room.updateDragPreview({ viewId: this.v.id, projection: this.ui.projection, ids: d.ids, movement });
+    }
     renderMap() {
         const surface = $('#surface');
         if (!surface)
@@ -4804,6 +4886,8 @@ class HexMapApp {
             data.roomLease = true;
             data.leasePromise = this.room.beginEdit(ids.map(id => `note:${id}`)).then(() => {
                 data.leaseAcquired = true;
+                if (this.ui.drag === data && data.moved)
+                    this.publishDragPreview(data);
                 return true;
             }).catch(error => {
                 data.leaseError = error;
@@ -4883,6 +4967,7 @@ class HexMapApp {
             this.renderOverlays();
             this.drawTransient();
         }
+        this.publishDragPreview(d);
     }
     async pointerUp(e) {
         this.pointers.delete(e.pointerId);
@@ -4902,6 +4987,8 @@ class HexMapApp {
         catch { }
         if (d.roomLease && !await d.leasePromise)
             return;
+        if (d.moved)
+            this.publishDragPreview(d);
         if (!d.moved) {
             if (d.roomLease)
                 await this.room.endEdit();
@@ -4993,6 +5080,29 @@ class HexMapApp {
         const d = this.ui.drag?.moved ? this.ui.drag : this.ui.pending?.drag;
         let html = '';
         const proj = p => this.ui.projection === '3d' ? (0, webgl_js_1.project3D)(p) : p;
+        for (const preview of this.remoteDrags) {
+            if (preview.viewId !== this.v.id)
+                continue;
+            const movement = preview.movement || {};
+            if ((this.v.grammar === 'axes') !== (movement.kind === 'axes'))
+                continue;
+            const color = /^#[a-f0-9]{6}$/i.test(preview.color || '') ? preview.color : '#8D7759';
+            for (const [index, id] of preview.ids.entries()) {
+                const c = this.scene.cellMap.get(id);
+                if (!c)
+                    continue;
+                const pt = movement.kind === 'axes'
+                    ? { x: c.px + movement.x * 1280, y: c.py - movement.y * 780 }
+                    : (0, geometry_js_1.axialToPixel)(c.q + movement.q, c.r + movement.r);
+                const height = (0, webgl_js_1.semanticHeight)(this.scene, c);
+                const from = this.ui.projection === '3d' ? (0, webgl_js_1.project3D)({ x: c.px, y: c.py }, height) : { x: c.px, y: c.py };
+                const to = this.ui.projection === '3d' ? (0, webgl_js_1.project3D)(pt, height) : pt;
+                const projectTile = point => this.ui.projection === '3d' ? (0, webgl_js_1.project3D)(point, height) : point;
+                const label = `${preview.displayName} está movendo`;
+                const labelScale = 1 / Math.max(.22, this.camera.zoom);
+                html += `<g class="remote-drag-preview" data-preview-lease="${(0, util_js_1.esc)(preview.leaseId)}" data-preview-actor="${(0, util_js_1.esc)(preview.actorId)}" style="--collaborator:${color}"><path class="remote-drag-route" d="M${from.x},${from.y}L${to.x},${to.y}"/><polygon class="remote-drag-target" points="${(0, geometry_js_1.pointString)((0, geometry_js_1.hexPoints)(pt.x, pt.y, this.ui.projection === '3d' ? projection3d_js_1.TILE_TOP_RADIUS : geometry_js_1.HEX - 3).map(projectTile))}"/>${index === 0 ? `<g transform="translate(${to.x},${to.y}) scale(${labelScale})"><text class="remote-drag-label" x="0" y="${this.ui.projection === '3d' ? 28 : 22}" text-anchor="middle">${(0, util_js_1.esc)(label)}</text></g>` : ''}</g>`;
+            }
+        }
         if (this.ui.pending?.newPosition) {
             const np = this.ui.pending.newPosition;
             const pt = this.v.grammar === 'axes' ? np : (0, geometry_js_1.axialToPixel)(np.q, np.r);
@@ -5595,6 +5705,7 @@ class HexMapApp {
                 requestAnimationFrame(() => this.restoreRoomDraft(draft)); },
             onPresence: participants => { this.participants = participants; this.renderStatus(); void this.loadRoomParticipants(); },
             onLocks: locks => { this.roomLocks = locks.filter(lock => lock.actorId !== this.room?.actorId); this.renderMap(); this.renderStatus(); },
+            onDragPreviews: previews => this.setRemoteDrags(previews),
             onError: error => this.fail(error),
         });
         try {
@@ -9881,6 +9992,8 @@ function sceneSVG(scene, { selected = [], selection = null, connection = null, p
             html += `<polygon class="webgl-volume-hit" points="${(0, geometry_js_1.pointString)(silhouette)}" fill="transparent"/>`;
             html += `<polygon class="hex-paper webgl-hit" points="${(0, geometry_js_1.pointString)(coords)}" fill="transparent" stroke="${selected || conn ? '#327FCE' : 'transparent'}" stroke-width="2.4"/>`;
         }
+        if (lock)
+            html += `<polygon class="lease-outline" points="${(0, geometry_js_1.pointString)(coords)}" style="--collaborator:${lockColor}" pointer-events="none"/>`;
         const style = c.appearance;
         const src = (0, core_js_1.imageSource)(style.image, p);
         const clipId = `clip-${(0, util_js_1.esc)(c.id)}`;
@@ -9917,7 +10030,10 @@ function sceneSVG(scene, { selected = [], selection = null, connection = null, p
         if (lock) {
             const badgeX = point.x + (is3 ? 28 : 43), badgeY = point.y - (is3 ? 25 : 38);
             const initial = String(lock.displayName || '?').trim().charAt(0).toUpperCase() || '?';
-            html += `<g class="lease-badge" pointer-events="none" aria-hidden="true"><circle cx="${badgeX}" cy="${badgeY}" r="12" fill="${lockColor}" stroke="#FFFDF8" stroke-width="2"/><text x="${badgeX}" y="${badgeY + 4}" text-anchor="middle">${(0, util_js_1.esc)(initial)}</text></g>`;
+            const movingLabel = `${String(lock.displayName || 'Outra pessoa').trim().slice(0, 28)} movendo`;
+            const badgeWidth = Math.min(210, Math.max(112, movingLabel.length * 6.4 + 43));
+            const badgeScale = 1 / Math.max(.22, zoom);
+            html += `<g class="lease-badge" style="--collaborator:${lockColor}" transform="translate(${badgeX},${badgeY}) scale(${badgeScale})" pointer-events="none" aria-hidden="true"><rect x="-13" y="-13" width="${badgeWidth}" height="26" rx="13"/><circle cx="0" cy="0" r="12"/><text class="lease-initial" x="0" y="4" text-anchor="middle">${(0, util_js_1.esc)(initial)}</text><text class="lease-name" x="17" y="4">${(0, util_js_1.esc)(movingLabel)}</text></g>`;
         }
         html += '</g>';
     }
@@ -15275,6 +15391,12 @@ class RoomAdapter extends EventTarget {
         this.editSequence = 0;
         this.locks = [];
         this.lockExpiryTimer = null;
+        this.dragPreviews = new Map();
+        this.dragPreviewExpiryTimer = null;
+        this.dragPreviewTimer = null;
+        this.dragPreviewQueued = null;
+        this.dragPreviewSequence = 0;
+        this.lastDragPreviewAt = 0;
     }
     notify(state, detail = {}) {
         this.state = state;
@@ -15303,6 +15425,7 @@ class RoomAdapter extends EventTarget {
         socket.addEventListener('message', event => { void this.handle(JSON.parse(event.data)); });
         socket.addEventListener('close', () => {
             this.setLocks([]);
+            this.clearDragPreviews();
             if (!this.closed)
                 void this.reconnect();
         });
@@ -15358,6 +15481,10 @@ class RoomAdapter extends EventTarget {
         }
         if (message.type === 'lease.changed') {
             this.setLocks(message.locks || []);
+            return;
+        }
+        if (message.type === 'drag.preview') {
+            this.setDragPreview(message);
             return;
         }
         if (message.type === 'command.accepted') {
@@ -15420,6 +15547,32 @@ class RoomAdapter extends EventTarget {
         const nextExpiry = Math.min(...this.locks.map(lock => lock.expiresAt));
         if (Number.isFinite(nextExpiry))
             this.lockExpiryTimer = setTimeout(() => this.setLocks(this.locks), Math.max(25, nextExpiry - now + 25));
+    }
+    setDragPreview(preview) {
+        if (!preview?.leaseId)
+            return;
+        if (preview.active === false)
+            this.dragPreviews.delete(preview.leaseId);
+        else
+            this.dragPreviews.set(preview.leaseId, { ...preview, receivedAt: Date.now() });
+        this.emitDragPreviews();
+    }
+    emitDragPreviews() {
+        clearTimeout(this.dragPreviewExpiryTimer);
+        const now = Date.now();
+        for (const [leaseId, preview] of this.dragPreviews)
+            if (now - preview.receivedAt >= 1_500)
+                this.dragPreviews.delete(leaseId);
+        this.callbacks.onDragPreviews?.([...this.dragPreviews.values()]);
+        if (this.dragPreviews.size) {
+            const nextExpiry = Math.min(...[...this.dragPreviews.values()].map(preview => preview.receivedAt + 1_500));
+            this.dragPreviewExpiryTimer = setTimeout(() => this.emitDragPreviews(), Math.max(25, nextExpiry - now + 25));
+        }
+    }
+    clearDragPreviews() {
+        clearTimeout(this.dragPreviewExpiryTimer);
+        this.dragPreviews.clear();
+        this.callbacks.onDragPreviews?.([]);
     }
     acquire(resources) {
         const requestId = crypto.randomUUID();
@@ -15517,10 +15670,45 @@ class RoomAdapter extends EventTarget {
         }, 10_000);
         return proof;
     }
+    updateDragPreview(preview) {
+        if (!this.editLease || this.state !== 'ready')
+            return;
+        this.dragPreviewQueued = preview;
+        const flush = () => {
+            this.dragPreviewTimer = null;
+            const current = this.dragPreviewQueued;
+            this.dragPreviewQueued = null;
+            if (!current || !this.editLease || this.state !== 'ready')
+                return;
+            this.lastDragPreviewAt = Date.now();
+            try {
+                this.send({
+                    type: 'drag.preview', protocolVersion: VERSION,
+                    lease: this.editLease.proof,
+                    viewId: current.viewId,
+                    projection: current.projection,
+                    ids: current.ids.slice(0, 100),
+                    sequence: ++this.dragPreviewSequence,
+                    movement: current.movement,
+                });
+            }
+            catch { /* Ephemeral preview may be dropped while reconnecting. */ }
+        };
+        if (this.dragPreviewTimer)
+            return;
+        const wait = Math.max(0, 80 - (Date.now() - this.lastDragPreviewAt));
+        if (!wait)
+            flush();
+        else
+            this.dragPreviewTimer = setTimeout(flush, wait);
+    }
     async endEdit() {
         this.editSequence++;
         clearInterval(this.editRenewal);
         this.editRenewal = null;
+        clearTimeout(this.dragPreviewTimer);
+        this.dragPreviewTimer = null;
+        this.dragPreviewQueued = null;
         const lease = this.editLease?.proof;
         this.editLease = null;
         if (lease) {
@@ -15579,6 +15767,7 @@ class RoomAdapter extends EventTarget {
         this.closed = true;
         clearTimeout(this.lockExpiryTimer);
         this.setLocks([]);
+        this.clearDragPreviews();
         void this.endEdit();
         this.socket?.close(1000, 'client-close');
     }

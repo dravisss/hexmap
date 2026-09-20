@@ -14,7 +14,7 @@ Abrir o editor como `file://` continua plenamente suportado para trabalho local,
 - O servidor resolve sessão, participação e papel; `actorId` nunca vem do cliente.
 - Todo comando persistente exige `roomEpoch`, condições de recursos e uma reserva válida.
 - A revisão é global, mas conflitos e undo usam stamps por recurso/aspecto.
-- Presença, câmera, projeção e leitura corrente são efêmeras ou locais.
+- Presença, prévia de arraste, câmera, projeção e leitura corrente são efêmeras ou locais.
 - O pacote exportado é fixado numa revisão e volta a ser uma cópia local independente.
 
 Os JSON Schemas versionados estão em `contracts/protocol/`. Propriedades adicionais são rejeitadas. O catálogo de efeitos persistentes está fechado em `ui-v2/src/commands.js`.
@@ -33,9 +33,11 @@ Endpoint: `/api/v1/rooms/:roomId/ws`.
 
 Sequência de abertura: `hello` → `welcome` + `sync.plan` → download autenticado do snapshot → `sync.ready` → `room.changed`. Enquanto a sincronização não termina, escrita é recusada.
 
-Mensagens de cliente implementadas: `hello`, `sync.ready`, `command.submit`, `undo.submit`, `lease.acquire`, `lease.renew`, `lease.release` e `presence.update`. Mensagens confirmadas carregam efeitos com IDs, revisão e stamps; inversos nunca são enviados ao navegador.
+Mensagens de cliente implementadas: `hello`, `sync.ready`, `command.submit`, `undo.submit`, `lease.acquire`, `lease.renew`, `lease.release`, `presence.update` e `drag.preview`. Mensagens confirmadas carregam efeitos com IDs, revisão e stamps; inversos nunca são enviados ao navegador.
 
-Ao pressionar uma unidade para movê-la, o cliente adquire a reserva antes de mostrar o arraste. O servidor publica `lease.changed` com apenas `actorId`, nome, cor, recursos e expiração — nunca a prova da reserva. Outros clientes marcam a unidade como “em edição”, continuam podendo selecioná-la para leitura e não iniciam outro arraste. A reserva é renovada durante o gesto ou a confirmação 3D e liberada ao confirmar, cancelar, soltar sem movimento ou desconectar.
+Ao pressionar uma unidade para movê-la, o cliente adquire a reserva antes de publicar o arraste. O servidor publica `lease.changed` com apenas `actorId`, nome, cor, recursos e expiração — nunca a prova da reserva. Outros clientes marcam a unidade com halo e identificação persistentes na tela, continuam podendo selecioná-la para leitura e não iniciam outro arraste. A reserva é renovada durante o gesto ou a confirmação 3D e liberada ao confirmar, cancelar, soltar sem movimento ou desconectar.
+
+Durante o gesto, `drag.preview` leva somente leitura, projeção, IDs, sequência, deslocamento e a prova da reserva. O servidor valida que a mesma conexão possui todos os recursos, deriva identidade/nome/cor da sessão e retransmite uma sombra de destino aos demais participantes. A prévia não cria revisão, operação, snapshot ou escrita SQLite; o original permanece no lugar até `command.accepted`. Clientes removem a sombra ao liberar a reserva, desconectar ou após 1,5 segundo sem atualização.
 
 Em reconexão, o cliente baixa o snapshot atual e consulta recibos de operações que já tinham sido enviadas. Uma tentativa sem recibo é encerrada como `RETRY_REQUIRED`; ela não é reenviada cegamente.
 
@@ -45,6 +47,7 @@ Em reconexão, o cliente baixa o snapshot atual e consulta recibos de operaçõe
 - reserva por elemento: 30 segundos; renovação ativa a cada 10 segundos;
 - frame WebSocket: 16 MiB, sem compressão;
 - 40 mensagens por segundo por conexão;
+- prévia de arraste: até 12,5 Hz por conexão abaixo de 10 participantes e 5 Hz a partir de 10; frames efêmeros podem ser descartados sob backpressure;
 - replay HTTP: até 500 eventos e 2 MiB por resposta;
 - histórico: 512 MiB por sala; ao atingir o teto a sala preserva leitura/exportação e pausa escrita;
 - snapshots: inicial e os três mais recentes; um novo snapshot é materializado a cada 100 revisões ou 60 segundos com mudanças;

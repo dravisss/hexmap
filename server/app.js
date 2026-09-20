@@ -124,6 +124,19 @@ export async function createServer(options = {}) {
         broadcast(roomId, activeLeaseMessage(roomId), item => item.ready, { ephemeral: true });
     }
 
+    function clearDragPreview(connection, leaseId = connection.dragPreviewLeaseId) {
+        if (!leaseId)
+            return;
+        if (connection.dragPreviewLeaseId === leaseId)
+            connection.dragPreviewLeaseId = null;
+        broadcast(connection.roomId, {
+            type: 'drag.preview',
+            protocolVersion: PROTOCOL_VERSION,
+            active: false,
+            leaseId,
+        }, item => item.ready && item !== connection, { ephemeral: true });
+    }
+
     function schedulePresence(roomId) {
         if (presenceTimers.has(roomId))
             return;
@@ -366,7 +379,7 @@ export async function createServer(options = {}) {
             socket.close(4409, 'ROOM_FULL');
             return;
         }
-        const connection = { socket, roomId, connectionId, session, membership: initialMembership, ready: false, presence: null, lastPresenceAt: 0, frameTimes: [] };
+        const connection = { socket, roomId, connectionId, session, membership: initialMembership, ready: false, presence: null, lastPresenceAt: 0, lastDragPreviewAt: 0, dragPreviewLeaseId: null, frameTimes: [] };
         roomSet.add(connection);
 
         const currentMembership = () => {
@@ -443,8 +456,39 @@ export async function createServer(options = {}) {
                     return;
                 }
                 if (message.type === 'lease.release') {
-                    if (leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease }))
+                    if (leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease })) {
+                        clearDragPreview(connection, message.lease.id);
                         broadcastLeases(roomId);
+                    }
+                    return;
+                }
+                if (message.type === 'drag.preview') {
+                    if (!['editor', 'owner'].includes(membership.role))
+                        fail('PERMISSION_DENIED', 'Seu acesso é somente leitura.', 403);
+                    const now = Date.now();
+                    const minimumInterval = roomSet.size >= 10 ? 200 : 80;
+                    if (now - connection.lastDragPreviewAt < minimumInterval)
+                        return;
+                    const resources = message.ids.map(id => `note:${id}`);
+                    const lease = leases.validate({ roomId, actorId: membership.actorId, connectionId, proof: message.lease, resources });
+                    connection.lastDragPreviewAt = now;
+                    if (connection.dragPreviewLeaseId && connection.dragPreviewLeaseId !== lease.id)
+                        clearDragPreview(connection);
+                    connection.dragPreviewLeaseId = lease.id;
+                    broadcast(roomId, {
+                        type: 'drag.preview',
+                        protocolVersion: PROTOCOL_VERSION,
+                        active: true,
+                        leaseId: lease.id,
+                        actorId: membership.actorId,
+                        displayName: membership.displayName,
+                        color: membership.color,
+                        viewId: message.viewId,
+                        projection: message.projection,
+                        ids: message.ids,
+                        sequence: message.sequence,
+                        movement: message.movement,
+                    }, item => item.ready && item !== connection, { ephemeral: true });
                     return;
                 }
                 if (message.type === 'command.submit') {
@@ -477,6 +521,7 @@ export async function createServer(options = {}) {
 
         socket.on('message', raw => { void handle(raw); });
         socket.on('close', () => {
+            clearDragPreview(connection);
             const releasedLease = leases.releaseConnection(roomId, connectionId);
             roomSet.delete(connection);
             if (releasedLease)

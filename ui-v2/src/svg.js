@@ -101,6 +101,8 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
             html+=`<polygon class="webgl-volume-hit" points="${pointString(silhouette)}" fill="transparent"/>`;
             html += `<polygon class="hex-paper webgl-hit" points="${pointString(coords)}" fill="transparent" stroke="${selected || conn ? '#327FCE' : 'transparent'}" stroke-width="2.4"/>`;
         }
+        if (lock)
+            html += `<polygon class="lease-outline" points="${pointString(coords)}" style="--collaborator:${lockColor}" pointer-events="none"/>`;
         const style = c.appearance;
         const src = imageSource(style.image, p);
         const clipId = `clip-${esc(c.id)}`;
@@ -130,7 +132,10 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         if (lock) {
             const badgeX = point.x + (is3 ? 28 : 43), badgeY = point.y - (is3 ? 25 : 38);
             const initial = String(lock.displayName || '?').trim().charAt(0).toUpperCase() || '?';
-            html += `<g class="lease-badge" pointer-events="none" aria-hidden="true"><circle cx="${badgeX}" cy="${badgeY}" r="12" fill="${lockColor}" stroke="#FFFDF8" stroke-width="2"/><text x="${badgeX}" y="${badgeY + 4}" text-anchor="middle">${esc(initial)}</text></g>`;
+            const movingLabel = `${String(lock.displayName || 'Outra pessoa').trim().slice(0, 28)} movendo`;
+            const badgeWidth = Math.min(210, Math.max(112, movingLabel.length * 6.4 + 43));
+            const badgeScale = 1 / Math.max(.22, zoom);
+            html += `<g class="lease-badge" style="--collaborator:${lockColor}" transform="translate(${badgeX},${badgeY}) scale(${badgeScale})" pointer-events="none" aria-hidden="true"><rect x="-13" y="-13" width="${badgeWidth}" height="26" rx="13"/><circle cx="0" cy="0" r="12"/><text class="lease-initial" x="0" y="4" text-anchor="middle">${esc(initial)}</text><text class="lease-name" x="17" y="4">${esc(movingLabel)}</text></g>`;
         }
         html += '</g>';
     }

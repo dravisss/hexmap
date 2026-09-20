@@ -47,6 +47,21 @@ test('origin, fetch metadata, CSRF, cookies and hosted CSP fail closed', async t
 });
 
 test('protocol rejects unknown properties and oversized or malformed frames', () => {
+  const preview = {
+    type: 'drag.preview', protocolVersion: 1,
+    lease: { id: 'lease-preview', bootId: 'boot-preview', fence: 1 },
+    viewId: 'view-main', projection: '2d', ids: ['note-a'], sequence: 1,
+    movement: { kind: 'axial', q: 2, r: -1 },
+  };
+  assert.deepEqual(parseClientMessage(JSON.stringify(preview)), preview);
+  assert.throws(
+    () => parseClientMessage(JSON.stringify({ ...preview, actorId: 'forged-actor' })),
+    error => error.code === 'MESSAGE_SCHEMA',
+  );
+  assert.throws(
+    () => parseClientMessage(JSON.stringify({ ...preview, movement: { kind: 'axes', x: 10, y: 0 } })),
+    error => error.code === 'MESSAGE_SCHEMA',
+  );
   assert.throws(
     () => parseClientMessage(JSON.stringify({ type: 'hello', protocolVersion: 1, lastRevision: 0, surprise: true })),
     error => error.code === 'MESSAGE_SCHEMA',

@@ -16,7 +16,7 @@ A auditoria E0 identificou três incompatibilidades relevantes com a proposta in
 |---|---|---|
 | E0 | inventário do checkout, Git, mutações, formatos, testes e riscos | aprovado |
 | E1 | comando com `viewId` explícito; equivalência incremental; 2D/3D e eixos | aprovado |
-| E2 | duas sessões, reserva antecipada e visível ao pressionar, recusa do segundo arraste, SQLite, recibo idempotente e reinício | aprovado |
+| E2 | duas sessões, reserva antecipada e visível ao pressionar, prévia remota do destino, recusa do segundo arraste, SQLite, recibo idempotente e reinício | aprovado |
 | E3 | `project.mutate` cobre conteúdo, relações, grupos, anotações, views e assets; lote transacional | aprovado |
 | E4 | ativação, convites, participantes, drafts, estados, atividade e exportação por revisão | aprovado |
 | E5 | undo condicionado, resync/catch-up, recuperação, CSP/CSRF/origin, quotas e histórico corrompido | aprovado |
@@ -27,7 +27,7 @@ A auditoria E0 identificou três incompatibilidades relevantes com a proposta in
 
 - **Local e escopo:** pacote/pasta seguem funcionando sem servidor; após ativação, a escolha de pasta ou bundle local precede a criação; browser flow importa um JSON do computador e confirma que o rascunho local não é substituído pela sala; criação usa chave idempotente.
 - **Isolamento e autorização:** leitor não escreve; outra sala retorna 403; exportação temporária é vinculada ao principal; revogação fecha o WebSocket e corta leituras seguintes.
-- **Concorrência e estrutura:** recursos semânticos, stamps e leases protegem o mesmo elemento; a reserva começa no pressionar e aparece com responsável nos demais navegadores; o segundo arraste é bloqueado sem impedir leitura; elementos distintos confirmam em lote; efeitos estruturais são atômicos; auto-group continua opt-in.
+- **Concorrência e estrutura:** recursos semânticos, stamps e leases protegem o mesmo elemento; a reserva começa no pressionar e aparece com halo, nome e responsável nos demais navegadores; durante o gesto, uma sombra efêmera mostra o destino sem criar revisão; o segundo arraste é bloqueado sem impedir leitura; elementos distintos confirmam em lote; efeitos estruturais são atômicos; auto-group continua opt-in.
 - **Views e eixos:** movimento exige `viewId`; posições por leitura e campos ligados a eixos são versionados no mesmo comando.
 - **Histórico e rede:** recibo repetido não duplica revisão; undo alheio/incompatível é recusado; lacuna força resync; snapshot que envelhece durante download recebe catch-up incremental; crash do processo foi seguido de reconexão e continuidade em dois navegadores.
 - **Persistência:** operação confirmada sobrevive a reinício; snapshot adulterado e replay incompleto falham fechados; quota de histórico bloqueia escrita com 507 mantendo leitura; backup restaurado troca a época da sala.
@@ -46,7 +46,7 @@ Soak de 30 minutos calibrado a 150 ms de RTT: 36.020/36.020 operações aceitas 
 
 ## Navegadores e custo visual
 
-O fluxo completo passou em Chromium, Firefox e WebKit: escolha de projeto local, entrada por convite, reserva visível no pressionar, recusa do segundo arraste, texto, navegação, movimento 2D, convergência, undo/redo, pacote por revisão e rascunho local intacto. A prova separada de 3D confirmou fallback de contexto WebGL.
+O fluxo completo passou em Chromium, Firefox e WebKit: escolha de projeto local, entrada por convite, reserva visível no pressionar, halo e nome em tamanho de tela, sombra remota do destino em 2D, recusa do segundo arraste, texto, navegação, movimento 2D, convergência, undo/redo, pacote por revisão e rascunho local intacto. Em Chromium, a mesma prévia remota também foi verificada sobre a projeção 3D; a prova separada de 3D continua cobrindo fallback de contexto WebGL.
 
 Com o mesmo mapa de referência, máquina, viewport e câmera, 5 segundos de zoom/render 3D forçado produziram mediana de 33,4 ms local e 33,4 ms em sala, 118 frames em cada modo: regressão medida de 0%, abaixo do teto de 15%.
 
