@@ -66,3 +66,22 @@ test('snapshot materialization runs off the request path and retains the initial
   await service.close();
   db.close();
 });
+
+test('active sessions are revalidated per use but durably touched at most once per minute', async () => {
+  const db = openDatabase(':memory:');
+  let now = new Date('2026-09-20T00:00:00.000Z');
+  const service = new RoomService(db, { now: () => now });
+  const principal = service.createPrincipal('Operador');
+  const session = service.createSession(principal.id);
+  const initial = db.prepare('SELECT last_seen_at FROM sessions WHERE id = ?').get(session.id).last_seen_at;
+
+  now = new Date('2026-09-20T00:00:30.000Z');
+  assert.equal(service.sessionByToken(session.token).principalId, principal.id);
+  assert.equal(db.prepare('SELECT last_seen_at FROM sessions WHERE id = ?').get(session.id).last_seen_at, initial);
+
+  now = new Date('2026-09-20T00:01:01.000Z');
+  assert.equal(service.sessionByToken(session.token).principalId, principal.id);
+  assert.equal(db.prepare('SELECT last_seen_at FROM sessions WHERE id = ?').get(session.id).last_seen_at, now.toISOString());
+  await service.close();
+  db.close();
+});

@@ -39,7 +39,7 @@ Em reconexão, o cliente baixa o snapshot atual e consulta recibos de operaçõe
 - 40 mensagens por segundo por conexão;
 - replay HTTP: até 500 eventos e 2 MiB por resposta;
 - histórico: 512 MiB por sala; ao atingir o teto a sala preserva leitura/exportação e pausa escrita;
-- snapshots: inicial, marcos de 100 revisões e os três mais recentes;
+- snapshots: inicial e os três mais recentes; um novo snapshot é materializado a cada 100 revisões ou 60 segundos com mudanças;
 - exportação temporária: uma hora na implementação atual.
 
 ## CLI
