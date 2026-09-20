@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { applyCommand, applySimpleMovement, mutationEffects } from '../ui-v2/src/commands.js';
 import { emptyProject } from '../ui-v2/src/core.js';
 import { opaqueId } from './auth/tokens.js';
+import { connectItems, designMap, editMap, mapGuide, organizeTerritory } from './mcp-edit.js';
 import { buildProjectFromMap } from './mcp-map.js';
 
 const ACCESS_KEY = z.string().min(32).max(200).describe('Chave opaca devolvida por create_map, create_room ou join_room. Não a publique nem a inclua em conteúdo do mapa.');
@@ -37,6 +38,71 @@ const MAP_CONTENT_FIELDS = {
     units: z.array(MAP_UNIT).max(200).default([]).describe('Unidades que ficam fora de territórios.'),
     relations: z.array(MAP_RELATION).max(500).default([]).describe('Relações direcionais entre chaves de unidades ou territórios.'),
 };
+const ENTITY_ID = z.string().min(1).max(160).describe('ID canônico devolvido por read_room ou por uma ferramenta de edição.');
+const HEX_COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const FIELDS = z.record(z.string(), z.unknown());
+const ENDPOINT = z.object({
+    type: z.enum(['hex', 'cluster']).describe('Use hex para unidade e cluster para território.'),
+    id: ENTITY_ID,
+});
+const ROUTING = z.object({
+    mode: z.enum(['auto', 'assisted', 'manual']).optional(),
+    bend: z.number().min(-5).max(5).optional(),
+    advance: z.number().gt(0).lt(1).optional(),
+    handle: z.object({ x: z.number(), y: z.number() }).nullable().optional(),
+});
+const EDIT_OPERATION = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal('update_metadata'),
+        title: z.string().min(1).max(160).optional(), description: z.string().max(1200).optional(), author: z.string().max(160).optional(),
+        license: z.string().max(160).optional(), origin: z.string().max(2048).optional(), date: z.string().max(40).optional(),
+    }),
+    z.object({
+        type: z.literal('add_unit'), title: z.string().min(1).max(160), summary: z.string().max(1200).optional(), body: z.string().max(100_000).optional(),
+        tags: z.array(z.string().min(1).max(80)).max(30).optional(), fields: FIELDS.optional(), territoryId: ENTITY_ID.optional(), viewId: ENTITY_ID.optional(),
+        position: z.object({ q: z.number().int(), r: z.number().int(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional() }).optional(),
+    }),
+    z.object({
+        type: z.literal('update_unit'), unitId: ENTITY_ID, title: z.string().min(1).max(160).optional(), summary: z.string().max(1200).optional(),
+        body: z.string().max(100_000).optional(), tags: z.array(z.string().min(1).max(80)).max(30).optional(), fields: FIELDS.optional(), replaceFields: z.boolean().optional(),
+    }),
+    z.object({ type: z.literal('remove_unit'), unitId: ENTITY_ID }),
+    z.object({
+        type: z.literal('add_annotation'), title: z.string().min(1).max(160), body: z.string().max(100_000).optional(), x: z.number().optional(), y: z.number().optional(),
+        width: z.number().min(80).max(2000).optional(), size: z.number().min(12).max(100).optional(), align: z.enum(['left', 'center', 'right']).optional(),
+        variant: z.enum(['editorial', 'note', 'title']).optional(),
+    }),
+    z.object({
+        type: z.literal('update_annotation'), annotationId: ENTITY_ID, title: z.string().min(1).max(160).optional(), body: z.string().max(100_000).optional(),
+        x: z.number().optional(), y: z.number().optional(), width: z.number().min(80).max(2000).optional(), size: z.number().min(12).max(100).optional(),
+        align: z.enum(['left', 'center', 'right']).optional(), variant: z.enum(['editorial', 'note', 'title']).optional(),
+    }),
+    z.object({ type: z.literal('remove_annotation'), annotationId: ENTITY_ID }),
+]);
+const TERRITORY_INPUT = z.object({
+    accessKey: ACCESS_KEY, roomId: ROOM_ID, expectedRevision: z.number().int().min(0),
+    action: z.enum(['create', 'assign', 'detach', 'dissolve', 'update']),
+    territoryId: ENTITY_ID.optional(), unitIds: z.array(ENTITY_ID).min(1).max(500).optional(),
+    title: z.string().min(1).max(160).optional(), summary: z.string().max(1200).optional(), description: z.string().max(1200).optional(),
+    body: z.string().max(100_000).optional(), tags: z.array(z.string().min(1).max(80)).max(30).optional(), fields: FIELDS.optional(), color: HEX_COLOR.optional(),
+});
+const VIEW_PREFERENCES = z.object({
+    hulls: z.boolean().optional(), grid: z.boolean().optional(), relations: z.boolean().optional(), labels: z.boolean().optional(),
+    autoGroup: z.boolean().optional(), semanticZoom: z.boolean().optional(), heightField: z.string().max(80).optional(),
+});
+const AXIS = z.object({
+    label: z.string().max(120).optional(), low: z.string().max(120).optional(), high: z.string().max(120).optional(),
+    min: z.number().optional(), max: z.number().optional(), field: z.string().max(80).optional(),
+});
+const FIELD_DEFINITION = z.object({
+    key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/), label: z.string().min(1).max(120),
+    type: z.enum(['text', 'longtext', 'markdown', 'number', 'date', 'boolean', 'select', 'multiselect', 'url', 'color', 'image']),
+    options: z.array(z.string().min(1).max(160)).max(100).optional(),
+});
+const VISUAL_RULE = z.object({
+    id: ENTITY_ID.optional(), field: z.string().min(1).max(80), operator: z.enum(['eq', 'contains', 'gte', 'gt', 'lt']).default('eq'),
+    value: z.union([z.string(), z.number(), z.boolean()]), color: HEX_COLOR, enabled: z.boolean().optional(), label: z.string().max(160).optional(),
+});
 
 function output(data, text = null) {
     return {
@@ -169,6 +235,25 @@ export function createRemoteMcpServer({
         }
     };
 
+    const submitProjectMutation = async ({ accessKey, roomId, expectedRevision, label, transform }) => {
+        const session = requireSession(rooms, accessKey);
+        rooms.requireMembership(roomId, session.principalId, ['editor', 'owner']);
+        const snapshot = rooms.snapshot(roomId, session.principalId);
+        if (snapshot.revision !== expectedRevision)
+            throw Object.assign(new Error(`A sala está na revisão ${snapshot.revision}; leia novamente antes de editar.`), { code: 'VERSION_CONFLICT', details: { expectedRevision, currentRevision: snapshot.revision } });
+        const transformed = transform(snapshot.project);
+        const effects = mutationEffects(snapshot.project, transformed.project);
+        if (!effects.length)
+            throw Object.assign(new Error('A operação não produziu nenhuma alteração no mapa.'), { code: 'NO_CHANGES' });
+        const result = await submitRoomCommand({
+            accessKey,
+            roomId,
+            expectedRevision,
+            command: { name: 'project.mutate', label, effects },
+        });
+        return { accepted: result.accepted, result: transformed.result ?? transformed.results ?? null, project: transformed.project };
+    };
+
     server.registerTool('server_info', {
         title: 'Conhecer o HexMap público',
         description: 'Retorna os endereços e o modo de criação deste servidor HexMap, sem autenticar ou alterar dados.',
@@ -182,6 +267,13 @@ export function createRemoteMcpServer({
         publicRoomCreation,
         collaboration: 'people-and-agents',
     })));
+
+    server.registerTool('get_map_guide', {
+        title: 'Aprender a compor no HexMap',
+        description: 'Explica o modelo visual do HexMap e boas práticas para criar mapas claros. Use antes de uma composição complexa ou quando precisar decidir entre territórios, mosaico, eixos, relações, leituras e aparência.',
+        inputSchema: z.object({ topic: z.enum(['overview', 'composition', 'views', 'styling']).default('overview') }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+    }, safe(async ({ topic }) => output({ ok: true, ...mapGuide(topic) })));
 
     server.registerTool('create_room', {
         title: 'Criar sala HexMap',
@@ -253,6 +345,124 @@ export function createRemoteMcpServer({
             map: { title: project.meta.title, territories: project.clusters.length, units: project.notes.length, relations: project.relations.length },
             roomUrl: `${origin}/salas/${encodeURIComponent(roomId)}`,
         });
+    }));
+
+    server.registerTool('edit_map', {
+        title: 'Editar conteúdo do mapa',
+        description: 'Adiciona, atualiza ou remove unidades e anotações, ou atualiza a identidade do atlas. Aceita várias operações atômicas. Leia a sala antes e use os IDs exatos devolvidos por read_room; para posição, territórios, relações ou aparência use as ferramentas específicas.',
+        inputSchema: z.object({
+            accessKey: ACCESS_KEY,
+            roomId: ROOM_ID,
+            expectedRevision: z.number().int().min(0).describe('Revisão devolvida por read_room.'),
+            operations: z.array(EDIT_OPERATION).min(1).max(200),
+            label: z.string().min(1).max(180).default('Editou o conteúdo do mapa'),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    }, safe(async ({ accessKey, roomId, expectedRevision, operations, label }) => {
+        const changed = await submitProjectMutation({ accessKey, roomId, expectedRevision, label, transform: project => editMap(project, operations) });
+        return output({ ok: true, roomId, ...changed.accepted, operations: changed.result });
+    }));
+
+    server.registerTool('move_units', {
+        title: 'Mover unidades no mapa',
+        description: 'Move uma ou várias unidades pela mesma distância dentro de uma leitura. Em territórios ou mosaico use delta axial inteiro q/r; em eixos use axesDelta x/y normalizado. O movimento é atômico, recusa colisões e pode reagrupar somente quando autoGroup for solicitado.',
+        inputSchema: z.object({
+            accessKey: ACCESS_KEY,
+            roomId: ROOM_ID,
+            expectedRevision: z.number().int().min(0),
+            viewId: ENTITY_ID.describe('ID da leitura encontrado em project.views.'),
+            unitIds: z.array(ENTITY_ID).min(1).max(500),
+            delta: z.object({ q: z.number().int(), r: z.number().int() }).optional(),
+            axesDelta: z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) }).optional(),
+            autoGroup: z.boolean().default(false),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, safe(async ({ accessKey, roomId, expectedRevision, viewId, unitIds, delta, axesDelta, autoGroup }) => {
+        if (Boolean(delta) === Boolean(axesDelta))
+            throw Object.assign(new Error('Informe exatamente um deslocamento: delta axial ou axesDelta normalizado.'), { code: 'MOVE_MODE' });
+        const command = delta
+            ? { name: 'cells.move', viewId, ids: unitIds, delta, autoGroup }
+            : { name: 'cells.moveAxes', viewId, ids: unitIds, delta: axesDelta };
+        const changed = await submitRoomCommand({ accessKey, roomId, expectedRevision, command });
+        return output({ ok: true, roomId, ...changed.accepted, movedUnitIds: unitIds, viewId });
+    }));
+
+    server.registerTool('organize_territory', {
+        title: 'Organizar territórios do mapa',
+        description: 'Cria ou edita um território, atribui unidades a ele, retira unidades ou dissolve o território sem apagar suas unidades. Território é pertencimento semântico; mover peças para perto não as agrupa automaticamente.',
+        inputSchema: TERRITORY_INPUT,
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    }, safe(async input => {
+        if (input.action === 'create' && (!input.title || !input.unitIds?.length))
+            throw Object.assign(new Error('Criar território exige title e unitIds.'), { code: 'TERRITORY_INPUT' });
+        if (['assign', 'detach'].includes(input.action) && !input.unitIds?.length)
+            throw Object.assign(new Error('Esta ação exige unitIds.'), { code: 'TERRITORY_INPUT' });
+        if (['assign', 'dissolve', 'update'].includes(input.action) && !input.territoryId)
+            throw Object.assign(new Error('Esta ação exige territoryId.'), { code: 'TERRITORY_INPUT' });
+        const changed = await submitProjectMutation({
+            ...input,
+            label: ({ create: 'Formou um território', assign: 'Alterou pertencimentos', detach: 'Retirou unidades do território', dissolve: 'Dissolveu um território', update: 'Editou um território' })[input.action],
+            transform: project => organizeTerritory(project, input),
+        });
+        return output({ ok: true, roomId: input.roomId, ...changed.accepted, territory: changed.result });
+    }));
+
+    server.registerTool('connect_items', {
+        title: 'Criar e editar relações',
+        description: 'Cria, atualiza ou remove uma relação direcional entre unidades ou territórios. Use curve para relações livres; edge somente para duas unidades vizinhas. Prefira rótulos verbais curtos que expliquem o sentido.',
+        inputSchema: z.object({
+            accessKey: ACCESS_KEY, roomId: ROOM_ID, expectedRevision: z.number().int().min(0),
+            action: z.enum(['create', 'update', 'remove']), relationId: ENTITY_ID.optional(), from: ENDPOINT.optional(), to: ENDPOINT.optional(),
+            label: z.string().max(160).optional(), style: z.enum(['curve', 'edge']).optional(), routing: ROUTING.optional(),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    }, safe(async input => {
+        if (input.action === 'create' && (!input.from || !input.to))
+            throw Object.assign(new Error('Criar relação exige from e to.'), { code: 'RELATION_INPUT' });
+        if (['update', 'remove'].includes(input.action) && !input.relationId)
+            throw Object.assign(new Error('Atualizar ou remover exige relationId.'), { code: 'RELATION_INPUT' });
+        const changed = await submitProjectMutation({
+            ...input,
+            label: ({ create: 'Criou uma relação', update: 'Editou uma relação', remove: 'Removeu uma relação' })[input.action],
+            transform: project => connectItems(project, input),
+        });
+        return output({ ok: true, roomId: input.roomId, ...changed.accepted, relation: changed.result });
+    }));
+
+    server.registerTool('design_map', {
+        title: 'Criar leituras e desenhar a visualização',
+        description: 'Cria, configura ou remove leituras e aplica aparência por leitura. Também define campos e regras visuais. Use outra leitura para uma perspectiva espacial diferente sem duplicar conteúdo. Cor, posição, território e relação continuam semanticamente independentes.',
+        inputSchema: z.object({
+            accessKey: ACCESS_KEY, roomId: ROOM_ID, expectedRevision: z.number().int().min(0),
+            action: z.enum(['create_view', 'update_view', 'remove_view', 'style', 'define_fields', 'set_visual_rules']),
+            viewId: ENTITY_ID.optional(), fromViewId: ENTITY_ID.optional(), title: z.string().min(1).max(160).optional(),
+            grammar: z.enum(['territories', 'mosaic', 'axes']).optional(), active: z.boolean().optional(), preferences: VIEW_PREFERENCES.optional(),
+            axes: z.object({ x: AXIS.optional(), y: AXIS.optional() }).optional(),
+            unitStyles: z.array(z.object({ unitId: ENTITY_ID, color: HEX_COLOR.nullable().optional(), mode: z.enum(['text', 'media-text', 'background', 'image']).optional(), image: z.string().max(2048).optional(), icon: z.string().max(16).optional(), alt: z.string().max(500).optional() })).max(500).optional(),
+            territoryTitles: z.array(z.object({ territoryId: ENTITY_ID, automatic: z.boolean().default(false), x: z.number().optional(), y: z.number().optional() })).max(200).optional(),
+            relationStyles: z.array(z.object({ relationId: ENTITY_ID, hidden: z.boolean().optional(), routing: ROUTING.optional() })).max(500).optional(),
+            annotationPositions: z.array(z.object({ annotationId: ENTITY_ID, x: z.number(), y: z.number() })).max(500).optional(),
+            definitions: z.array(FIELD_DEFINITION).max(100).optional(), rules: z.array(VISUAL_RULE).max(100).optional(), replace: z.boolean().default(false),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    }, safe(async input => {
+        if (input.action === 'create_view' && !input.title)
+            throw Object.assign(new Error('Criar leitura exige title.'), { code: 'DESIGN_INPUT' });
+        if (['update_view', 'remove_view', 'style'].includes(input.action) && !input.viewId)
+            throw Object.assign(new Error('Esta ação exige viewId.'), { code: 'DESIGN_INPUT' });
+        if (input.action === 'define_fields' && !input.definitions?.length)
+            throw Object.assign(new Error('Defina pelo menos um campo.'), { code: 'DESIGN_INPUT' });
+        if (input.action === 'set_visual_rules' && !input.rules?.length)
+            throw Object.assign(new Error('Defina pelo menos uma regra visual.'), { code: 'DESIGN_INPUT' });
+        for (const item of input.territoryTitles || [])
+            if (!item.automatic && (!Number.isFinite(item.x) || !Number.isFinite(item.y)))
+                throw Object.assign(new Error('Título manual de território exige x e y.'), { code: 'DESIGN_INPUT' });
+        const changed = await submitProjectMutation({
+            ...input,
+            label: ({ create_view: 'Criou uma leitura', update_view: 'Configurou uma leitura', remove_view: 'Removeu uma leitura', style: 'Ajustou a aparência', define_fields: 'Definiu campos', set_visual_rules: 'Definiu regras visuais' })[input.action],
+            transform: project => designMap(project, input),
+        });
+        return output({ ok: true, roomId: input.roomId, ...changed.accepted, design: changed.result });
     }));
 
     server.registerTool('join_room', {

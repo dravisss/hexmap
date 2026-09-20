@@ -35,13 +35,19 @@ exige autenticação; ferramentas de sala exigem a `accessKey` opaca emitida por
 `create_room` ou `join_room`. Isso permite configurar o endpoint diretamente em
 Claude, ChatGPT ou outro cliente, mantendo autorização e papel por participação.
 
-Ferramentas: `server_info`, `create_room`, `create_map`, `build_room_map`,
-`join_room`, `list_rooms`, `read_room`, `apply_command`, `create_invite` e
-`room_activity`. `create_map` é o caminho principal para gerar um mapa a partir
-de conteúdo semântico; `build_room_map` faz o mesmo numa sala vazia recebida por
-convite, sem sobrescrever conteúdo existente.
+Ferramentas: `server_info`, `get_map_guide`, `create_room`, `create_map`,
+`build_room_map`, `edit_map`, `move_units`, `organize_territory`,
+`connect_items`, `design_map`, `join_room`, `list_rooms`, `read_room`,
+`apply_command`, `create_invite` e `room_activity`. `create_map` é o caminho
+principal para gerar um mapa a partir de conteúdo semântico; `build_room_map`
+faz o mesmo numa sala vazia recebida por convite, sem sobrescrever conteúdo
+existente. As ferramentas semânticas posteriores separam conteúdo, posição,
+pertencimento, relação e aparência sem exigir que o agente conheça efeitos
+internos.
 
-`apply_command` exige `expectedRevision`, adquire leases no mesmo
+Toda ferramenta de escrita exige `expectedRevision`. As ferramentas semânticas
+geram comandos canônicos validados; `apply_command` permanece como escape hatch
+de baixo nível. A execução adquire leases no mesmo
 `LeaseManager`, usa `RoomService.submitCommand` e publica `command.accepted` nas
 conexões WebSocket da sala. Pessoa e agente, portanto, compartilham o mesmo
 histórico, conflito, persistência e broadcast. Veja `docs/REMOTE-MCP.md`.

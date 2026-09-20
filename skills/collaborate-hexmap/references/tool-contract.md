@@ -32,39 +32,80 @@ already has a valid canonical HexMap project.
 join_room(invite, displayName)
 read_room(accessKey, roomId)
 build_room_map(accessKey, roomId, expectedRevision, ...), if empty
-apply_command(accessKey, roomId, expectedRevision, command, operationId?), for advanced edits
+edit_map / move_units / organize_territory / connect_items / design_map
+read_room(accessKey, roomId)
 room_activity(accessKey, roomId)
 ```
 
-Keep an `operationId` only when retrying the exact same command after a lost
-response. Generate a new UUID for a different intention.
+Every write takes the exact `expectedRevision` returned by the latest
+`read_room` or accepted write. On `VERSION_CONFLICT`, read again and reconstruct
+the intended change against the current project.
 
-## Commands
+## Tool routing
 
-Do not construct these commands to create a whole map. Use `create_map` or
-`build_room_map`; the commands below are for bounded edits to existing work.
+| Intention | Tool |
+|---|---|
+| Learn the model or choose a visual grammar | `get_map_guide` |
+| Create a complete new hosted map | `create_map` |
+| Fill an invited empty room | `build_room_map` |
+| Change title/description, units or annotations | `edit_map` |
+| Move one or more units in one reading | `move_units` |
+| Create, assign, detach, edit or dissolve a territory | `organize_territory` |
+| Create, edit or remove a directional relation | `connect_items` |
+| Create/configure readings; style; fields; visual rules | `design_map` |
+| Inspect canonical state | `read_room` |
+| Inspect accepted authorship | `room_activity` |
+| Unsupported low-level operation | `apply_command` |
 
-```json
-{"name":"cells.move","viewId":"main","ids":["note-id"],"delta":{"q":1,"r":0},"autoGroup":false}
-```
+## Bounded examples
 
-```json
-{"name":"cells.moveAxes","viewId":"axes","ids":["note-id"],"delta":{"x":0.1,"y":-0.05}}
-```
+Add content atomically:
 
 ```json
 {
-  "name":"project.mutate",
-  "label":"Atualizou a hipótese",
-  "effects":[
-    {"kind":"note.upsert","entity":{"id":"hypothesis","title":"Hipótese","summary":"...","bodyMarkdown":"...","tags":[],"fields":{},"visual":{"mode":"text","image":{}},"sourcePath":"notas/hypothesis.md"}}
+  "accessKey":"<secret>",
+  "roomId":"room_...",
+  "expectedRevision":4,
+  "operations":[
+    {"type":"add_unit","title":"New synthesis","summary":"Connects the evidence.","position":{"q":4,"r":1}},
+    {"type":"add_annotation","title":"How to read","body":"Start at the center.","x":240,"y":80}
   ]
 }
 ```
 
-Use entities from `read_room` as the structural reference. `note.upsert` may
-need a corresponding `view.upsert` containing its position. The complete
-project is validated atomically; partial invalid structures are rejected.
+Move units without changing their territory:
+
+```json
+{"accessKey":"<secret>","roomId":"room_...","expectedRevision":5,"viewId":"v-main","unitIds":["n-a","n-b"],"delta":{"q":1,"r":0},"autoGroup":false}
+```
+
+Create a semantic territory:
+
+```json
+{"accessKey":"<secret>","roomId":"room_...","expectedRevision":6,"action":"create","title":"Interventions","unitIds":["n-a","n-b"],"color":"#9BB4B1"}
+```
+
+Create another reading, then configure it with a later revision:
+
+```json
+{"accessKey":"<secret>","roomId":"room_...","expectedRevision":7,"action":"create_view","fromViewId":"v-main","title":"Impact × feasibility","grammar":"axes"}
+```
+
+`design_map` also supports `update_view`, `remove_view`, `style`,
+`define_fields` and `set_visual_rules`. In `style`, unit, relation, territory
+title and annotation placement are scoped to one reading.
+
+## Advanced fallback
+
+`apply_command` exposes `project.mutate`, `cells.move` and `cells.moveAxes` for
+backward compatibility. Prefer semantic tools: they generate validated entities
+and effects, and do not require the model to reproduce the canonical schema.
+
+If `apply_command` is unavoidable, keep an `operationId` only when retrying the
+exact same command after a lost response. Generate a new UUID for a different
+intention. Use entities from `read_room` as the structural reference. The
+complete project is validated atomically; partial invalid structures are
+rejected.
 
 For all available effects and current limits, read `docs/REMOTE-MCP.md` in a
 HexMap source checkout.

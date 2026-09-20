@@ -385,7 +385,10 @@ Executa o ciclo completo de workspace Markdown, composição, render, screenshot
 ### `collaborate-hexmap`
 
 Cria ou entra em salas, lê revisões e permite que pessoas e agentes editem o
-mesmo mapa pelo MCP remoto em `https://hexmap.org-agents.work/mcp`.
+mesmo mapa pelo MCP remoto em `https://hexmap.org-agents.work/mcp`. O agente pode
+criar e editar conteúdo, mover unidades, formar territórios, conectar itens,
+criar leituras por eixos ou mosaico e aplicar campos, regras visuais e estilos
+sem reproduzir o schema interno do projeto.
 
 O fluxo público completo está em [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md).
 

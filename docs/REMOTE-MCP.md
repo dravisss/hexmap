@@ -38,7 +38,8 @@ Para colaborar numa sala recebida por convite:
 join_room
 read_room
 build_room_map, se a sala estiver vazia
-apply_command, para alterações pontuais
+edit_map / move_units / organize_territory / connect_items / design_map
+read_room
 room_activity
 ```
 
@@ -51,30 +52,47 @@ convite. Guarde a `accessKey` como segredo: ela representa a identidade do
 agente e suas participações.
 
 Antes de qualquer alteração, chame `read_room`. Passe a revisão recebida como
-`expectedRevision` em `apply_command`. Se outra pessoa ou agente tiver alterado
-a sala, a operação falha com `VERSION_CONFLICT`; leia novamente e reconstrua a
-intenção. Nunca repita cegamente uma mutação com argumentos diferentes e o
-mesmo `operationId`.
+`expectedRevision` em toda ferramenta de escrita. Cada resposta aceita devolve a
+próxima revisão. Se outra pessoa ou agente tiver alterado a sala, a operação
+falha com `VERSION_CONFLICT`; leia novamente e reconstrua a intenção. Nunca
+repita cegamente uma mutação com argumentos diferentes e o mesmo `operationId`.
 
 ## Ferramentas
 
 | Ferramenta | Efeito |
 |---|---|
 | `server_info` | Descobre URLs e modo do serviço. |
+| `get_map_guide` | Explica o modelo visual e orienta composição, leituras e estilo. |
 | `create_room` | Cria uma sala vazia ou publica um projeto canônico. |
 | `create_map` | Cria uma sala e monta um mapa completo a partir de conteúdo semântico. |
 | `build_room_map` | Preenche uma sala vazia com conteúdo e layout sem substituir trabalho existente. |
+| `edit_map` | Adiciona, atualiza ou remove unidades e anotações; edita metadados. |
+| `move_units` | Move uma seleção numa leitura territorial/mosaico ou por eixos. |
+| `organize_territory` | Cria, edita, atribui, desanexa ou dissolve territórios. |
+| `connect_items` | Cria, edita ou remove relações direcionais. |
+| `design_map` | Cria leituras, configura eixos, aparência, campos e regras visuais. |
 | `join_room` | Resgata convite com identidade própria. |
 | `list_rooms` | Lista participações da identidade. |
 | `read_room` | Lê snapshot, revisão, papel e stamps. |
-| `apply_command` | Faz uma alteração avançada no projeto canônico. |
+| `apply_command` | Escape hatch avançado para o contrato canônico. |
 | `create_invite` | Cria convite; exige papel `owner`. |
 | `room_activity` | Lê o histórico confirmado de pessoas e agentes. |
 
 Prefira `create_map` para pedidos como “crie um mapa sobre…” e
-`build_room_map` para um convite que leva a uma sala vazia. Os comandos aceitos
-por `apply_command` são os mesmos do editor e ficam reservados a alterações
-pontuais ou clientes que já conhecem o contrato canônico:
+`build_room_map` para um convite que leva a uma sala vazia. Depois, use as
+ferramentas semânticas: conteúdo em `edit_map`, posição em `move_units`,
+pertencimento em `organize_territory`, relações em `connect_items` e aparência
+ou leituras em `design_map`. Essas camadas são independentes: proximidade não
+cria território, cor não cria relação e uma nova leitura não duplica conteúdo.
+
+`design_map` permite criar leituras `territories`, `mosaic` e `axes`; cada
+leitura mantém posições, estilos e preferências próprias. Campos compartilhados
+estruturam significado, regras visuais traduzem valores em cor e anotações
+editoriais orientam a leitura. Use `get_map_guide` antes de uma composição mais
+complexa.
+
+Os comandos aceitos por `apply_command` são os mesmos do editor e ficam
+reservados à compatibilidade ou a clientes que já conhecem o contrato canônico:
 
 - `project.mutate`: alterações semânticas explícitas por efeitos;
 - `cells.move`: movimento axial em uma leitura;

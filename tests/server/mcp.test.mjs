@@ -32,7 +32,9 @@ test('public remote MCP creates, shares and edits a room visible to a browser pa
   t.after(() => transport.close());
   const listed = await client.listTools();
   assert.deepEqual(new Set(listed.tools.map(tool => tool.name)), new Set([
-    'server_info', 'create_room', 'create_map', 'build_room_map', 'join_room', 'list_rooms', 'read_room', 'apply_command', 'create_invite', 'room_activity',
+    'server_info', 'get_map_guide', 'create_room', 'create_map', 'build_room_map', 'edit_map', 'move_units',
+    'organize_territory', 'connect_items', 'design_map', 'join_room', 'list_rooms', 'read_room', 'apply_command',
+    'create_invite', 'room_activity',
   ]));
 
   const created = structured(await client.callTool({
@@ -197,6 +199,240 @@ test('create_map turns semantic keys into a complete valid map without model-sup
   const positions = Object.values(room.project.views[0].positions);
   assert.equal(new Set(positions.map(position => `${position.q},${position.r}`)).size, 14);
   assert.ok(positions.every(position => position.x >= 0 && position.x <= 1 && position.y >= 0 && position.y <= 1));
+});
+
+test('semantic MCP tools compose, organize and design a map without exposing raw commands', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN], publicRoomCreation: true });
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => app.close());
+
+  const { client, transport } = await openMcp(address);
+  t.after(() => transport.close());
+
+  const guide = structured(await client.callTool({ name: 'get_map_guide', arguments: { topic: 'composition' } }));
+  assert.equal(guide.topic, 'composition');
+  assert.ok(guide.principles.some(item => item.includes('Territórios')));
+
+  const created = structured(await client.callTool({
+    name: 'create_map',
+    arguments: {
+      displayName: 'Agente visual',
+      title: 'Ecossistema de aprendizagem',
+      idempotencyKey: 'semantic-authoring-map',
+      territories: [{
+        key: 'nucleo', title: 'Núcleo',
+        units: [
+          { key: 'pergunta', title: 'Pergunta', summary: 'Abre a investigação.' },
+          { key: 'experimento', title: 'Experimento', summary: 'Produz evidência.' },
+        ],
+      }],
+      units: [{ key: 'reflexao', title: 'Reflexão' }],
+    },
+  }));
+
+  const edited = structured(await client.callTool({
+    name: 'edit_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 0,
+      label: 'Acrescentou contexto editorial',
+      operations: [
+        { type: 'update_metadata', description: 'Um ciclo visual de investigação e aprendizagem.' },
+        { type: 'update_unit', unitId: 'n-pergunta', tags: ['início'], fields: { etapa: 'Descoberta' } },
+        { type: 'add_unit', title: 'Síntese', summary: 'Transforma evidência em entendimento.', position: { q: 20, r: 20 } },
+        { type: 'add_annotation', title: 'Como ler', body: 'Siga as relações no sentido horário.', x: 120, y: 80, variant: 'editorial' },
+      ],
+    },
+  }));
+  assert.equal(edited.revision, 1);
+  const synthesisId = edited.operations.find(item => item.type === 'add_unit').id;
+  const annotationId = edited.operations.find(item => item.type === 'add_annotation').id;
+
+  const grouped = structured(await client.callTool({
+    name: 'organize_territory',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 1,
+      action: 'create',
+      title: 'Integração',
+      description: 'Onde reflexão e síntese se encontram.',
+      color: '#9BB4B1',
+      unitIds: ['n-reflexao', synthesisId],
+    },
+  }));
+  assert.equal(grouped.revision, 2);
+  const integrationId = grouped.territory.territoryId;
+
+  const beforeMove = structured(await client.callTool({
+    name: 'read_room', arguments: { accessKey: created.accessKey, roomId: created.roomId },
+  }));
+  const mainViewId = beforeMove.project.activeView;
+  const moved = structured(await client.callTool({
+    name: 'move_units',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 2,
+      viewId: mainViewId,
+      unitIds: ['n-experimento'],
+      delta: { q: 10, r: 0 },
+    },
+  }));
+  assert.equal(moved.revision, 3);
+
+  const connected = structured(await client.callTool({
+    name: 'connect_items',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 3,
+      action: 'create',
+      from: { type: 'hex', id: 'n-pergunta' },
+      to: { type: 'hex', id: synthesisId },
+      label: 'orienta',
+      style: 'curve',
+      routing: { mode: 'assisted', bend: 0.4, advance: 0.35 },
+    },
+  }));
+  assert.equal(connected.revision, 4);
+  const relationId = connected.relation.relationId;
+
+  const fields = structured(await client.callTool({
+    name: 'design_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 4,
+      action: 'define_fields',
+      definitions: [
+        { key: 'etapa', label: 'Etapa', type: 'select', options: ['Descoberta', 'Teste', 'Síntese'] },
+        { key: 'intensidade', label: 'Intensidade', type: 'number' },
+      ],
+    },
+  }));
+  assert.equal(fields.revision, 5);
+
+  const enriched = structured(await client.callTool({
+    name: 'edit_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 5,
+      operations: [{ type: 'update_unit', unitId: 'n-pergunta', fields: { intensidade: 80 } }],
+    },
+  }));
+  assert.equal(enriched.revision, 6);
+
+  const rules = structured(await client.callTool({
+    name: 'design_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 6,
+      action: 'set_visual_rules',
+      rules: [{ field: 'intensidade', operator: 'gt', value: 50, color: '#C99068', label: 'Alta intensidade' }],
+    },
+  }));
+  assert.equal(rules.revision, 7);
+
+  const viewCreated = structured(await client.callTool({
+    name: 'design_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 7,
+      action: 'create_view',
+      fromViewId: mainViewId,
+      title: 'Maturidade × intensidade',
+      grammar: 'axes',
+    },
+  }));
+  assert.equal(viewCreated.revision, 8);
+  const axesViewId = viewCreated.design.viewId;
+
+  const configured = structured(await client.callTool({
+    name: 'design_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 8,
+      action: 'update_view',
+      viewId: axesViewId,
+      active: true,
+      preferences: { grid: false, hulls: false, heightField: 'intensidade' },
+      axes: {
+        x: { label: 'Maturidade', low: 'Emergente', high: 'Consolidada', min: 0, max: 100 },
+        y: { label: 'Intensidade', low: 'Baixa', high: 'Alta', min: 0, max: 100, field: 'intensidade' },
+      },
+    },
+  }));
+  assert.equal(configured.revision, 9);
+
+  const styled = structured(await client.callTool({
+    name: 'design_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 9,
+      action: 'style',
+      viewId: axesViewId,
+      unitStyles: [{ unitId: 'n-pergunta', color: '#A79DAE', icon: '🔎', mode: 'text', alt: 'Lupa indicando investigação' }],
+      territoryTitles: [{ territoryId: integrationId, x: 240, y: 160 }],
+      relationStyles: [{ relationId, hidden: false, routing: { bend: -0.3 } }],
+      annotationPositions: [{ annotationId, x: 320, y: 100 }],
+    },
+  }));
+  assert.equal(styled.revision, 10);
+
+  const final = structured(await client.callTool({
+    name: 'read_room', arguments: { accessKey: created.accessKey, roomId: created.roomId },
+  }));
+  assert.equal(final.project.meta.description, 'Um ciclo visual de investigação e aprendizagem.');
+  assert.equal(final.project.notes.length, 4);
+  assert.equal(final.project.memberships[synthesisId], integrationId);
+  assert.equal(final.project.relations.find(item => item.id === relationId).label, 'orienta');
+  assert.equal(final.project.annotations.find(item => item.id === annotationId).title, 'Como ler');
+  assert.equal(final.project.fieldDefs.length, 2);
+  assert.equal(final.project.visualRules[0].label, 'Alta intensidade');
+  assert.equal(final.project.activeView, axesViewId);
+  const axesView = final.project.views.find(item => item.id === axesViewId);
+  assert.equal(axesView.grammar, 'axes');
+  assert.equal(axesView.preferences.heightField, 'intensidade');
+  assert.equal(axesView.cellStyles['n-pergunta'].icon, '🔎');
+  assert.deepEqual(axesView.annotationPositions[annotationId], { x: 320, y: 100 });
+
+  const stale = await client.callTool({
+    name: 'edit_map',
+    arguments: {
+      accessKey: created.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 9,
+      operations: [{ type: 'update_metadata', description: 'Esta escrita está desatualizada.' }],
+    },
+  });
+  assert.equal(stale.isError, true);
+  assert.equal(stale.structuredContent.error.code, 'VERSION_CONFLICT');
+
+  const invitation = structured(await client.callTool({
+    name: 'create_invite', arguments: { accessKey: created.accessKey, roomId: created.roomId, role: 'reader' },
+  }));
+  const reader = structured(await client.callTool({
+    name: 'join_room', arguments: { invite: invitation.inviteUrl, displayName: 'Agente leitor' },
+  }));
+  const forbidden = await client.callTool({
+    name: 'move_units',
+    arguments: {
+      accessKey: reader.accessKey,
+      roomId: created.roomId,
+      expectedRevision: 10,
+      viewId: axesViewId,
+      unitIds: ['n-pergunta'],
+      axesDelta: { x: 0.05, y: 0.05 },
+    },
+  });
+  assert.equal(forbidden.isError, true);
 });
 
 test('build_room_map fills an invited empty room once and preserves existing work', async t => {

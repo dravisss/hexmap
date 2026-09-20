@@ -31,16 +31,39 @@ and remote changes never overwrite a local folder automatically.
 2. Preserve the distinction between source facts and agent interpretation.
 3. If the invited room is empty and the user asked for a complete map, use
    `build_room_map`, passing exactly the revision just read.
-4. For a bounded change to existing content, use `apply_command` with that same
-   `expectedRevision`.
-5. On `VERSION_CONFLICT` or `LEASE_DENIED`, read again and reconsider the
+4. Choose the smallest semantic tool that expresses the intention:
+   - `edit_map`: metadata, units and editorial annotations;
+   - `move_units`: spatial position in one reading;
+   - `organize_territory`: membership and territory content;
+   - `connect_items`: directional relations;
+   - `design_map`: readings, axes, fields, visual rules and per-reading style.
+5. Use `apply_command` only as a compatibility escape hatch for a capability the
+   semantic tools do not expose.
+6. On `VERSION_CONFLICT` or `LEASE_DENIED`, read again and reconsider the
    change. Do not retry blindly.
-6. Use `room_activity` to verify the accepted revision and actor.
+7. Use `room_activity` and a final `read_room` to verify the accepted revision,
+   actor and visible result.
 
-Prefer `project.mutate` for semantic content and structure. Use `cells.move` or
-`cells.moveAxes` only for an explicit spatial intention. The service validates
-the complete project, acquires the same leases as the UI, persists a receipt and
-broadcasts accepted effects to connected people and agents.
+Use `get_map_guide` when the visual grammar is unclear. Read
+`references/visual-composition.md` before composing or substantially redesigning
+a map. Read `references/tool-contract.md` for exact tool routing and examples.
+
+## Compose deliberately
+
+- Keep content, territory membership, position, relations and appearance as
+  separate decisions. Proximity does not imply membership; color does not imply
+  causality.
+- Build a coherent first map with `create_map`, then refine it from the returned
+  IDs. Do not manually guess IDs or coordinates.
+- Prefer a second reading when the same content needs another spatial argument.
+- Use annotations for framing and instructions, fields for structured meaning,
+  and visual rules for systematic emphasis.
+- Make small, reviewable mutations. After each accepted revision, continue from
+  that new revision.
+
+The service validates the complete project, acquires the same leases as the UI,
+persists a receipt and broadcasts accepted effects to connected people and
+agents.
 
 ## Authority
 
@@ -50,5 +73,5 @@ specific action immediately before calling the tool. Only an owner can create
 invites. Never use a recovery key unless the user explicitly asks to transfer
 room responsibility.
 
-Read `references/tool-contract.md` when constructing commands or connecting a
-new MCP client.
+The local Markdown workspace remains canonical when the user is working locally.
+Remote changes never silently write back into it.
