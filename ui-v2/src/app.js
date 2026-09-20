@@ -47,7 +47,7 @@ export class HexMapApp {
     catch (error) {
         this.local = null;
         recovery = { kind: 'unavailable', error };
-    } this.recovery = recovery; this.store = new Store(recovery.kind === 'recoverable' || recovery.kind === 'corrupt' ? emptyProject('Recuperação de rascunho') : legacyProject || demoProject()); this.persistSoon = debounce(() => this.persist(), 250); this.room = null; this.roomState = null; this.participants = []; this.roomParticipants = []; this.roomDrafts = null; this.saveRoomDraftSoon = debounce(() => { void this.saveRoomDraft(); }, 300); }
+    } this.recovery = recovery; this.store = new Store(recovery.kind === 'recoverable' || recovery.kind === 'corrupt' ? emptyProject('Recuperação de rascunho') : legacyProject || demoProject()); this.persistSoon = debounce(() => this.persist(), 250); this.room = null; this.roomState = null; this.participants = []; this.roomParticipants = []; this.roomLocks = []; this.shareAfterOpen = false; this.roomDrafts = null; this.saveRoomDraftSoon = debounce(() => { void this.saveRoomDraft(); }, 300); }
     get p() { return this.store.project; }
     get v() { return activeView(this.p); }
     get selectedEntity() { const s = this.ui.selection; return s ? getEntity(this.p, s.type, s.id) : null; }
@@ -67,14 +67,14 @@ export class HexMapApp {
         this.ui.space = false; }); document.addEventListener('input', e => this.input(e)); document.addEventListener('change', e => this.change(e)); document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'content-form')
         this.applyContent();
     else if (e.target.id === 'search-form')
-        this.openSearchResult(this.ui.searchIndex); }); const surface = $('#surface'); surface.addEventListener('pointerdown', e => this.pointerDown(e)); surface.addEventListener('pointermove', e => { this.pointerMove(e); this.hoverNote(e); }); surface.addEventListener('pointerleave', () => this.hideHover()); surface.addEventListener('focusin',e=>this.hoverNote(e)); surface.addEventListener('focusout',()=>this.hideHover()); surface.addEventListener('pointerup', e => this.pointerUp(e)); surface.addEventListener('pointercancel', () => this.cancelTransient()); surface.addEventListener('wheel', e => { if (e.target.closest('#inspector,button'))
+        this.openSearchResult(this.ui.searchIndex); }); const surface = $('#surface'); surface.addEventListener('pointerdown', e => this.pointerDown(e)); surface.addEventListener('pointermove', e => { this.pointerMove(e); this.hoverNote(e); }); surface.addEventListener('pointerleave', () => this.hideHover()); surface.addEventListener('focusin',e=>this.hoverNote(e)); surface.addEventListener('focusout',()=>this.hideHover()); surface.addEventListener('pointerup', e => { void this.pointerUp(e); }); surface.addEventListener('pointercancel', () => this.cancelTransient()); surface.addEventListener('wheel', e => { if (e.target.closest('#inspector,button'))
         return; e.preventDefault(); const rect = surface.getBoundingClientRect(); this.zoom(Math.exp(-e.deltaY * .0014), e.clientX - rect.left, e.clientY - rect.top); }, { passive: false }); surface.addEventListener('dblclick', e => { const g = e.target.closest('[data-entity]'); if (g && this.ui.tool === 'move' && g.dataset.entity !== 'relation')
         this.openReader(g.dataset.entity, g.dataset.id); }); surface.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files'))
         e.preventDefault(); }); surface.addEventListener('drop', e => { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.every(f => /\.md$/i.test(f.name)))
         this.importMarkdown(files);
     else if (files[0])
         this.importFile(files[0]); }); $('#project-input').addEventListener('change', e => { const f = e.target.files[0]; if (f)
-        this.importFile(f); e.target.value = ''; }); $('#markdown-input').addEventListener('change', e => { this.importMarkdown([...e.target.files]); e.target.value = ''; }); $('#image-input').addEventListener('change', e => { const f = e.target.files[0]; if (f)
+        this.importFile(f); else this.shareAfterOpen = false; e.target.value = ''; }); $('#markdown-input').addEventListener('change', e => { this.importMarkdown([...e.target.files]); e.target.value = ''; }); $('#image-input').addEventListener('change', e => { const f = e.target.files[0]; if (f)
         this.importImage(f); e.target.value = ''; }); const modal = $('#modal'); modal.addEventListener('cancel', e => { e.preventDefault(); this.closeDialog(); }); modal.addEventListener('click', e => { if (e.target === modal) {
         const r = modal.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
@@ -104,7 +104,7 @@ export class HexMapApp {
     renderSidebar() { const p = this.p; const expanded = this.ui.indexExpanded; const s = this.ui.selection; const sidebar = $('#sidebar'), workspace = $('#workspace'); const collapsed = this.ui.sidebarCollapsed && innerWidth > 960; workspace.classList.toggle('sidebar-collapsed', collapsed); sidebar.classList.toggle('mobile-open', this.ui.sidebarOpen); sidebar.setAttribute('aria-hidden', String(collapsed)); sidebar.inert = collapsed; sidebar.innerHTML = `<div class="sidebar-title"><button type="button" class="sidebar-collapse" data-action="collapse-sidebar" aria-label="Recolher índice do atlas" title="Recolher índice do atlas">${icon('chevron', 14)}</button><div class="eyebrow">Caderno de investigação</div><h1>${esc(p.meta.title)}</h1><p>${esc(p.meta.description || 'Uma superfície para desenvolver ideias, investigar relações e construir outras leituras.')}</p></div><div class="index-tabs" role="tablist" aria-label="Navegação do projeto"><button role="tab" id="nav-index" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'index'}" data-action="sidebar-tab" data-tab="index">Índice do atlas</button><button role="tab" id="nav-views" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'views'}" data-action="sidebar-tab" data-tab="views">Leituras <span class="muted">${p.views.length}</span></button></div><div class="index-scroll" id="nav-panel" role="tabpanel" aria-labelledby="nav-${this.ui.sidebarTab}">${this.ui.sidebarTab === 'index' ? `<div class="index-label"><span>Territórios</span><span>${String(p.clusters.length).padStart(2, '0')}</span></div>${p.clusters.map((c, i) => `<div class="index-group"><div class="index-group-head"><button class="index-item ${s?.type === 'cluster' && s.id === c.id ? 'is-active' : ''}" data-action="entity" data-type="cluster" data-id="${esc(c.id)}" aria-label="Abrir território ${esc(c.title)}"><span class="index-number">${String(i + 1).padStart(2, '0')}</span><i class="index-swatch" style="background:${c.color}"></i><span class="index-name">${esc(c.title)}</span><span class="index-count">${members(p, c.id).length}</span></button><button class="index-expander" data-action="expand-group" data-id="${esc(c.id)}" aria-expanded="${expanded.has(c.id)}" aria-label="${expanded.has(c.id) ? 'Ocultar' : 'Mostrar'} unidades de ${esc(c.title)}">${icon(expanded.has(c.id) ? 'down' : 'chevron', 13)}</button></div>${expanded.has(c.id) ? `<div class="index-children">${members(p, c.id).map(n => `<button class="index-child ${s?.id === n.id ? 'is-active' : ''}" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${esc(n.title)}</button>`).join('')}</div>` : ''}</div>`).join('')}${p.notes.some(n => !p.memberships[n.id]) ? `<div class="index-label" style="margin-top:21px"><span>Sem grupo</span><span>${p.notes.filter(n => !p.memberships[n.id]).length}</span></div>${p.notes.filter(n => !p.memberships[n.id]).slice(0, 100).map(n => `<button class="index-child" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${icon('hex', 13)}${esc(n.title)}</button>`).join('')}` : ''}${p.annotations.length ? `<div class="index-label" style="margin-top:24px"><span>À margem</span><span>${p.annotations.length}</span></div>${p.annotations.slice(0, 40).map(a => `<button class="index-child" data-action="entity" data-type="annotation" data-id="${esc(a.id)}">${icon('text', 14)}${esc(a.title)}</button>`).join('')}` : ''}${!p.notes.length ? `<p class="fine-print" style="padding:6px 12px">O atlas ainda está vazio. Crie uma unidade no papel ou traga suas notas Markdown.</p>` : ''}<div style="margin:18px 9px 0">${btn('search', 'Explorar todo o projeto', 'search', 'small quiet')}</div>` : `<div class="index-label"><span>O mesmo conteúdo, outras leituras</span></div>${p.views.map((v, i) => `<button class="view-item ${v.id === p.activeView ? 'is-active' : ''}" data-action="switch-view" data-id="${esc(v.id)}"><span class="eyebrow" style="font-size:8px">LEITURA ${String(i + 1).padStart(2, '0')} ${v.id === p.activeView ? '· ATUAL' : ''}</span><strong>${esc(v.title)}</strong><small>${GRAMMARS[v.grammar]} · ${p.notes.length} notas compartilhadas</small></button>`).join('')}${btn('new-view', 'Nova leitura', 'plus', 'secondary small', `style="width:100%;margin-top:5px"`)}`}</div><div class="sidebar-footer"><div class="ownership">${icon('shield', 20)}<div><strong>Seu mapa. Seus arquivos.</strong><span>Markdown aberto. Nenhuma conta.<br>Conhecimento que continua seu.</span></div></div><div class="footer-links">${btn('help', 'Como usar')}${btn('audit', 'Verificar mapa')}${btn('sidebar-close', 'Fechar', '', 'sidebar-close', `style="${innerWidth > 960 ? 'display:none' : ''}"`)}</div></div>`; }
     renderMapbar() { const v = this.v; $('#mapbar').innerHTML = `<div class="mapbar-left">${iconButton('toggle-sidebar', 'Abrir índice do atlas', 'index', 'class="mobile-index-toggle"').replace('class="icon-btn"', 'class="icon-btn mobile-index-toggle"')}<div class="eyebrow">Leitura ${String(this.p.views.indexOf(v) + 1).padStart(2, '0')}</div><div class="grammars" role="group" aria-label="Gramática visual">${Object.entries(GRAMMARS).map(([key, label]) => `<button type="button" data-action="grammar" data-grammar="${key}" aria-pressed="${v.grammar === key}" ${this.ui.presentation ? 'disabled' : ''}>${label}</button>`).join('')}</div></div><div class="mapbar-right"><div class="projection-switch" role="group" aria-label="Projeção do mesmo mapa"><button data-action="projection" data-mode="2d" aria-pressed="${this.ui.projection === '2d'}">2D</button><button data-action="projection" data-mode="3d" aria-pressed="${this.ui.projection === '3d'}">${icon('cube', 13)}3D</button></div>${iconButton('view-settings', 'Ajustar esta leitura', 'settings').replace('class="icon-btn"', 'class="icon-btn view-settings"')}</div>`; }
     renderTools() { const readonly = this.ui.presentation; $('#tools').innerHTML = `${readonly ? '' : `<div class="toolbelt" role="toolbar" aria-label="Ferramentas do mapa">${Object.entries(TOOLS).map(([key, t], i) => `${i === 2 ? '<span class="separator"></span>' : ''}<button type="button" data-action="tool" data-tool="${key}" aria-label="${t.label} (${t.key})" title="${t.label} (${t.key})" aria-pressed="${this.ui.tool === key}">${icon(t.icon, 19)}<span class="tool-label">${t.label}</span><kbd>${t.key}</kbd></button>`).join('')}</div>`}<div class="zoom-controls" role="toolbar" aria-label="Navegação espacial">${iconButton('zoom-out', 'Afastar', 'minus').replace('icon-btn', 'icon-btn zoom-minus')}<span id="zoom-value" class="zoom-value">${Math.round(this.camera.zoom * 100)}%</span>${iconButton('zoom-in', 'Aproximar', 'plus')}${iconButton('fit', 'Enquadrar mapa (F)', 'fit').replace('icon-btn', 'icon-btn fit-button')}</div>${!readonly && this.v.grammar !== 'axes' ? `<div class="map-legend"><div class="legend-dots">${this.p.clusters.slice(0, 6).map(c => `<i style="background:${c.color}"></i>`).join('')}</div><span>${this.p.clusters.length} grupos semânticos</span></div>` : ''}`; $('#presentation-exit').innerHTML = readonly ? `<div class="presentation-exit"><span class="badge">SOMENTE LEITURA</span>${btn('presentation', 'Sair da apresentação', 'close', 'small')}<kbd>Esc</kbd></div>` : ''; }
-    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Bundle · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${relationName(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${esc(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : esc(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
+    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Bundle · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${relationName(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${esc(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : esc(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
     announce(s) { $('#live-region').textContent = s; }
     toast(message, type = '', duration = 4400) { const el = document.createElement('div'); el.className = 'toast ' + type; el.innerHTML = `${icon(type === 'error' ? 'warning' : type === 'success' ? 'check' : 'book', 17)}<span>${esc(message)}</span>`; $('#toasts').append(el); setTimeout(() => el.remove(), duration); this.announce(message); }
     fail(error) { console.error(error); this.toast(error.message || String(error), 'error', 7500); if (error.diagnostics?.length)
@@ -250,6 +250,8 @@ export class HexMapApp {
     } this.fit(box); }
     zoom(factor, x = null, y = null) { const { width, height } = this.dimensions(); x ??= width / 2; y ??= height / 2; const old = this.camera.zoom, next = clamp(old * factor, .14, 3); this.camera.x = x - (x - this.camera.x) * next / old; this.camera.y = y - (y - this.camera.y) * next / old; this.camera.zoom = next; this.renderMap(); }
     scheduleMapRender(){if(this.mapFrame)return;this.mapFrame=requestAnimationFrame(()=>{this.mapFrame=null;this.renderMap();});}
+    lockForNotes(ids = []) { return this.roomLocks.find(lock => ids.some(id => lock.resources.includes(`note:${id}`))) || null; }
+    lockMap() { const result = new Map(); for (const lock of this.roomLocks) for (const resource of lock.resources) if (resource.startsWith('note:')) result.set(resource.slice(5), lock); return result; }
     renderMap() {
         const surface=$('#surface'); if(!surface)return;
         const focus=document.activeElement;
@@ -268,7 +270,7 @@ export class HexMapApp {
             this.completeRoutes=routeRelations(scene,relations,this.routeCache);this.routeScene=scene;this.routeSelection=routeKey;
         }
         const transient=this.ui.drag?.moved?this.ui.drag:this.ui.pending?.drag;
-        const {html,routes}=sceneSVG(scene,{selected:this.ui.selected,selection:this.ui.selection,connection:this.ui.connection,projection:this.ui.projection,zoom:this.camera.zoom,interactive:true,routeCache:this.routeCache,focusGroup:this.ui.focusGroup,previewIds:!is3?(transient?.ids||[]):[],routes:this.completeRoutes});
+        const {html,routes}=sceneSVG(scene,{selected:this.ui.selected,selection:this.ui.selection,connection:this.ui.connection,projection:this.ui.projection,zoom:this.camera.zoom,interactive:true,routeCache:this.routeCache,focusGroup:this.ui.focusGroup,previewIds:!is3?(transient?.ids||[]):[],routes:this.completeRoutes,locks:this.lockMap()});
         this.routes=routes;
         const glcanvas=$('#gl-canvas');
         if(is3) {
@@ -327,7 +329,8 @@ export class HexMapApp {
         this.toast('Aplique ou cancele o formulário antes de trocar de ferramenta.', 'info');
         return;
     } this.cancelTransient(false); this.ui.connection = null; this.ui.tool = tool; this.ui.orbit=false; this.renderTools(); this.renderMap(); this.renderStatus(); this.announce(`${TOOLS[tool].label}. ${tool === 'connect' ? 'Selecione a origem e depois o destino.' : tool === 'create' ? 'Clique em um lugar vazio.' : ''}`); }
-    cancelTransient(notify = true) { const had = Boolean(this.ui.pending || this.ui.drag?.moved); this.ui.pending = null; this.ui.drag = null; this.ui.pinch = null; this.pointers.clear(); if ($('#surface'))
+    cancelTransient(notify = true) { const had = Boolean(this.ui.pending || this.ui.drag?.moved); const heldRoomLease = Boolean(this.ui.pending?.drag?.roomLease || this.ui.drag?.roomLease); this.ui.pending = null; this.ui.drag = null; this.ui.pinch = null; this.pointers.clear(); if (heldRoomLease && this.room)
+        void this.room.endEdit(); if ($('#surface'))
         $('#surface').classList.remove('is-dragging'); if ($('#transient-layer'))
         $('#transient-layer').innerHTML = ''; if ($('#canvas-overlays'))
         this.renderOverlays(); if(had && this.ui.projection==='3d')this.renderMap(); if (had && notify)
@@ -405,7 +408,33 @@ export class HexMapApp {
         }
         else if (this.ui.tool !== 'move')
             kind = 'click';
-    } if(this.ui.orbit&&this.ui.projection==='3d'&&!this.ui.space){kind='orbit';data.camera3D={...CAMERA};data.pivot=unproject3D({x:(this.dimensions().width/2-this.camera.x)/this.camera.zoom,y:(this.dimensions().height/2-this.camera.y)/this.camera.zoom});} data.kind = kind; data.ids = ids; this.ui.drag = data; }
+    } if(this.ui.orbit&&this.ui.projection==='3d'&&!this.ui.space){kind='orbit';data.camera3D={...CAMERA};data.pivot=unproject3D({x:(this.dimensions().width/2-this.camera.x)/this.camera.zoom,y:(this.dimensions().height/2-this.camera.y)/this.camera.zoom});} data.kind = kind; data.ids = ids; if (kind === 'cells' && this.room) {
+        const locked = this.lockForNotes(ids);
+        if (locked) {
+            data.kind = 'locked';
+            data.lock = locked;
+            data.lockWarned = true;
+            this.toast(`“${locked.displayName}” está editando esta unidade.`, 'info');
+            this.ui.drag = data;
+            return;
+        }
+        data.roomLease = true;
+        data.leasePromise = this.room.beginEdit(ids.map(id => `note:${id}`)).then(() => {
+            data.leaseAcquired = true;
+            return true;
+        }).catch(error => {
+            data.leaseError = error;
+            if (error.code !== 'EDIT_CANCELLED') {
+                if (this.ui.drag === data) {
+                    this.ui.drag = null;
+                    this.pointers.delete(e.pointerId);
+                    this.renderMap();
+                }
+                this.fail(error);
+            }
+            return false;
+        });
+    } this.ui.drag = data; }
     pointerMove(e) { const pointer = this.pointers.get(e.pointerId); if (pointer) {
         pointer.x = e.clientX;
         pointer.y = e.clientY;
@@ -418,7 +447,7 @@ export class HexMapApp {
         return;
     } const d = this.ui.drag; if (!d || d.pointerId !== e.pointerId)
         return; const distance = Math.hypot(e.clientX - d.startX, e.clientY - d.startY); if (distance < 5 && !d.moved)
-        return; d.moved = true; if(d.kind==='orbit'){setCamera3D({yaw:d.camera3D.yaw+(e.clientX-d.startX)*.005,tilt:d.camera3D.tilt-(e.clientY-d.startY)*.004});const pt=project3D(d.pivot),size=this.dimensions();this.camera.x=size.width/2-pt.x*this.camera.zoom;this.camera.y=size.height/2-pt.y*this.camera.zoom;this.scheduleMapRender();return;} d.currentWorld = this.worldAt(e.clientX, e.clientY, d.baseZ||0); if (d.kind === 'click' && !d.clickEntity) {
+        return; d.moved = true; if (d.kind === 'locked') { if (!d.lockWarned) { d.lockWarned = true; this.toast(`“${d.lock.displayName}” está editando esta unidade.`, 'info'); } return; } if(d.kind==='orbit'){setCamera3D({yaw:d.camera3D.yaw+(e.clientX-d.startX)*.005,tilt:d.camera3D.tilt-(e.clientY-d.startY)*.004});const pt=project3D(d.pivot),size=this.dimensions();this.camera.x=size.width/2-pt.x*this.camera.zoom;this.camera.y=size.height/2-pt.y*this.camera.zoom;this.scheduleMapRender();return;} d.currentWorld = this.worldAt(e.clientX, e.clientY, d.baseZ||0); if (d.kind === 'click' && !d.clickEntity) {
         d.kind = 'pan';
     } if (d.kind === 'pan') {
         this.camera.x = d.startCamera.x + e.clientX - d.startX;
@@ -434,7 +463,7 @@ export class HexMapApp {
         }
     } if (d.kind === 'resize')
         d.newWidth = clamp(d.width + (this.ui.projection==='3d'?(e.clientX-d.startX)/this.camera.zoom:d.currentWorld.x-d.startWorld.x), 80, 2000); $('#surface').classList.add('is-dragging'); if(this.ui.projection==='3d'&&d.kind==='cells')this.scheduleMapRender();else{this.renderOverlays();this.drawTransient();} }
-    pointerUp(e) {
+    async pointerUp(e) {
         this.pointers.delete(e.pointerId);
         if (this.ui.pinch) {
             if (this.pointers.size < 2)
@@ -450,7 +479,11 @@ export class HexMapApp {
             $('#surface').releasePointerCapture(e.pointerId);
         }
         catch { }
+        if (d.roomLease && !await d.leasePromise)
+            return;
         if (!d.moved) {
+            if (d.roomLease)
+                await this.room.endEdit();
             if(d.kind==='orbit'){this.renderMap();return;}
             if (d.clickEntity) {
                 if (this.ui.tool === 'connect' && !this.ui.presentation)
@@ -470,7 +503,7 @@ export class HexMapApp {
             }
             return;
         }
-        if (d.kind === 'pan' || d.kind === 'click' || d.kind === 'orbit') {
+        if (d.kind === 'pan' || d.kind === 'click' || d.kind === 'orbit' || d.kind === 'locked') {
             this.renderMap();
             return;
         }
@@ -982,7 +1015,7 @@ export class HexMapApp {
     openPublish() { const external = externalImages(this.p); this.dialog('Levar o atlas para outros lugares', `<p class="dialog-intro">Compartilhe uma leitura ou entregue os arquivos para que outra pessoa continue o trabalho.</p><div class="file-actions">${fileAction('export-html', 'Página de leitura', 'HTML completo, com mapa, busca e documentos. Sem editor, servidor ou API de escrita.', 'book', 'SOMENTE LEITURA')}${fileAction('export-svg', 'Mapa vetorial acessível', 'SVG com títulos, descrições, relações e anotações. Pronto para navegador e documentos.', 'image', 'VETORIAL')}${fileAction('export-bundle', 'Bundle portátil', 'ZIP com Markdown, YAML, assets e leituras. Editável no HexMap e fora dele.', 'folder', 'EDITÁVEL')}${fileAction('export-json', 'JSON completo', 'Uma cópia estruturada de todo o projeto, incluindo textos e imagens.', 'download', 'EDITÁVEL')}${fileAction('presentation', 'Apresentar o mapa', 'O mesmo atlas sem controles de edição. Busca, leitura e navegação permanecem.', 'expand', 'AO VIVO')}</div>${external.length ? `<div class="notice"><strong>${external.length} referência(s) a imagens externas.</strong> Não serão baixadas. A publicação preserva as referências como texto; incorpore imagens locais para torná-las visíveis e autocontidas.</div>` : '<p class="fine-print">Nenhuma dependência de imagem externa encontrada. As mídias incorporadas acompanham o projeto.</p>'}<p class="fine-print">A publicação usa a leitura atual: ${esc(this.v.title)}. Ela não altera os arquivos originais.</p>`, { kind: 'publish', eyebrow: 'Publicar sem servidor' }); }
     routeFromLocation() {
         if (location.pathname === '/salas/nova') {
-            void this.openShare();
+            this.openRoomSource();
             return true;
         }
         const roomMatch = location.pathname.match(/^\/salas\/([^/]+)$/);
@@ -1003,6 +1036,11 @@ export class HexMapApp {
         }
         return false;
     }
+    openRoomSource() {
+        const folders = typeof window.showDirectoryPicker === 'function';
+        const current = this.p['x-demo'] ? 'a demonstração aberta' : `“${this.p.meta.title}”`;
+        this.dialog('Qual mapa vai para a sala?', `<p class="dialog-intro">Abra o projeto que está no seu computador antes de criar a sala. O navegador funciona como ponte segura: você escolhe os arquivos aqui e só a cópia confirmada é enviada.</p><div class="file-actions">${fileAction('room-open-folder', 'Abrir uma pasta do computador', folders ? 'Ler Markdown, manifest e leituras diretamente da pasta local.' : 'Este navegador não oferece acesso a pastas; use um bundle portátil.', 'folder', folders ? 'RECOMENDADO' : 'INDISPONÍVEL', folders ? '' : 'disabled')}${fileAction('room-import-project', 'Abrir bundle ou JSON', 'Escolher um projeto portátil salvo no computador.', 'download', 'LOCAL')}${fileAction('room-use-current', this.p['x-demo'] ? 'Usar a demonstração atual' : 'Usar o mapa já aberto', `Continuar com ${esc(current)}. Nada será enviado antes da confirmação final.`, 'connect', this.p['x-demo'] ? 'DEMONSTRAÇÃO' : 'ABERTO')}</div><div class="notice info"><strong>A pasta não vira uma pasta na nuvem.</strong> A sala recebe uma cópia independente. Para trazer mudanças locais futuras, abra o projeto novamente e crie outra sala; para levar mudanças da sala ao computador, exporte uma cópia.</div>`, { kind: 'room-source', eyebrow: 'Colaboração opcional · projeto local primeiro', footer: btn('close-dialog', 'Continuar sem compartilhar', '', 'secondary') });
+    }
     async connectRoom(roomId) {
         this.source = { kind: 'room', name: roomId };
         this.roomState = { state: 'connecting', revision: 0 };
@@ -1012,6 +1050,7 @@ export class HexMapApp {
             onSnapshot: (project, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'syncing' }; this.store.replace(this.roomProject(project)); requestAnimationFrame(() => { draft ? this.restoreRoomDraft(draft) : this.fit(); }); },
             onAccepted: (project, _event, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'ready' }; this.store.replace(this.roomProject(project)); if (draft) requestAnimationFrame(() => this.restoreRoomDraft(draft)); },
             onPresence: participants => { this.participants = participants; this.renderStatus(); void this.loadRoomParticipants(); },
+            onLocks: locks => { this.roomLocks = locks.filter(lock => lock.actorId !== this.room?.actorId); this.renderMap(); this.renderStatus(); },
             onError: error => this.fail(error),
         });
         try {
@@ -1373,8 +1412,14 @@ export class HexMapApp {
         }
         this.replaceProject(p, source);
         this.toast('Projeto validado e aberto. O arquivo original não foi alterado.', 'success');
+        if (this.shareAfterOpen) {
+            this.shareAfterOpen = false;
+            this.setBusy(false);
+            await this.openShare();
+        }
     }
     catch (e) {
+        this.shareAfterOpen = false;
         this.fail(e);
         this.openImportError(e);
     }
@@ -1434,8 +1479,10 @@ export class HexMapApp {
     async openFolder() { if (this.ui.presentation)
         return; if (!window.showDirectoryPicker)
         return this.folderUnavailable(); try {
-        if (!await this.guardReplacement())
+        if (!await this.guardReplacement()) {
+            this.shareAfterOpen = false;
             return;
+        }
         this.closeDialog();
         const handle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'hexmap-project' });
         const session = new FolderSession(new BrowserFolderAdapter(handle));
@@ -1444,6 +1491,11 @@ export class HexMapApp {
             const p = await session.open();
             this.replaceProject(p, { kind: 'folder', name: handle.name }, session);
             this.toast('Pasta conectada. Os arquivos continuam no seu computador.', 'success');
+            if (this.shareAfterOpen) {
+                this.shareAfterOpen = false;
+                this.setBusy(false);
+                await this.openShare();
+            }
         }
         catch (e) {
             const pending = await session.pending().catch(() => null);
@@ -1457,6 +1509,7 @@ export class HexMapApp {
         }
     }
     catch (e) {
+        this.shareAfterOpen = false;
         if (e.name !== 'AbortError') {
             this.fail(e);
             this.openImportError(e);
@@ -1562,6 +1615,14 @@ export class HexMapApp {
                 case 'template': return this.chooseTemplate(b.dataset.template);
                 case 'publish': return this.openPublish();
                 case 'share': return this.openShare();
+                case 'room-open-folder':
+                    this.shareAfterOpen = true;
+                    return this.openFolder();
+                case 'room-import-project':
+                    this.shareAfterOpen = true;
+                    $('#project-input').click();
+                    return;
+                case 'room-use-current': return this.openShare();
                 case 'participants': return this.openParticipants();
                 case 'create-room': return this.createRoom();
                 case 'create-invite': return this.createInvite();
@@ -1959,6 +2020,10 @@ export class HexMapApp {
                     this.replaceProject(p, { kind: 'legacy', name: old.name });
                     this.legacyPending = null;
                     this.toast('Migração explícita concluída. Original preservado como backup.', 'success');
+                    if (this.shareAfterOpen) {
+                        this.shareAfterOpen = false;
+                        await this.openShare();
+                    }
                     return;
                 }
                 case 'convert-wikilinks': {

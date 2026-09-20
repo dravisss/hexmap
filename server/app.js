@@ -105,6 +105,25 @@ export async function createServer(options = {}) {
                 send(connection.socket, message, options);
     }
 
+    function activeLeaseMessage(roomId) {
+        const roomSet = roomConnections(roomId);
+        const locks = leases.list(roomId).map(lease => {
+            const holder = [...roomSet].find(item => item.connectionId === lease.connectionId);
+            return {
+                actorId: lease.actorId,
+                displayName: holder?.membership.displayName || 'Outra pessoa',
+                color: holder?.membership.color || '#8D7759',
+                resources: lease.resources,
+                expiresAt: lease.expiresAt,
+            };
+        });
+        return { type: 'lease.changed', protocolVersion: PROTOCOL_VERSION, locks };
+    }
+
+    function broadcastLeases(roomId) {
+        broadcast(roomId, activeLeaseMessage(roomId), item => item.ready, { ephemeral: true });
+    }
+
     function schedulePresence(roomId) {
         if (presenceTimers.has(roomId))
             return;
@@ -404,6 +423,7 @@ export async function createServer(options = {}) {
                     }
                     connection.ready = true;
                     send(socket, { type: 'room.changed', protocolVersion: PROTOCOL_VERSION, state: membership.roomState, revision: membership.revision });
+                    send(socket, activeLeaseMessage(roomId), { ephemeral: true });
                     return;
                 }
                 if (!connection.ready)
@@ -413,15 +433,18 @@ export async function createServer(options = {}) {
                         fail('PERMISSION_DENIED', 'Seu acesso é somente leitura.', 403);
                     const lease = leases.acquire({ roomId, actorId: membership.actorId, connectionId, resources: message.resources });
                     send(socket, { type: 'lease.granted', protocolVersion: PROTOCOL_VERSION, requestId: message.requestId, lease });
+                    broadcastLeases(roomId);
                     return;
                 }
                 if (message.type === 'lease.renew') {
                     const lease = leases.renew({ roomId, actorId: membership.actorId, connectionId, lease: message.lease });
                     send(socket, { type: 'lease.granted', protocolVersion: PROTOCOL_VERSION, lease });
+                    broadcastLeases(roomId);
                     return;
                 }
                 if (message.type === 'lease.release') {
-                    leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease });
+                    if (leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease }))
+                        broadcastLeases(roomId);
                     return;
                 }
                 if (message.type === 'command.submit') {
@@ -454,8 +477,10 @@ export async function createServer(options = {}) {
 
         socket.on('message', raw => { void handle(raw); });
         socket.on('close', () => {
-            leases.releaseConnection(roomId, connectionId);
+            const releasedLease = leases.releaseConnection(roomId, connectionId);
             roomSet.delete(connection);
+            if (releasedLease)
+                broadcastLeases(roomId);
             schedulePresence(roomId);
             if (!roomSet.size)
                 connections.delete(roomId);

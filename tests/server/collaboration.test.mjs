@@ -179,6 +179,15 @@ test('two clients share a leased movement, idempotent receipt and durable restar
 
   ownerSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'owner-lease', resources: ['note:autonomy'] });
   const granted = await ownerSocket.wait('lease.granted', message => message.requestId === 'owner-lease');
+  const visibleLock = await editorSocket.wait('lease.changed', message => message.locks.some(lock => lock.resources.includes('note:autonomy')));
+  const ownerMembership = app.hexmap.rooms.membership(created.room.roomId, creator.session.principalId);
+  assert.deepEqual(visibleLock.locks.find(lock => lock.resources.includes('note:autonomy')), {
+    actorId: created.room.actorId,
+    displayName: 'Ravi',
+    color: ownerMembership.color,
+    resources: ['note:autonomy'],
+    expiresAt: granted.lease.expiresAt,
+  });
   editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-lease', resources: ['note:autonomy'] });
   const denied = await editorSocket.wait('error', message => message.code === 'LEASE_DENIED');
   assert.equal(denied.code, 'LEASE_DENIED');
@@ -243,7 +252,10 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   await staleSocket.wait('sync.plan');
   assert.equal(staleWelcome.revision, 1);
 
+  editorSocket.messages = [];
   ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence } });
+  const releasedLock = await editorSocket.wait('lease.changed', message => !message.locks.some(lock => lock.resources.includes('note:autonomy')));
+  assert.equal(releasedLock.locks.some(lock => lock.resources.includes('note:autonomy')), false);
   editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-content', resources: ['note:autonomy'] });
   const contentLease = await editorSocket.wait('lease.granted', message => message.requestId === 'editor-content');
   const titled = structuredClone(created.project);

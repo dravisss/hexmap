@@ -11,7 +11,7 @@ const entityAttrs = (type, id, label, selected = false) => `data-entity="${type}
 function routePath(r, project) { if (!project)
     return r.d; const a = project(r.a), b = project(r.b); if (r.effective === 'edge')
     return `M${a.x},${a.y}L${b.x},${b.y}`; const c1 = project(r.c1), c2 = project(r.c2); return `M${a.x},${a.y}C${c1.x},${c1.y} ${c2.x},${c2.y} ${b.x},${b.y}`; }
-export function sceneSVG(scene, { selected = [], selection = null, connection = null, projection = '2d', zoom = 1, interactive = true, showAll = false, routeCache = new Map(), focusGroup = null, previewIds = [], routes: givenRoutes = null } = {}) {
+export function sceneSVG(scene, { selected = [], selection = null, connection = null, projection = '2d', zoom = 1, interactive = true, showAll = false, routeCache = new Map(), focusGroup = null, previewIds = [], routes: givenRoutes = null, locks = new Map() } = {}) {
     const p = scene.project, v = scene.view, is3 = projection === '3d';
     const proj = is3 ? project3D : p => p;
     const selectedSet = new Set(selected);
@@ -82,6 +82,8 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
     for (const c of (is3 ? [...scene.cells].sort((a,b)=>project3D({x:a.px,y:a.py},semanticHeight(scene,a)).depth-project3D({x:b.px,y:b.py},semanticHeight(scene,b)).depth) : scene.cells)) {
         const selected = selectedSet.has(c.id) || c.clusterId === groupSelected;
         const conn = connection?.type === 'hex' && connection.id === c.id;
+        const lock = locks.get(c.id);
+        const lockColor = safeColor(lock?.color) ? lock.color : '#8D7759';
         const relevant = visibleCells.has(c.id);
         if (!relevant && is3)
             continue;
@@ -89,8 +91,9 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         const point = is3 ? project3D({ x: c.px, y: c.py }, z) : { x: c.px, y: c.py };
         const coords = hexPoints(c.px, c.py, is3 ? TILE_TOP_RADIUS : HEX - 3).map(a => is3 ? project3D(a, z) : a);
         const opacity = previewIds.includes(c.id) ? .38 : relevant ? 1 : .18;
-        const attrs = interactive && relevant ? entityAttrs('hex', c.id, `${c.title}. ${c.clusterId ? scene.groupMap.get(c.clusterId)?.title : 'Sem grupo'}. ${c.summary}`, selected) : `data-read="${esc(c.id)}"`;
-        html += `<g ${attrs} class="hex-unit ${selected ? 'is-selected' : ''} ${conn ? 'is-origin' : ''}" opacity="${opacity}" data-q="${c.q}" data-r="${c.r}"><title>${esc(c.title)}${c.summary ? ' — ' + esc(c.summary) : ''}</title>`;
+        const lockLabel = lock ? ` Em edição por ${lock.displayName}.` : '';
+        const attrs = interactive && relevant ? entityAttrs('hex', c.id, `${c.title}. ${c.clusterId ? scene.groupMap.get(c.clusterId)?.title : 'Sem grupo'}. ${c.summary}${lockLabel}`, selected) : `data-read="${esc(c.id)}"`;
+        html += `<g ${attrs} class="hex-unit ${selected ? 'is-selected' : ''} ${conn ? 'is-origin' : ''} ${lock ? 'is-locked' : ''}" opacity="${opacity}" data-q="${c.q}" data-r="${c.r}"><title>${esc(c.title)}${c.summary ? ' — ' + esc(c.summary) : ''}${lock ? ` · Em edição por ${esc(lock.displayName)}` : ''}</title>`;
         if (!is3)
             html += `<polygon class="hex-paper" points="${pointString(coords)}" fill="#FFFDF8" stroke="${selected || conn ? '#327FCE' : c.appearance.color}" stroke-width="${selected || conn ? 2.8 : 1.2}" filter="url(#paper-shadow)"/><polygon points="${pointString(coords)}" fill="${c.appearance.color}" fill-opacity=".145" pointer-events="none"/>`;
         else {
@@ -124,6 +127,11 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         else if ((selected || conn) && !v.preferences.labels) html += `<circle cx="${point.x}" cy="${point.y}" r="5" fill="#327FCE"/>`;
         if (selected)
             html += `<circle cx="${point.x}" cy="${point.y + Math.min(...relative.map(p=>p.y)) + 5}" r="4" fill="#327FCE" stroke="#FFFDF8" stroke-width="1.5" pointer-events="none"/>`;
+        if (lock) {
+            const badgeX = point.x + (is3 ? 28 : 43), badgeY = point.y - (is3 ? 25 : 38);
+            const initial = String(lock.displayName || '?').trim().charAt(0).toUpperCase() || '?';
+            html += `<g class="lease-badge" pointer-events="none" aria-hidden="true"><circle cx="${badgeX}" cy="${badgeY}" r="12" fill="${lockColor}" stroke="#FFFDF8" stroke-width="2"/><text x="${badgeX}" y="${badgeY + 4}" text-anchor="middle">${esc(initial)}</text></g>`;
+        }
         html += '</g>';
     }
     html += deferredEdges;

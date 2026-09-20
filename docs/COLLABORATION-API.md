@@ -2,6 +2,12 @@
 
 O editor local permanece o produto canônico. Uma sala é uma cópia explícita e independente, servida pelo mesmo núcleo de domínio. O serviço nunca observa nem sincroniza a pasta original.
 
+## Do projeto local para uma sala
+
+O endereço hospedado é a ponte de publicação. Depois da ativação, `/salas/nova` exige que a pessoa escolha uma pasta local, um bundle/JSON do computador ou, explicitamente, o mapa já aberto. O navegador lê e valida o projeto com os mesmos adaptadores locais; somente ao confirmar **Criar sala** envia a representação serializada ao serviço.
+
+Abrir o editor como `file://` continua plenamente suportado para trabalho local, mas essa origem não recebe nem reutiliza o cookie seguro do serviço. Para compartilhar um projeto criado ali, abra `https://hexmap.org-agents.work`, escolha a pasta ou o bundle e crie a sala. A pasta original não é sincronizada depois disso; exportar uma revisão produz novamente uma cópia local independente.
+
 ## Estados e autoridade
 
 - `RoomAdapter` só avança o estado confirmado ao receber `command.accepted`.
@@ -28,6 +34,8 @@ Endpoint: `/api/v1/rooms/:roomId/ws`.
 Sequência de abertura: `hello` → `welcome` + `sync.plan` → download autenticado do snapshot → `sync.ready` → `room.changed`. Enquanto a sincronização não termina, escrita é recusada.
 
 Mensagens de cliente implementadas: `hello`, `sync.ready`, `command.submit`, `undo.submit`, `lease.acquire`, `lease.renew`, `lease.release` e `presence.update`. Mensagens confirmadas carregam efeitos com IDs, revisão e stamps; inversos nunca são enviados ao navegador.
+
+Ao pressionar uma unidade para movê-la, o cliente adquire a reserva antes de mostrar o arraste. O servidor publica `lease.changed` com apenas `actorId`, nome, cor, recursos e expiração — nunca a prova da reserva. Outros clientes marcam a unidade como “em edição”, continuam podendo selecioná-la para leitura e não iniciam outro arraste. A reserva é renovada durante o gesto ou a confirmação 3D e liberada ao confirmar, cancelar, soltar sem movimento ou desconectar.
 
 Em reconexão, o cliente baixa o snapshot atual e consulta recibos de operações que já tinham sido enviadas. Uma tentativa sem recibo é encerrada como `RETRY_REQUIRED`; ela não é reenviada cegamente.
 

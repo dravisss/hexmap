@@ -23,6 +23,11 @@ export class LeaseManager {
                 leases.delete(resource);
     }
 
+    list(roomId) {
+        this.prune(roomId);
+        return [...new Set(this.room(roomId).values())].map(lease => ({ ...lease, resources: [...lease.resources] }));
+    }
+
     acquire({ roomId, actorId, connectionId, resources }) {
         const unique = [...new Set(resources)].sort();
         if (!unique.length)
@@ -87,9 +92,12 @@ export class LeaseManager {
 
     releaseConnection(roomId, connectionId) {
         const leases = this.room(roomId);
+        let released = false;
         for (const [resource, lease] of leases)
-            if (lease.connectionId === connectionId)
+            if (lease.connectionId === connectionId) {
                 leases.delete(resource);
+                released = true;
+            }
+        return released;
     }
 }
-

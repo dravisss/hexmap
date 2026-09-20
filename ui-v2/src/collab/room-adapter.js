@@ -39,6 +39,9 @@ export class RoomAdapter extends EventTarget {
         this.reconnectAttempt = 0;
         this.editLease = null;
         this.editRenewal = null;
+        this.editSequence = 0;
+        this.locks = [];
+        this.lockExpiryTimer = null;
     }
 
     notify(state, detail = {}) {
@@ -68,7 +71,10 @@ export class RoomAdapter extends EventTarget {
             socket.addEventListener('error', fail, { once: true });
         });
         socket.addEventListener('message', event => { void this.handle(JSON.parse(event.data)); });
-        socket.addEventListener('close', () => { if (!this.closed) void this.reconnect(); });
+        socket.addEventListener('close', () => {
+            this.setLocks([]);
+            if (!this.closed) void this.reconnect();
+        });
         this.send({ type: 'hello', protocolVersion: VERSION, roomEpoch: this.roomEpoch, lastRevision: this.revision });
     }
 
@@ -119,6 +125,10 @@ export class RoomAdapter extends EventTarget {
             else if (this.editLease) {
                 this.editLease.proof = { id: message.lease.id, bootId: message.lease.bootId, fence: message.lease.fence };
             }
+            return;
+        }
+        if (message.type === 'lease.changed') {
+            this.setLocks(message.locks || []);
             return;
         }
         if (message.type === 'command.accepted') {
@@ -173,6 +183,16 @@ export class RoomAdapter extends EventTarget {
 
     info() {
         return { roomId: this.roomId, roomEpoch: this.roomEpoch, revision: this.revision, role: this.role, actorId: this.actorId, state: this.state };
+    }
+
+    setLocks(locks) {
+        clearTimeout(this.lockExpiryTimer);
+        const now = Date.now();
+        this.locks = locks.filter(lock => lock.expiresAt > now);
+        this.callbacks.onLocks?.(this.locks);
+        const nextExpiry = Math.min(...this.locks.map(lock => lock.expiresAt));
+        if (Number.isFinite(nextExpiry))
+            this.lockExpiryTimer = setTimeout(() => this.setLocks(this.locks), Math.max(25, nextExpiry - now + 25));
     }
 
     acquire(resources) {
@@ -246,7 +266,12 @@ export class RoomAdapter extends EventTarget {
         if (this.state !== 'ready' || !['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'A sala não está disponível para edição.');
         await this.endEdit();
+        const sequence = ++this.editSequence;
         const proof = await this.acquire(resources);
+        if (sequence !== this.editSequence) {
+            try { this.send({ type: 'lease.release', protocolVersion: VERSION, lease: proof }); } catch {}
+            throw new RoomError('EDIT_CANCELLED', 'A edição foi cancelada.');
+        }
         this.editLease = { proof, resources: [...resources] };
         this.editRenewal = setInterval(() => {
             if (!this.editLease || this.state !== 'ready') return;
@@ -257,6 +282,7 @@ export class RoomAdapter extends EventTarget {
     }
 
     async endEdit() {
+        this.editSequence++;
         clearInterval(this.editRenewal);
         this.editRenewal = null;
         const lease = this.editLease?.proof;
@@ -317,6 +343,8 @@ export class RoomAdapter extends EventTarget {
 
     close() {
         this.closed = true;
+        clearTimeout(this.lockExpiryTimer);
+        this.setLocks([]);
         void this.endEdit();
         this.socket?.close(1000, 'client-close');
     }

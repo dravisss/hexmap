@@ -840,6 +840,18 @@ button[aria-selected=true] {
   stroke:#8D7759;
   stroke-width:2.5
 }
+.hex-unit.is-locked {
+  cursor:not-allowed
+}
+.hex-unit.is-locked .hex-paper {
+  stroke:#8D7759!important;
+  stroke-width:2.8!important;
+  stroke-dasharray:5 4
+}
+.lease-badge text {
+  fill:#fff;
+  font:700 10px/1 system-ui,sans-serif
+}
 .hex-unit.is-selected .hex-paper,.hex-unit.is-origin .hex-paper {
   stroke:#327FCE!important;
   stroke-width:2.8!important

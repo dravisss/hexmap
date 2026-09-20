@@ -2,6 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 import os
+import re
 import socket
 import subprocess
 
@@ -63,9 +64,15 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             owner_page.get_by_label('Seu nome').fill('Ravi QA')
             owner_page.get_by_role('button', name='Ativar', exact=True).click()
             owner_page.wait_for_url(f'{origin}/salas/nova')
-            owner_page.wait_for_timeout(500)
+            expect(owner_page.locator('#modal')).to_contain_text('Qual mapa vai para a sala?')
+            expect(owner_page.locator('#modal')).to_contain_text('Abrir uma pasta do computador')
+            with owner_page.expect_file_chooser() as local_project:
+                owner_page.locator('[data-action="room-import-project"]').click()
+            local_project.value.set_files(str(root / 'examples' / 'organizational-system.json'))
             create_room_button = owner_page.locator('[data-action="create-room"]')
-            if create_room_button.count() == 0:
+            try:
+                create_room_button.wait_for(state='visible', timeout=5000)
+            except Exception:
                 session_debug = owner_page.evaluate("fetch('/api/v1/session').then(r => r.json())")
                 button_debug = owner_page.locator('#modal button').evaluate_all("buttons => buttons.map(button => ({ text: button.textContent, action: button.dataset.action, html: button.outerHTML }))")
                 raise AssertionError(f"create room dialog missing; modal={owner_page.locator('#modal').inner_text()!r}; buttons={button_debug!r}; errors={errors!r}; session={session_debug!r}")
@@ -95,6 +102,24 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             selector = '[data-entity="hex"][data-id="platforms"]'
             position_expression = "(({q, r}) => ({q, r}))(HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms'))"
             before = owner_page.evaluate(position_expression)
+
+            owner_box = owner_page.locator(selector).bounding_box()
+            assert owner_box, 'owner hexagon is not visible for the lease test'
+            owner_page.mouse.move(owner_box['x'] + owner_box['width'] / 2, owner_box['y'] + owner_box['height'] / 2)
+            owner_page.mouse.down()
+            expect(editor_page.locator(selector)).to_have_class(re.compile(r'\bis-locked\b'))
+
+            editor_box = editor_page.locator(selector).bounding_box()
+            assert editor_box, 'editor hexagon is not visible for the lease test'
+            editor_x = editor_box['x'] + editor_box['width'] / 2
+            editor_y = editor_box['y'] + editor_box['height'] / 2
+            editor_page.locator(selector).dispatch_event('pointerdown', {'button': 0, 'buttons': 1, 'pointerId': 77, 'clientX': editor_x, 'clientY': editor_y})
+            editor_page.locator('#surface').dispatch_event('pointermove', {'button': 0, 'buttons': 1, 'pointerId': 77, 'clientX': editor_x + 30, 'clientY': editor_y})
+            editor_page.locator('#surface').dispatch_event('pointerup', {'button': 0, 'buttons': 0, 'pointerId': 77, 'clientX': editor_x + 30, 'clientY': editor_y})
+            expect(editor_page.locator('#toasts')).to_contain_text('Ravi QA')
+
+            owner_page.mouse.up()
+            expect(editor_page.locator(selector)).not_to_have_class(re.compile(r'\bis-locked\b'))
             owner_page.evaluate("HexMapStudio.selectHexagon('platforms')")
             owner_page.locator('#surface').focus()
             owner_page.evaluate("document.querySelector('#surface').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, bubbles: true}))")
