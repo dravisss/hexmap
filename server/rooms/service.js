@@ -12,7 +12,7 @@ const json = value => JSON.stringify(value);
 const parse = value => JSON.parse(value);
 
 export class RoomService {
-    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024, batchWindowMs = 50 } = {}) {
+    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024, batchWindowMs = 100 } = {}) {
         this.db = db;
         this.now = now;
         this.maxRoomsPerCreator = maxRoomsPerCreator;
