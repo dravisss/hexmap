@@ -186,6 +186,76 @@ function inverseFor(before, command) {
     };
 }
 
+/**
+ * Copy-on-write execution for the high-frequency, non-structural movement path.
+ * The room service calls this only for a project that was already fully
+ * validated. Every affected invariant is rechecked here; structural and axes
+ * commands continue through the full isolated-clone validator.
+ */
+export function applySimpleMovement(project, input, context = {}) {
+    const command = prepareCommand(input);
+    if (command.name !== 'cells.move' || command.autoGroup)
+        return applyCommand(project, command, context);
+    const view = project.views.find(item => item.id === command.viewId);
+    if (!view)
+        commandError('VIEW_MISSING', 'Leitura inexistente.');
+    const noteIds = new Set(project.notes.map(note => note.id));
+    const selected = new Set(command.ids);
+    const taken = new Set(project.notes.filter(note => !selected.has(note.id)).map(note => {
+        const position = view.positions[note.id];
+        return position ? `${position.q},${position.r}` : '';
+    }));
+    const moved = {};
+    for (const id of command.ids) {
+        const position = view.positions[id];
+        if (!noteIds.has(id) || !position)
+            commandError('NOTE_MISSING', 'Unidade inexistente.');
+        const q = position.q + command.delta.q;
+        const r = position.r + command.delta.r;
+        if (!Number.isInteger(q) || !Number.isInteger(r) || taken.has(`${q},${r}`))
+            commandError('OCCUPIED', 'Este lugar já está ocupado. Nenhuma célula foi movida.');
+        moved[id] = { ...position, q, r };
+    }
+    let clusterStyles = view.clusterStyles;
+    let nextTitle;
+    if (command.clusterTitle) {
+        const previousTitle = view.clusterStyles?.[command.clusterTitle.id]?.title;
+        if (previousTitle) {
+            nextTitle = { x: previousTitle.x + command.clusterTitle.delta.x, y: previousTitle.y + command.clusterTitle.delta.y };
+            clusterStyles = {
+                ...view.clusterStyles,
+                [command.clusterTitle.id]: { ...view.clusterStyles[command.clusterTitle.id], title: nextTitle },
+            };
+        }
+    }
+    const nextView = { ...view, positions: { ...view.positions, ...moved }, clusterStyles };
+    const nextProject = { ...project, views: project.views.map(item => item.id === view.id ? nextView : item) };
+    const readSet = [resource('view', view.id, 'definition')];
+    const writeSet = [];
+    const effects = [];
+    for (const id of command.ids) {
+        readSet.push(resource('note', id, 'existence'), resource('view', view.id, 'position', id));
+        writeSet.push(resource('view', view.id, 'position', id));
+        effects.push({ kind: 'position.set', viewId: view.id, entityId: id, position: clone(moved[id]) });
+    }
+    if (nextTitle) {
+        writeSet.push(resource('view', view.id, 'cluster-title', command.clusterTitle.id));
+        effects.push({ kind: 'cluster.title-position.set', viewId: view.id, entityId: command.clusterTitle.id, position: clone(nextTitle) });
+    }
+    return {
+        command,
+        nextProject,
+        effects,
+        readSet: [...new Set(readSet)].sort(),
+        writeSet: [...new Set(writeSet)].sort(),
+        leaseResources: command.ids.map(id => resource('note', id)),
+        inverseCandidate: inverseFor(project, command),
+        diagnostics: [],
+        label: commandLabel(command),
+        context: { viewId: command.viewId, timestamp: typeof context.timestamp === 'string' ? context.timestamp : null },
+    };
+}
+
 export function commandLabel(command) {
     if (command.name === 'history.undo')
         return command.label || 'Desfez uma ação';

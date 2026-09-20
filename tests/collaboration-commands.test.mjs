@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyCommand, mutationEffects, prepareCommand } from '../ui-v2/src/commands.js';
+import { applyCommand, applySimpleMovement, mutationEffects, prepareCommand } from '../ui-v2/src/commands.js';
 import { createCluster, createNote, createRelation, duplicateView, emptyProject } from '../ui-v2/src/core.js';
 import { prepareScene } from '../ui-v2/src/geometry.js';
 import { editorial3D } from '../ui-v2/src/editorial3d.js';
@@ -39,6 +39,19 @@ test('movement changes only the requested view and emits explicit resources', ()
   assert.ok(execution.readSet.includes(`view:${firstView.id}:position:note-a`));
   assert.ok(execution.writeSet.includes(`view:${firstView.id}:position:note-a`));
   assert.deepEqual(execution.inverseCandidate.positions['note-a'], { q: 0, r: 0, x: .5, y: .5 });
+});
+
+test('copy-on-write room movement is equivalent to the fully validated path', () => {
+  const { project, firstView } = projectWithTwoViews();
+  const command = { name: 'cells.move', viewId: firstView.id, ids: ['note-a'], delta: { q: 2, r: -1 }, autoGroup: false };
+  const full = applyCommand(project, command);
+  const incremental = applySimpleMovement(project, command);
+  assert.deepEqual(incremental.nextProject, full.nextProject);
+  assert.deepEqual(incremental.effects, full.effects);
+  assert.deepEqual(incremental.readSet, full.readSet);
+  assert.deepEqual(incremental.writeSet, full.writeSet);
+  assert.deepEqual(incremental.inverseCandidate, full.inverseCandidate);
+  assert.deepEqual(project.views.find(view => view.id === firstView.id).positions['note-a'], { q: 0, r: 0, x: .5, y: .5 });
 });
 
 test('movement inverse preserves the explicit cluster title identity', () => {

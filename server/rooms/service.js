@@ -1,4 +1,4 @@
-import { applyCommand, applyEffects, commandLabel, mutationEffects } from '../../ui-v2/src/commands.js';
+import { applyCommand, applyEffects, applySimpleMovement, commandLabel, mutationEffects } from '../../ui-v2/src/commands.js';
 import { assertProject } from '../../ui-v2/src/core.js';
 import { clone, stableStringify } from '../../ui-v2/src/util.js';
 import { exportBundle } from '../../ui-v2/src/files.js';
@@ -18,6 +18,7 @@ export class RoomService {
         this.maxRoomsPerCreator = maxRoomsPerCreator;
         this.maxHistoryBytes = maxHistoryBytes;
         this.queues = new Map();
+        this.projects = new Map();
     }
 
     issueCreatorGrant({ ttlMs = 24 * 60 * 60 * 1000 } = {}) {
@@ -160,7 +161,17 @@ export class RoomService {
                 .run(principalId, idempotencyKey, requestHash, json(response), iso(now));
         });
         transaction();
+        this.projects.set(roomId, { revision: 0, project: safeProject });
         return response;
+    }
+
+    projectForRoom(room) {
+        const cached = this.projects.get(room.id);
+        if (cached?.revision === room.revision)
+            return cached.project;
+        const project = assertProject(parse(room.project_json));
+        this.projects.set(room.id, { revision: room.revision, project });
+        return project;
     }
 
     membership(roomId, principalId) {
@@ -383,6 +394,7 @@ export class RoomService {
             fail('DELETE_CONFIRMATION', 'Digite exatamente o título da sala para confirmar.', 409);
         const now = iso(this.now());
         this.db.prepare(`UPDATE rooms SET state = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?`).run(now, now, roomId);
+        this.projects.delete(roomId);
         return { roomId, state: 'deleted', actorId: membership.actorId, removalScheduled: true };
     }
 
@@ -533,7 +545,7 @@ export class RoomService {
                 fail('UNDO_CONFLICT', 'Este aspecto mudou depois da ação e não pode ser desfeito sem sobrescrever outra contribuição.', 409, { resource, expected: target.revision, current: stamp });
         }
         leases.validate({ roomId, actorId: membership.actorId, connectionId, proof: envelope.lease, resources: this.leaseResourcesFor(resources) });
-        const project = parse(room.project_json);
+        const project = this.projectForRoom(room);
         const inverse = parse(target.inverse_json);
         const execution = this.applyStoredInverse(project, inverse);
         const revision = room.revision + 1;
@@ -554,6 +566,7 @@ export class RoomService {
             this.persistSnapshot(roomId, revision, room.epoch, stateJson, committedAt);
         });
         transaction();
+        this.projects.set(roomId, { revision, project: execution.nextProject });
         return result;
     }
 
@@ -628,8 +641,10 @@ export class RoomService {
             return parse(existing.result_json);
         }
 
-        const project = parse(room.project_json);
-        const execution = applyCommand(project, envelope.command, { timestamp: iso(this.now()) });
+        const project = this.projectForRoom(room);
+        const execution = envelope.command?.name === 'cells.move' && envelope.command.autoGroup === false
+            ? applySimpleMovement(project, envelope.command, { timestamp: iso(this.now()) })
+            : applyCommand(project, envelope.command, { timestamp: iso(this.now()) });
         const expected = new Map((envelope.expected || []).map(item => [item.resource, item.stamp]));
         for (const resource of execution.readSet) {
             if (!expected.has(resource))
@@ -676,6 +691,7 @@ export class RoomService {
             this.persistSnapshot(roomId, revision, room.epoch, stateJson, committedAt);
         });
         transaction();
+        this.projects.set(roomId, { revision, project: execution.nextProject });
         return result;
     }
 }
