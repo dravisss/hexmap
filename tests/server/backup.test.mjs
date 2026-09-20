@@ -59,6 +59,10 @@ test('snapshot materialization runs off the request path and retains the initial
     db.prepare('SELECT revision FROM snapshots WHERE room_id = ? ORDER BY revision').all(room.roomId).map(row => row.revision),
     [0, 200, 300, 400],
   );
+  assert.match(db.prepare('SELECT state_json FROM snapshots WHERE room_id = ? AND revision = 400').get(room.roomId).state_json, /^gzip:/);
+  db.prepare('UPDATE rooms SET revision = 400 WHERE id = ?').run(room.roomId);
+  service.projects.delete(room.roomId);
+  assert.equal(service.snapshot(room.roomId, principal.id).project.meta.title, project.meta.title);
   await service.close();
   db.close();
 });

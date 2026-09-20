@@ -5,12 +5,16 @@ import { exportBundle } from '../../ui-v2/src/files.js';
 import { fail } from '../errors.js';
 import { opaqueId, secret, secretHash, stableHash } from '../auth/tokens.js';
 import { SnapshotWriter } from './snapshot-writer.js';
+import { gunzipSync } from 'node:zlib';
 
 const COLORS = ['#C99068', '#6F88A3', '#798C69', '#9A7DAD', '#A46F68', '#5F8F8B'];
 const iso = value => new Date(value).toISOString();
 const plus = (now, milliseconds) => iso(now.getTime() + milliseconds);
 const json = value => JSON.stringify(value);
 const parse = value => JSON.parse(value);
+const snapshotJson = value => value.startsWith('gzip:')
+    ? gunzipSync(Buffer.from(value.slice(5), 'base64')).toString('utf8')
+    : value;
 
 export class RoomService {
     constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024, batchWindowMs = 50 } = {}) {
@@ -180,7 +184,7 @@ export class RoomService {
         const stored = this.db.prepare('SELECT * FROM snapshots WHERE room_id = ? AND revision <= ? ORDER BY revision DESC LIMIT 1').get(room.id, room.revision);
         if (!stored || stableHash(stored.state_json) !== stored.state_hash)
             fail('SNAPSHOT_CORRUPT', 'A sala não passou na verificação de integridade.', 500);
-        let project = assertProject(parse(stored.state_json));
+        let project = assertProject(parse(snapshotJson(stored.state_json)));
         const operations = this.db.prepare('SELECT revision, effects_json FROM operations WHERE room_id = ? AND revision > ? AND revision <= ? ORDER BY revision')
             .all(room.id, stored.revision, room.revision);
         if (operations.length !== room.revision - stored.revision)
@@ -297,7 +301,7 @@ export class RoomService {
                 fail('SNAPSHOT_MISSING', 'A revisão solicitada não está disponível.', 404);
             if (stableHash(stored.state_json) !== stored.state_hash)
                 fail('SNAPSHOT_CORRUPT', 'O snapshot não passou na verificação de integridade.', 500);
-            let project = assertProject(parse(stored.state_json));
+            let project = assertProject(parse(snapshotJson(stored.state_json)));
             const operations = this.db.prepare('SELECT revision, effects_json FROM operations WHERE room_id = ? AND revision > ? AND revision <= ? ORDER BY revision')
                 .all(roomId, stored.revision, targetRevision);
             if (operations.length !== targetRevision - stored.revision)

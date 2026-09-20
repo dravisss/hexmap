@@ -12,7 +12,6 @@ export function openDatabase(filename = ':memory:') {
     db.pragma('foreign_keys = ON');
     db.pragma('synchronous = FULL');
     db.pragma('busy_timeout = 5000');
-    db.pragma('wal_autocheckpoint = 0');
     db.exec(schemaSql);
     db.prepare(`INSERT OR IGNORE INTO schema_migrations(version, applied_at, checksum)
                 VALUES (?, ?, ?)`) 

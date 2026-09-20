@@ -13,7 +13,7 @@ export class SnapshotWriter {
     ensureWorker() {
         if (this.worker || !this.database)
             return;
-        this.worker = new Worker(new URL('./snapshot-worker.js', import.meta.url), { workerData: { database: this.database } });
+        this.worker = new Worker(new URL('./snapshot-worker.js', import.meta.url));
         this.worker?.on('message', message => this.onMessage(message));
         this.worker?.on('error', error => this.failAll(error));
         this.worker?.on('exit', code => {
@@ -31,7 +31,16 @@ export class SnapshotWriter {
         if (!pending)
             return;
         this.pending.delete(message.id);
-        message.type === 'written' ? pending.resolve() : pending.reject(new Error(message.error));
+        if (message.type === 'prepared') {
+            try {
+                this.persist(message.snapshot);
+                pending.resolve();
+            }
+            catch (error) {
+                pending.reject(error);
+            }
+        }
+        else pending.reject(new Error(message.error));
     }
 
     failAll(error) {
@@ -44,14 +53,7 @@ export class SnapshotWriter {
         if (this.closed)
             return Promise.reject(new Error('Snapshot writer encerrado.'));
         if (!this.database) {
-            const hash = snapshot.hash(snapshot.stateJson);
-            this.db.prepare(`INSERT OR REPLACE INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
-                             VALUES (?, ?, ?, 1, ?, ?, ?)`).run(snapshot.roomId, snapshot.revision, snapshot.epoch, snapshot.stateJson, hash, snapshot.committedAt);
-            this.db.prepare(`DELETE FROM snapshots
-                             WHERE room_id = ? AND revision != 0
-                               AND revision NOT IN (
-                                 SELECT revision FROM snapshots WHERE room_id = ? AND revision != 0 ORDER BY revision DESC LIMIT 3
-                               )`).run(snapshot.roomId, snapshot.roomId);
+            this.persist({ ...snapshot, stateHash: snapshot.hash(snapshot.stateJson) });
             return Promise.resolve();
         }
         this.ensureWorker();
@@ -59,6 +61,18 @@ export class SnapshotWriter {
         const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
         this.worker.postMessage({ type: 'write', id, ...snapshot, hash: undefined });
         return promise;
+    }
+
+    persist(snapshot) {
+        this.db.transaction(() => {
+            this.db.prepare(`INSERT OR REPLACE INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
+                             VALUES (?, ?, ?, 1, ?, ?, ?)`).run(snapshot.roomId, snapshot.revision, snapshot.epoch, snapshot.stateJson, snapshot.stateHash, snapshot.committedAt);
+            this.db.prepare(`DELETE FROM snapshots
+                             WHERE room_id = ? AND revision != 0
+                               AND revision NOT IN (
+                                 SELECT revision FROM snapshots WHERE room_id = ? AND revision != 0 ORDER BY revision DESC LIMIT 3
+                               )`).run(snapshot.roomId, snapshot.roomId);
+        })();
     }
 
     async drain() {
