@@ -17,6 +17,9 @@ browser_executable = next((str(path) for path in browser_candidates if path.exis
 
 external_origin = os.environ.get('HEXMAP_TEST_ORIGIN', '').rstrip('/')
 grant_file = os.environ.get('HEXMAP_TEST_GRANT_FILE')
+browser_name = os.environ.get('HEXMAP_BROWSER', 'chromium').lower()
+if browser_name not in {'chromium', 'firefox', 'webkit'}:
+    raise RuntimeError('HEXMAP_BROWSER deve ser chromium, firefox ou webkit.')
 
 if not external_origin:
     with socket.socket() as probe:
@@ -44,7 +47,11 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
     try:
         errors = []
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, executable_path=browser_executable)
+            browser_type = getattr(playwright, browser_name)
+            launch_options = {'headless': True}
+            if browser_name == 'chromium' and browser_executable:
+                launch_options['executable_path'] = browser_executable
+            browser = browser_type.launch(**launch_options)
             owner = browser.new_context(viewport={'width': 1280, 'height': 800})
             owner_page = owner.new_page()
             owner_page.on('pageerror', lambda error: errors.append(f'owner:{error}'))
@@ -127,6 +134,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
 
         print(json.dumps({
             'ok': True,
+            'browser': browser_name,
             'room': room_url,
             'revision': 4,
             'same_rendered_state': owner_after == editor_after,
