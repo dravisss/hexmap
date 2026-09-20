@@ -390,8 +390,18 @@ export async function createServer(options = {}) {
                     return;
                 }
                 if (message.type === 'sync.ready') {
-                    if (message.revision !== membership.revision)
-                        fail('VERSION_CONFLICT', 'A sala avançou durante a sincronização; sincronize novamente.', 409);
+                    if (message.revision > membership.revision)
+                        fail('VERSION_CONFLICT', 'A revisão local está à frente da sala; sincronize novamente.', 409);
+                    let cursor = message.revision;
+                    while (cursor < membership.revision) {
+                        const page = rooms.operationsAfter(roomId, membership.principalId, cursor, 500);
+                        const events = page.events.filter(event => event.revision <= membership.revision);
+                        if (!events.length)
+                            fail('SNAPSHOT_REPLAY', 'Não foi possível completar a sincronização incremental.', 500);
+                        for (const event of events)
+                            send(socket, event);
+                        cursor = events.at(-1).revision;
+                    }
                     connection.ready = true;
                     send(socket, { type: 'room.changed', protocolVersion: PROTOCOL_VERSION, state: membership.roomState, revision: membership.revision });
                     return;

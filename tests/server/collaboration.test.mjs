@@ -236,6 +236,13 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   });
   assert.equal(reopened.json().state, 'active');
 
+  const staleSocket = new SocketClient(wsUrl, editor.cookie);
+  await staleSocket.open();
+  staleSocket.send({ type: 'hello', protocolVersion: 1, roomEpoch: created.room.roomEpoch, lastRevision: 1 });
+  const staleWelcome = await staleSocket.wait('welcome');
+  await staleSocket.wait('sync.plan');
+  assert.equal(staleWelcome.revision, 1);
+
   ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence } });
   editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-content', resources: ['note:autonomy'] });
   const contentLease = await editorSocket.wait('lease.granted', message => message.requestId === 'editor-content');
@@ -253,6 +260,10 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   const contentAccepted = await editorSocket.wait('command.accepted', message => message.opId === contentEnvelope.opId);
   assert.equal(contentAccepted.revision, 2);
   editorSocket.send({ type: 'lease.release', protocolVersion: 1, lease: contentEnvelope.lease });
+
+  staleSocket.send({ type: 'sync.ready', protocolVersion: 1, revision: staleWelcome.revision });
+  assert.equal((await staleSocket.wait('command.accepted', message => message.opId === contentEnvelope.opId)).revision, 2);
+  assert.equal((await staleSocket.wait('room.changed', message => message.revision === 2)).state, 'active');
 
   const candidateResponse = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/undo-candidate`, headers: { cookie: creator.cookie } });
   const candidate = candidateResponse.json().candidate;
@@ -320,6 +331,7 @@ test('two clients share a leased movement, idempotent receipt and durable restar
 
   ownerSocket.close();
   editorSocket.close();
+  staleSocket.close();
   await app.close();
   closed = true;
 
