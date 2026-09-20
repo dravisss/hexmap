@@ -4,6 +4,7 @@ import { clone, stableStringify } from '../../ui-v2/src/util.js';
 import { exportBundle } from '../../ui-v2/src/files.js';
 import { fail } from '../errors.js';
 import { opaqueId, secret, secretHash, stableHash } from '../auth/tokens.js';
+import { SnapshotWriter } from './snapshot-writer.js';
 
 const COLORS = ['#C99068', '#6F88A3', '#798C69', '#9A7DAD', '#A46F68', '#5F8F8B'];
 const iso = value => new Date(value).toISOString();
@@ -22,6 +23,9 @@ export class RoomService {
         this.projects = new Map();
         this.hashes = new Map();
         this.historySizes = new Map();
+        this.snapshotWriter = new SnapshotWriter(db);
+        this.snapshotSchedule = new Map();
+        this.snapshotFailures = new Map();
     }
 
     issueCreatorGrant({ ttlMs = 24 * 60 * 60 * 1000 } = {}) {
@@ -549,6 +553,7 @@ export class RoomService {
     commitUndo({ roomId, membership, envelope, connectionId, leases }) {
         if (membership.role === 'reader')
             fail('PERMISSION_DENIED', 'Seu acesso é somente leitura.', 403);
+        this.assertSnapshotWriterHealthy(roomId);
         const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
         if (!room || room.state !== 'active')
             fail('ROOM_ARCHIVED', 'A sala não aceita edições agora.', 409);
@@ -665,16 +670,18 @@ export class RoomService {
             fail('HISTORY_QUOTA', 'A sala atingiu o limite de histórico. Leitura e exportação continuam disponíveis, mas novas escritas estão pausadas.', 507);
     }
 
-    pruneSnapshots(roomId) {
-        this.db.prepare(`DELETE FROM snapshots
-                         WHERE room_id = ? AND revision != 0 AND revision % 100 != 0
-                           AND revision NOT IN (SELECT revision FROM snapshots WHERE room_id = ? ORDER BY revision DESC LIMIT 3)`)
-            .run(roomId, roomId);
+    assertSnapshotWriterHealthy(roomId) {
+        const error = this.snapshotFailures.get(roomId);
+        if (error)
+            fail('SNAPSHOT_WRITE_FAILED', 'A sala entrou em somente leitura porque um snapshot não pôde ser salvo.', 507, { cause: error.message });
     }
 
     shouldSnapshot(roomId, revision, committedAt) {
         if (revision % 100 === 0)
             return true;
+        const scheduled = this.snapshotSchedule.get(roomId);
+        if (scheduled)
+            return Date.parse(committedAt) - Date.parse(scheduled.createdAt) >= 60_000;
         const latest = this.db.prepare('SELECT created_at FROM snapshots WHERE room_id = ? ORDER BY revision DESC LIMIT 1').get(roomId);
         return !latest || Date.parse(committedAt) - Date.parse(latest.created_at) >= 60_000;
     }
@@ -683,9 +690,17 @@ export class RoomService {
         if (!this.shouldSnapshot(roomId, revision, committedAt))
             return;
         const stateJson = json(project);
-        this.db.prepare(`INSERT INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
-                         VALUES (?, ?, ?, 1, ?, ?, ?)`).run(roomId, revision, epoch, stateJson, stableHash(stateJson), committedAt);
-        this.pruneSnapshots(roomId);
+        this.snapshotSchedule.set(roomId, { revision, createdAt: committedAt });
+        void this.snapshotWriter.write({ roomId, revision, epoch, stateJson, committedAt, hash: stableHash })
+            .catch(error => this.snapshotFailures.set(roomId, error));
+    }
+
+    async drainSnapshots() {
+        await this.snapshotWriter.drain();
+    }
+
+    async close() {
+        await this.snapshotWriter.close();
     }
 
     async submitCommand({ roomId, membership, envelope, connectionId, leases }) {
@@ -695,6 +710,7 @@ export class RoomService {
     commitCommand({ roomId, membership, envelope, connectionId, leases }) {
         if (membership.role === 'reader')
             fail('PERMISSION_DENIED', 'Seu acesso a esta sala é somente leitura.', 403);
+        this.assertSnapshotWriterHealthy(roomId);
         if (membership.roomState !== 'active')
             fail('ROOM_ARCHIVED', 'A sala está arquivada e aceita somente leitura.', 409);
         const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);

@@ -469,6 +469,7 @@ export async function createServer(options = {}) {
         for (const room of connections.values())
             for (const connection of room)
                 connection.socket.close(1012, 'server.draining');
+        await rooms.close();
         if (!options.db)
             db.close();
     });

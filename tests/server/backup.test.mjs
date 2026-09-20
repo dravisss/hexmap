@@ -40,3 +40,25 @@ test('administrative backup restores a consistent database and rotates room epoc
   assert.equal(JSON.parse(restoredRoom.project_json).meta.title, canonicalDemo().meta.title);
   db.close();
 });
+
+test('snapshot materialization runs off the request path and retains the initial plus latest three', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'hexmap-snapshots-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const database = path.join(directory, 'snapshots.sqlite');
+  const db = openDatabase(database);
+  const service = new RoomService(db);
+  const principal = service.createPrincipal('Operador', true);
+  const project = canonicalDemo();
+  const room = service.createRoom({ principalId: principal.id, project, idempotencyKey: randomUUID() });
+
+  for (const revision of [100, 200, 300, 400])
+    service.persistSnapshot(room.roomId, revision, room.roomEpoch, project, new Date(revision * 1000).toISOString());
+  await service.drainSnapshots();
+
+  assert.deepEqual(
+    db.prepare('SELECT revision FROM snapshots WHERE room_id = ? ORDER BY revision').all(room.roomId).map(row => row.revision),
+    [0, 200, 300, 400],
+  );
+  await service.close();
+  db.close();
+});
