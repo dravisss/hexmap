@@ -452,3 +452,18 @@ test('reader access is isolated, export-bound and revoked in real time', async t
   assert.equal(afterRevoke.statusCode, 403, afterRevoke.body);
   socket.close();
 });
+
+test('history pressure blocks writes while keeping reads available', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN], serviceOptions: { maxHistoryBytes: 0, batchWindowMs: 5 } });
+  t.after(() => app.close());
+  const owner = await creatorSession(app);
+  const created = await createRoom(app, owner);
+  const membership = app.hexmap.rooms.requireMembership(created.room.roomId, owner.session.principalId);
+  await assert.rejects(
+    app.hexmap.rooms.submitCommand({ roomId: created.room.roomId, membership, envelope: {}, connectionId: 'quota', leases: { validate() {} } }),
+    error => error.code === 'HISTORY_QUOTA' && error.statusCode === 507,
+  );
+  const snapshot = app.hexmap.rooms.snapshot(created.room.roomId, owner.session.principalId);
+  assert.equal(snapshot.revision, 0);
+  assert.equal(snapshot.project.meta.title, created.project.meta.title);
+});
