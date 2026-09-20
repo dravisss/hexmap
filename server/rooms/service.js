@@ -169,7 +169,16 @@ export class RoomService {
         const cached = this.projects.get(room.id);
         if (cached?.revision === room.revision)
             return cached.project;
-        const project = assertProject(parse(room.project_json));
+        const stored = this.db.prepare('SELECT * FROM snapshots WHERE room_id = ? AND revision <= ? ORDER BY revision DESC LIMIT 1').get(room.id, room.revision);
+        if (!stored || stableHash(stored.state_json) !== stored.state_hash)
+            fail('SNAPSHOT_CORRUPT', 'A sala não passou na verificação de integridade.', 500);
+        let project = assertProject(parse(stored.state_json));
+        const operations = this.db.prepare('SELECT revision, effects_json FROM operations WHERE room_id = ? AND revision > ? AND revision <= ? ORDER BY revision')
+            .all(room.id, stored.revision, room.revision);
+        if (operations.length !== room.revision - stored.revision)
+            fail('SNAPSHOT_REPLAY', 'O histórico confirmado da sala está incompleto.', 500);
+        for (const operation of operations)
+            project = applyEffects(project, parse(operation.effects_json));
         this.projects.set(room.id, { revision: room.revision, project });
         return project;
     }
@@ -281,7 +290,9 @@ export class RoomService {
             const stateJson = json(project);
             return { roomEpoch: room.epoch, revision: targetRevision, project, hash: stableHash(stateJson), stamps: this.stampsAtRevision(roomId, targetRevision) };
         }
-        return { roomEpoch: room.epoch, revision: room.revision, project: assertProject(parse(room.project_json)), hash: stableHash(room.project_json), stamps: this.stamps(roomId) };
+        const project = this.projectForRoom(room);
+        const stateJson = json(project);
+        return { roomEpoch: room.epoch, revision: room.revision, project, hash: stableHash(stateJson), stamps: this.stamps(roomId) };
     }
 
     operationsAfter(roomId, principalId, after = 0, limit = 200) {
@@ -553,9 +564,8 @@ export class RoomService {
         const command = { name: 'history.undo', targetOpId: target.op_id, label: `Desfez: ${commandLabel(parse(target.command_json))}` };
         const stamped = resources.map(resource => ({ resource, stamp: revision }));
         const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision, opId: envelope.opId, actorId: membership.actorId, committedAt, label: command.label, effects: execution.effects, stamps: stamped, undoOf: target.op_id };
-        const stateJson = json(execution.nextProject);
         const transaction = this.db.transaction(() => {
-            this.db.prepare('UPDATE rooms SET revision = ?, project_json = ?, updated_at = ? WHERE id = ?').run(revision, stateJson, committedAt, roomId);
+            this.db.prepare('UPDATE rooms SET revision = ?, updated_at = ? WHERE id = ?').run(revision, committedAt, roomId);
             this.db.prepare(`INSERT INTO operations(room_id, revision, op_id, actor_id, command_json, effects_json, inverse_json, read_set_json, write_set_json, committed_at)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(roomId, revision, envelope.opId, membership.actorId, json(command), json(execution.effects), target.command_json, json(resources), json(resources), committedAt);
             this.db.prepare(`INSERT INTO operation_receipts(room_id, op_id, actor_id, intent_hash, status, result_json, created_at)
@@ -563,7 +573,7 @@ export class RoomService {
             const stamp = this.db.prepare(`INSERT INTO resource_stamps(room_id, resource, stamp, exists_flag) VALUES (?, ?, ?, 1)
                                            ON CONFLICT(room_id, resource) DO UPDATE SET stamp = excluded.stamp, exists_flag = 1`);
             for (const resource of resources) stamp.run(roomId, resource, revision);
-            this.persistSnapshot(roomId, revision, room.epoch, stateJson, committedAt);
+            this.persistSnapshot(roomId, revision, room.epoch, execution.nextProject, committedAt);
         });
         transaction();
         this.projects.set(roomId, { revision, project: execution.nextProject });
@@ -608,9 +618,10 @@ export class RoomService {
         return !latest || Date.parse(committedAt) - Date.parse(latest.created_at) >= 60_000;
     }
 
-    persistSnapshot(roomId, revision, epoch, stateJson, committedAt) {
+    persistSnapshot(roomId, revision, epoch, project, committedAt) {
         if (!this.shouldSnapshot(roomId, revision, committedAt))
             return;
+        const stateJson = json(project);
         this.db.prepare(`INSERT INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
                          VALUES (?, ?, ?, 1, ?, ?, ?)`).run(roomId, revision, epoch, stateJson, stableHash(stateJson), committedAt);
         this.pruneSnapshots(roomId);
@@ -673,10 +684,9 @@ export class RoomService {
         const committedAt = iso(this.now());
         const stamped = execution.writeSet.map(resource => ({ resource, stamp: revision }));
         const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision, opId: envelope.opId, actorId: membership.actorId, committedAt, label: execution.label, effects: execution.effects, stamps: stamped };
-        const stateJson = json(execution.nextProject);
         const transaction = this.db.transaction(() => {
-            this.db.prepare('UPDATE rooms SET revision = ?, project_json = ?, updated_at = ? WHERE id = ?')
-                .run(revision, stateJson, committedAt, roomId);
+            this.db.prepare('UPDATE rooms SET revision = ?, updated_at = ? WHERE id = ?')
+                .run(revision, committedAt, roomId);
             this.db.prepare(`INSERT INTO operations(room_id, revision, op_id, actor_id, command_json, effects_json, inverse_json, read_set_json, write_set_json, committed_at)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(roomId, revision, envelope.opId, membership.actorId, json(execution.command), json(execution.effects), json(execution.inverseCandidate), json(execution.readSet), json(execution.writeSet), committedAt);
@@ -688,7 +698,7 @@ export class RoomService {
                                            ON CONFLICT(room_id, resource) DO UPDATE SET stamp = excluded.stamp, exists_flag = excluded.exists_flag`);
             for (const resource of execution.writeSet)
                 stamp.run(roomId, resource, revision);
-            this.persistSnapshot(roomId, revision, room.epoch, stateJson, committedAt);
+            this.persistSnapshot(roomId, revision, room.epoch, execution.nextProject, committedAt);
         });
         transaction();
         this.projects.set(roomId, { revision, project: execution.nextProject });
