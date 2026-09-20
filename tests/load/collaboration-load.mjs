@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import WebSocket from 'ws';
 
 import { assertProject, createNote, createRelation, duplicateView, emptyProject } from '../../ui-v2/src/core.js';
+import { applyCommand, applyEffects } from '../../ui-v2/src/commands.js';
 
 const origin = String(process.env.HEXMAP_LOAD_ORIGIN || '').replace(/\/$/, '');
 const endpoint = String(process.env.HEXMAP_LOAD_ENDPOINT || origin).replace(/\/$/, '');
@@ -21,6 +23,7 @@ if (identities !== 20 || extraTabs < 5)
 
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const percentile = (values, ratio) => values.length ? [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.ceil(values.length * ratio) - 1)] : null;
+const projectHash = project => createHash('sha256').update(JSON.stringify(project)).digest('hex');
 const cookieFrom = response => {
   const value = response.headers.getSetCookie?.()[0] || response.headers.get('set-cookie');
   return value?.split(';', 1)[0] || '';
@@ -82,6 +85,7 @@ class LoadClient {
         this.errors.push(`gap:${this.revision}->${message.revision}`);
       this.revision = Math.max(this.revision, message.revision);
       for (const item of message.stamps || []) this.stamps.set(item.resource, item.stamp);
+      this.project = applyEffects(this.project, message.effects);
     }
     const waiterIndex = this.waiters.findIndex(waiter => waiter.predicate(message));
     if (waiterIndex >= 0) {
@@ -128,16 +132,17 @@ class LoadClient {
     const { payload: snapshot } = await request(plan.snapshotUrl, { cookie: this.cookie });
     this.roomEpoch = snapshot.roomEpoch;
     this.revision = snapshot.revision;
+    this.project = snapshot.project;
     this.stamps = new Map(snapshot.stamps.map(item => [item.resource, item.stamp]));
     this.viewId = snapshot.project.activeView;
     this.send({ type: 'sync.ready', protocolVersion: 1, revision: this.revision });
     await this.wait(message => message.type === 'room.changed' && message.state === 'active');
   }
 
-  async acquire() {
+  async acquire(resources = [`note:${this.noteId}`]) {
     const requestId = randomUUID();
     await sleep(latencyPaddingOneWayMs);
-    this.send({ type: 'lease.acquire', protocolVersion: 1, requestId, resources: [`note:${this.noteId}`] });
+    this.send({ type: 'lease.acquire', protocolVersion: 1, requestId, resources });
     const response = await this.wait(message => (message.type === 'lease.granted' && message.requestId === requestId) || message.type === 'error');
     if (response.type !== 'lease.granted') throw new Error(`lease:${response.code}`);
     return { id: response.lease.id, bootId: response.lease.bootId, fence: response.lease.fence };
@@ -173,6 +178,32 @@ class LoadClient {
     return { latency, serverObserved: committedAt - sentAt, returnObserved: Date.now() - committedAt };
   }
 
+  async structuralCommand(sequence) {
+    const relation = this.project.relations[this.index % this.project.relations.length];
+    const command = {
+      name: 'project.mutate',
+      label: 'Burst estrutural de carga',
+      effects: [{ kind: 'relation.upsert', entity: { ...relation, label: `burst-${sequence}-${this.index}` } }],
+    };
+    const execution = applyCommand(this.project, command);
+    const lease = await this.acquire(execution.leaseResources);
+    const opId = randomUUID();
+    const envelope = {
+      type: 'command.submit', protocolVersion: 1, opId, roomEpoch: this.roomEpoch, baseRevision: this.revision, command,
+      expected: execution.readSet.map(resource => ({ resource, stamp: this.stamps.get(resource) || 0 })), lease,
+    };
+    const started = performance.now();
+    await sleep(latencyPaddingOneWayMs);
+    const sentAt = Date.now();
+    this.send(envelope);
+    const response = await this.wait(message => (message.type === 'command.accepted' || message.type === 'command.rejected') && message.opId === opId, 30_000);
+    const latency = performance.now() - started;
+    this.send({ type: 'lease.release', protocolVersion: 1, lease });
+    if (response.type !== 'command.accepted') throw new Error(`structural:${response.code}`);
+    const committedAt = Date.parse(response.committedAt);
+    return { latency, serverObserved: committedAt - sentAt, returnObserved: Date.now() - committedAt };
+  }
+
   startPresence() {
     this.presenceTimer = setInterval(() => {
       if (this.ws.readyState !== WebSocket.OPEN) return;
@@ -184,6 +215,19 @@ class LoadClient {
   close() {
     clearInterval(this.presenceTimer);
     this.ws?.close();
+  }
+
+  async reconnect(delayMs = 2000) {
+    clearInterval(this.presenceTimer);
+    if (this.ws?.readyState < WebSocket.CLOSING) {
+      const closed = once(this.ws, 'close');
+      this.ws.close();
+      await closed;
+    }
+    await sleep(delayMs);
+    this.inbox = [];
+    await this.connect();
+    this.startPresence();
   }
 }
 
@@ -232,6 +276,7 @@ clients.forEach(client => client.startPresence());
 
 const latencies = [];
 const commandErrors = [];
+const faultEvents = [];
 const startedAt = Date.now();
 const endsAt = startedAt + durationSeconds * 1000;
 const workers = clients.slice(0, identities).map(async (client, index) => {
@@ -247,13 +292,38 @@ const workers = clients.slice(0, identities).map(async (client, index) => {
   }
 });
 
-await Promise.all(workers);
+const faultWorker = durationSeconds < 120 ? Promise.resolve() : (async () => {
+  const waitUntil = async timestamp => sleep(Math.max(0, timestamp - Date.now()));
+  const slowClient = clients[identities];
+  await waitUntil(startedAt + durationSeconds * 250);
+  slowClient.ws._socket.pause();
+  faultEvents.push({ kind: 'slow-client', state: 'paused', atSecond: (Date.now() - startedAt) / 1000 });
+  await sleep(5000);
+  slowClient.ws._socket.resume();
+  faultEvents.push({ kind: 'slow-client', state: 'resumed', atSecond: (Date.now() - startedAt) / 1000 });
+
+  await waitUntil(startedAt + durationSeconds * 500);
+  await clients[identities + 1].reconnect();
+  faultEvents.push({ kind: 'disconnect', state: 'resynced', atSecond: (Date.now() - startedAt) / 1000 });
+
+  await waitUntil(startedAt + durationSeconds * 750);
+  const burst = await Promise.allSettled(clients.slice(0, identities).map((client, index) => client.structuralCommand(index)));
+  for (const [index, outcome] of burst.entries()) {
+    if (outcome.status === 'fulfilled') latencies.push(outcome.value);
+    else commandErrors.push({ client: index, sequence: 'structural-burst', error: outcome.reason.message });
+  }
+  faultEvents.push({ kind: 'structural-burst', accepted: burst.filter(outcome => outcome.status === 'fulfilled').length, atSecond: (Date.now() - startedAt) / 1000 });
+})();
+
+await Promise.all([...workers, faultWorker]);
 await sleep(Math.max(1000, targetRttMs * 4));
 
 const finalMetadata = await Promise.all(sessions.map(session => request(`/api/v1/rooms/${roomId}`, { cookie: session.cookie }).then(result => result.payload)));
 const canonical = (await request(`/api/v1/rooms/${roomId}/snapshots/latest`, { cookie: sessions[0].cookie })).payload;
-const stateEqual = finalMetadata.every(metadata => metadata.roomEpoch === canonical.roomEpoch && metadata.revision === canonical.revision && metadata.stateHash === canonical.hash);
+const metadataEqual = finalMetadata.every(metadata => metadata.roomEpoch === canonical.roomEpoch && metadata.revision === canonical.revision && metadata.stateHash === canonical.hash);
 const clientRevisionsEqual = clients.every(client => client.revision === canonical.revision);
+const clientHashes = clients.map(client => projectHash(client.project));
+const clientStatesEqual = clientHashes.every(hash => hash === canonical.hash);
 const gaps = clients.flatMap(client => client.errors);
 const presenceSent = clients.reduce((sum, client) => sum + client.presenceSent, 0);
 clients.forEach(client => client.close());
@@ -263,7 +333,7 @@ const totalLatencies = latencies.map(item => item.latency);
 const serverObserved = latencies.map(item => item.serverObserved);
 const returnObserved = latencies.map(item => item.returnObserved);
 const result = {
-  ok: commandErrors.length === 0 && gaps.length === 0 && stateEqual && clientRevisionsEqual && percentile(totalLatencies, .95) <= 500,
+  ok: commandErrors.length === 0 && gaps.length === 0 && metadataEqual && clientRevisionsEqual && clientStatesEqual && percentile(totalLatencies, .95) <= 500,
   origin,
   endpoint,
   roomId,
@@ -284,7 +354,8 @@ const result = {
     returnObservedP50Ms: percentile(returnObserved, .5), returnObservedP95Ms: percentile(returnObserved, .95),
   },
   presence: { sent: presenceSent, perSecond: presenceSent / elapsedSeconds },
-  final: { revision: canonical.revision, hash: canonical.hash, stateEqual, clientRevisionsEqual, gaps: gaps.length },
+  faults: faultEvents,
+  final: { revision: canonical.revision, hash: canonical.hash, metadataEqual, clientRevisionsEqual, clientStatesEqual, distinctClientHashes: new Set(clientHashes).size, gaps: gaps.length },
   sampleErrors: commandErrors.slice(0, 10),
 };
 

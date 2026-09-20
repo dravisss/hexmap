@@ -461,6 +461,26 @@ export function applyMutationEffects(project, effects) {
 export function applyEffects(project, effects) {
     if ((effects || []).some(effect => MUTATION_EFFECTS.has(effect.kind)))
         return applyMutationEffects(project, effects);
+    if ((effects || []).length && effects.every(effect => effect.kind === 'position.set')) {
+        const positionsByView = new Map();
+        const noteIds = new Set(project.notes.map(note => note.id));
+        for (const effect of effects) {
+            const view = project.views.find(item => item.id === effect.viewId);
+            if (!view)
+                commandError('VIEW_MISSING', 'A leitura confirmada não existe mais.');
+            if (!noteIds.has(effect.entityId))
+                commandError('NOTE_MISSING', 'A unidade confirmada não existe mais.');
+            if (!positionsByView.has(view.id))
+                positionsByView.set(view.id, { ...view.positions });
+            positionsByView.get(view.id)[effect.entityId] = clone(effect.position);
+        }
+        return {
+            ...project,
+            views: project.views.map(view => positionsByView.has(view.id)
+                ? { ...view, positions: positionsByView.get(view.id) }
+                : view),
+        };
+    }
     const next = clone(project);
     for (const effect of effects || []) {
         if (effect.kind === 'position.set') {

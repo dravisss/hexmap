@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyCommand, applySimpleMovement, mutationEffects, prepareCommand } from '../ui-v2/src/commands.js';
+import { applyCommand, applyEffects, applySimpleMovement, mutationEffects, prepareCommand } from '../ui-v2/src/commands.js';
 import { createCluster, createNote, createRelation, duplicateView, emptyProject } from '../ui-v2/src/core.js';
 import { prepareScene } from '../ui-v2/src/geometry.js';
 import { editorial3D } from '../ui-v2/src/editorial3d.js';
@@ -52,6 +52,17 @@ test('copy-on-write room movement is equivalent to the fully validated path', ()
   assert.deepEqual(incremental.writeSet, full.writeSet);
   assert.deepEqual(incremental.inverseCandidate, full.inverseCandidate);
   assert.deepEqual(project.views.find(view => view.id === firstView.id).positions['note-a'], { q: 0, r: 0, x: .5, y: .5 });
+});
+
+test('confirmed position effects preserve immutable shared project data', () => {
+  const { project, firstView, secondView } = projectWithTwoViews();
+  const effects = [{ kind: 'position.set', viewId: firstView.id, entityId: 'note-a', position: { q: 4, r: -2, x: .5, y: .5 } }];
+  const next = applyEffects(project, effects);
+  assert.equal(next.notes, project.notes);
+  assert.equal(next.views.find(view => view.id === secondView.id), secondView);
+  assert.notEqual(next.views.find(view => view.id === firstView.id), firstView);
+  assert.deepEqual(next.views.find(view => view.id === firstView.id).positions['note-a'], effects[0].position);
+  assert.deepEqual(firstView.positions['note-a'], { q: 0, r: 0, x: .5, y: .5 });
 });
 
 test('movement inverse preserves the explicit cluster title identity', () => {
