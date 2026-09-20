@@ -18,6 +18,7 @@ browser_executable = next((str(path) for path in browser_candidates if path.exis
 external_origin = os.environ.get('HEXMAP_TEST_ORIGIN', '').rstrip('/')
 grant_file = os.environ.get('HEXMAP_TEST_GRANT_FILE')
 browser_name = os.environ.get('HEXMAP_BROWSER', 'chromium').lower()
+restart_during_flow = os.environ.get('HEXMAP_TEST_RESTART') == '1'
 if browser_name not in {'chromium', 'firefox', 'webkit'}:
     raise RuntimeError('HEXMAP_BROWSER deve ser chromium, firefox ou webkit.')
 
@@ -35,13 +36,16 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
         origin = external_origin
         grant = Path(grant_file).read_text(encoding='utf-8').strip()
     else:
-        server = subprocess.Popen(
-            ['node', 'tests/server/browser-fixture.mjs', database, str(port)],
-            cwd=root,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        def start_server():
+            return subprocess.Popen(
+                ['node', 'tests/server/browser-fixture.mjs', database, str(port)],
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+
+        server = start_server()
         ready = json.loads(server.stdout.readline())
         origin, grant = ready['origin'], ready['grant']
     try:
@@ -104,6 +108,16 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             assert before != owner_after, 'owner did not render the confirmed movement'
             assert owner_after == editor_after, 'the two browsers rendered different confirmed state'
 
+            if restart_during_flow:
+                server.kill()
+                server.wait(timeout=5)
+                expect(owner_page.locator('#status')).to_contain_text('Reconectando', timeout=5000)
+                server = start_server()
+                restarted = json.loads(server.stdout.readline())
+                assert restarted['origin'] == origin
+                expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo', timeout=20000)
+                expect(editor_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo', timeout=20000)
+
             owner_page.get_by_role('button', name='Editar', exact=True).click()
             owner_page.get_by_label('Título', exact=True).fill('Plataformas compartilhadas')
             owner_page.get_by_role('button', name='Aplicar ao mapa', exact=True).click()
@@ -142,6 +156,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             'content_transaction': editor_title,
             'revision_export': download_info.value.suggested_filename,
             'local_draft_untouched': True,
+            'process_restart': restart_during_flow,
         }, ensure_ascii=False, indent=2))
     finally:
         if server:
