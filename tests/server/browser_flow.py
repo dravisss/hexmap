@@ -95,14 +95,27 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             create_room_button.click()
             owner_page.wait_for_url(f'{origin}/salas/*')
             expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
+            screenshot_path = None
+            if screenshot_directory:
+                screenshot_path = Path(screenshot_directory)
+                screenshot_path.mkdir(parents=True, exist_ok=True)
+                owner_page.screenshot(path=str(screenshot_path / 'recovery-key-desktop.png'))
+                owner_page.set_viewport_size({'width': 390, 'height': 844})
+                owner_page.screenshot(path=str(screenshot_path / 'recovery-key-mobile.png'))
+                owner_page.set_viewport_size({'width': 1280, 'height': 800})
             with owner_page.expect_download() as recovery_download:
-                owner_page.get_by_role('button', name='Salvar arquivo', exact=True).click()
+                owner_page.get_by_role('button', name='Baixar chave', exact=True).click()
             assert recovery_download.value.suggested_filename.startswith('hexmap-recuperacao-')
             room_url = owner_page.url
 
             owner_page.get_by_role('button', name='Convidar para a sala', exact=True).click()
             owner_page.get_by_role('button', name='Criar convite', exact=True).click()
             owner_page.wait_for_selector('#invite-link')
+            if screenshot_path:
+                owner_page.screenshot(path=str(screenshot_path / 'invite-ready-desktop.png'))
+                owner_page.set_viewport_size({'width': 390, 'height': 844})
+                owner_page.screenshot(path=str(screenshot_path / 'invite-ready-mobile.png'))
+                owner_page.set_viewport_size({'width': 1280, 'height': 800})
             invite_link = owner_page.locator('#invite-link').inner_text()
             owner_page.get_by_role('button', name='Concluir', exact=True).click()
 
@@ -132,8 +145,6 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             expect(editor_page.locator('#status')).to_contain_text('1 movendo')
             expect(editor_page.locator('#live-region')).to_contain_text('Ravi QA está movendo uma unidade')
             if screenshot_directory:
-                screenshot_path = Path(screenshot_directory)
-                screenshot_path.mkdir(parents=True, exist_ok=True)
                 editor_page.screenshot(path=str(screenshot_path / 'remote-drag-preview-2d.png'))
             if browser_name == 'chromium':
                 editor_page.get_by_role('button', name='3D', exact=True).click()
@@ -203,11 +214,16 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             expect(owner_page.locator('#modal')).to_contain_text('Lu QA')
             assert owner_page.locator('#modal img[src="x"]').count() == 0, 'participant name became active HTML'
             expect(owner_page.locator('#modal')).to_contain_text('Editar conteúdo')
-            owner_page.get_by_role('button', name='Desfazer minha última ação compatível', exact=True).click()
+            if screenshot_path:
+                owner_page.screenshot(path=str(screenshot_path / 'participants-desktop.png'))
+                owner_page.set_viewport_size({'width': 390, 'height': 844})
+                owner_page.screenshot(path=str(screenshot_path / 'participants-mobile.png'))
+                owner_page.set_viewport_size({'width': 1280, 'height': 800})
+            owner_page.get_by_role('button', name='Desfazer minha última ação', exact=True).click()
             expect(owner_page.locator('#status')).to_contain_text('revisão 3')
             expect(editor_page.locator('#status')).to_contain_text('revisão 3')
             assert editor_page.evaluate("HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms').title") == 'Plataformas'
-            owner_page.get_by_role('button', name='Desfazer minha última ação compatível', exact=True).click()
+            owner_page.get_by_role('button', name='Desfazer minha última ação', exact=True).click()
             expect(owner_page.locator('#status')).to_contain_text('revisão 4')
             expect(editor_page.locator('#status')).to_contain_text('revisão 4')
             assert editor_page.evaluate("HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms').title") == 'Plataformas compartilhadas'

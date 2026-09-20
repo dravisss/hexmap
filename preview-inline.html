@@ -1898,6 +1898,354 @@ dialog::backdrop {
   font-size:8px;
   white-space:nowrap
 }
+/* Collaboration dialogs keep the atlas language, but prioritize the decision at hand. */
+dialog.collaboration-dialog {
+  width:min(680px,calc(100vw - 32px))
+}
+.collaboration-dialog .dialog-header {
+  padding:27px 30px 21px
+}
+.collaboration-dialog .dialog-header>div {
+  min-width:0
+}
+.collaboration-dialog .dialog-header h2 {
+  font-size:35px
+}
+.collaboration-dialog .dialog-body {
+  padding:25px 30px 29px;
+  display:grid;
+  gap:22px
+}
+.collaboration-dialog .dialog-body>* {
+  margin-top:0;
+  margin-bottom:0
+}
+.collaboration-dialog .dialog-intro {
+  max-width:58ch;
+  color:#756044;
+  font-size:14px;
+  line-height:1.7
+}
+.collaboration-dialog .dialog-footer {
+  padding:14px 30px
+}
+.invite-link-preview {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:8px 14px;
+  align-items:center;
+  padding:15px 17px;
+  border:1px solid #DED0B9;
+  border-radius:8px;
+  background:#FBF7EE
+}
+.invite-link-preview>span:first-child,
+.recovery-key-block>span {
+  font:8px/1.2 var(--sans);
+  letter-spacing:1.2px;
+  text-transform:uppercase;
+  color:#9D825D
+}
+.invite-link-preview code {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;
+  color:#67543A
+}
+.invite-link-preview .badge {
+  grid-column:2;
+  grid-row:1 / span 2;
+  white-space:nowrap
+}
+.collaboration-options {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px
+}
+.collaboration-action {
+  display:grid;
+  grid-template-columns:24px minmax(0,1fr) 16px;
+  gap:12px;
+  align-items:start;
+  min-height:108px;
+  padding:17px;
+  border:1px solid #DDCFB9;
+  border-radius:8px;
+  background:#FCF8F0;
+  text-align:left
+}
+.collaboration-action:hover {
+  background:#F4EADB;
+  border-color:#C7AF8D
+}
+.collaboration-action>svg {
+  margin-top:2px;
+  color:#9A7950
+}
+.collaboration-action strong,
+.collaboration-action small,
+.participant-identity strong,
+.participant-identity small,
+.activity-row strong,
+.activity-row small,
+.collaboration-empty strong,
+.collaboration-empty small,
+.security-note strong {
+  display:block
+}
+.collaboration-action strong {
+  font:18px/1.25 var(--serif);
+  color:#5E4930;
+  margin-bottom:7px
+}
+.collaboration-action small {
+  font:10px/1.6 var(--sans);
+  color:#947D5D
+}
+.collaboration-footnote {
+  padding-top:1px;
+  color:#998366!important;
+  font-size:11px!important;
+  line-height:1.65!important
+}
+.recovery-key-block {
+  display:grid;
+  gap:9px;
+  padding:15px 17px;
+  border:1px solid #DCCBAF;
+  border-radius:8px;
+  background:#FBF5E8
+}
+.recovery-key-block code {
+  overflow-wrap:anywhere;
+  font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;
+  color:#58452F;
+  user-select:all
+}
+.security-note {
+  display:flex;
+  gap:13px;
+  align-items:flex-start;
+  padding:14px 16px;
+  border-left:2px solid #C7A16E;
+  background:#F5ECDE;
+  color:#806A4B;
+  font:11px/1.65 var(--sans)
+}
+.security-note>svg {
+  flex:0 0 auto;
+  color:#A47E4D
+}
+.security-note strong {
+  color:#594730;
+  margin-bottom:2px
+}
+.participants-dialog {
+  width:min(760px,calc(100vw - 32px))!important
+}
+.dialog-meta {
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap
+}
+.dialog-meta span {
+  padding:5px 8px;
+  border:1px solid #E1D5C4;
+  border-radius:999px;
+  color:#927A59;
+  background:#FBF7EF;
+  font:8px/1 var(--sans);
+  letter-spacing:.5px;
+  text-transform:uppercase
+}
+.collaboration-section {
+  display:grid;
+  gap:11px
+}
+.collaboration-section>h3,
+.participants-dialog .section-title {
+  margin:0;
+  color:#665137;
+  font:22px/1.2 var(--serif)
+}
+.participant-list,
+.activity-list {
+  display:grid;
+  border-top:1px solid #E5DACB
+}
+.participant-row {
+  display:grid;
+  grid-template-columns:38px minmax(0,1fr) auto;
+  gap:11px 13px;
+  align-items:center;
+  padding:13px 2px;
+  border-bottom:1px solid #E5DACB
+}
+.participant-avatar {
+  display:grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  border-radius:50%;
+  background:var(--participant,#82796C);
+  color:white;
+  font:10px/1 var(--sans);
+  letter-spacing:.4px
+}
+.participant-identity {
+  min-width:0
+}
+.participant-identity strong {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  color:#514331;
+  font:600 12px/1.4 var(--sans)
+}
+.participant-identity small {
+  color:#9A8363;
+  font:10px/1.55 var(--sans)
+}
+.presence {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  color:#A28F74;
+  font:9px/1 var(--sans)
+}
+.presence::before {
+  content:'';
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#B8AB98
+}
+.presence.is-online {
+  color:#54775F
+}
+.presence.is-online::before {
+  background:#5C8C6A;
+  box-shadow:0 0 0 3px #5C8C6A18
+}
+.participant-actions {
+  grid-column:2 / -1;
+  display:flex;
+  gap:7px;
+  flex-wrap:wrap
+}
+.participant-actions button {
+  min-height:29px
+}
+.activity-row {
+  display:grid;
+  grid-template-columns:12px minmax(0,1fr);
+  gap:11px;
+  padding:12px 2px;
+  border-bottom:1px solid #E5DACB
+}
+.activity-marker {
+  width:7px;
+  height:7px;
+  margin-top:5px;
+  border-radius:50%;
+  background:#B99769
+}
+.activity-row strong {
+  color:#5F4E38;
+  font:11px/1.45 var(--sans)
+}
+.activity-row small {
+  color:#9C876A;
+  font:9px/1.55 var(--sans);
+  margin-top:2px
+}
+.collaboration-empty {
+  display:flex;
+  gap:11px;
+  align-items:flex-start;
+  padding:15px 2px;
+  border-bottom:1px solid #E5DACB;
+  color:#A08867
+}
+.collaboration-empty strong {
+  color:#69553A;
+  font:12px/1.4 var(--sans)
+}
+.collaboration-empty small {
+  font:10px/1.55 var(--sans);
+  margin-top:2px
+}
+.collaboration-undo {
+  justify-self:start;
+  margin-top:1px
+}
+.participants-dialog .section-title {
+  margin-top:3px
+}
+.participants-dialog .file-actions {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px
+}
+.participants-dialog .file-action {
+  min-height:76px;
+  padding:13px 14px
+}
+.participants-dialog .file-action strong {
+  font-size:17px;
+  margin-bottom:3px
+}
+.participants-dialog .file-action small {
+  font-size:10px;
+  line-height:1.5
+}
+@media(max-width:600px) {
+  dialog.collaboration-dialog,
+  dialog.participants-dialog {
+    width:calc(100vw - 20px)!important
+  }
+  .collaboration-dialog .dialog-header {
+    padding:20px 19px 17px
+  }
+  .collaboration-dialog .dialog-header h2 {
+    font-size:29px
+  }
+  .collaboration-dialog .dialog-body {
+    padding:20px 19px 23px;
+    gap:18px
+  }
+  .collaboration-dialog .dialog-footer {
+    padding:12px 19px
+  }
+  .collaboration-options,
+  .participants-dialog .file-actions {
+    grid-template-columns:1fr
+  }
+  .collaboration-action {
+    min-height:92px;
+    padding:15px
+  }
+  .invite-link-preview {
+    grid-template-columns:minmax(0,1fr);
+    gap:8px
+  }
+  .invite-link-preview .badge {
+    grid-column:1;
+    grid-row:auto;
+    justify-self:start
+  }
+  .participant-row {
+    grid-template-columns:36px minmax(0,1fr) auto;
+    gap:10px
+  }
+  .participant-actions {
+    grid-column:1 / -1;
+    padding-left:46px
+  }
+  .participants-dialog .dialog-footer button {
+    flex:1 1 auto
+  }
+}
 .source-card {
   padding:16px 18px;
   border:1px solid #CFC1A7;
@@ -4086,6 +4434,7 @@ const btn = (action, label, iconName = '', klass = '', attrs = '') => `<button t
 const check = (name, label, value, help = '') => `<label class="check"><input type="checkbox" name="${(0, util_js_1.esc)(name)}" ${value ? 'checked' : ''}><span>${label}${help ? `<small>${help}</small>` : ''}</span></label>`;
 const iconButton = (action, title, ico, attrs = '') => btn(action, '', ico, 'icon-btn', `title="${(0, util_js_1.esc)(title)}" aria-label="${(0, util_js_1.esc)(title)}" ${attrs}`);
 const fileAction = (action, title, description, ico, badge = '', attrs = '') => `<button type="button" class="file-action" data-action="${action}" ${attrs}>${(0, icons_js_1.icon)(ico, 23)}<span class="file-description"><strong>${(0, util_js_1.esc)(title)}</strong><small>${description}</small></span>${badge ? `<span class="badge">${(0, util_js_1.esc)(badge)}</span>` : (0, icons_js_1.icon)('chevron', 15)}</button>`;
+const collaborationAction = (action, title, description, ico, badge = '') => `<button type="button" class="collaboration-action" data-action="${action}">${(0, icons_js_1.icon)(ico, 22)}<span><strong>${(0, util_js_1.esc)(title)}</strong><small>${(0, util_js_1.esc)(description)}</small></span>${badge ? `<span class="badge">${(0, util_js_1.esc)(badge)}</span>` : (0, icons_js_1.icon)('chevron', 15)}</button>`;
 const emptyThumb = () => `<svg width="108" height="104" viewBox="0 0 108 104" aria-hidden="true" fill="none"><path d="m54 7 37 22v44L54 95 17 73V29Z" stroke="currentColor" stroke-width="1"/><path d="m54 18 27.5 16v33L54 83 26.5 67V34Z" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="3 4"/><path d="M54 40v22M43 51h22" stroke="currentColor" stroke-width="1.5"/></svg>`;
 const roomStateLabel = state => ({ connecting: 'Conectando', syncing: 'Sincronizando', reconnecting: 'Reconectando', saving: 'Salvando', archived: 'Arquivada', revoked: 'Acesso encerrado', disconnected: 'Sem conexão' }[state] || 'Indisponível');
 const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || '?';
@@ -5509,7 +5858,7 @@ class HexMapApp {
         this.ui.modal = kind;
         el.className = className;
         el.setAttribute('aria-label', title);
-        el.innerHTML = `<div class="dialog-shell"><header class="dialog-header"><div><div class="eyebrow">${(0, util_js_1.esc)(eyebrow)}</div><h2>${(0, util_js_1.esc)(title)}</h2></div>${iconButton('close-dialog', 'Fechar janela (Esc)', 'close')}</header><div class="dialog-body">${body}</div>${footer ? `<footer class="dialog-footer">${footer}</footer>` : ''}</div>`;
+        el.innerHTML = `<div class="dialog-shell"><header class="dialog-header"><div>${eyebrow ? `<div class="eyebrow">${(0, util_js_1.esc)(eyebrow)}</div>` : ''}<h2>${(0, util_js_1.esc)(title)}</h2></div>${iconButton('close-dialog', 'Fechar janela (Esc)', 'close')}</header><div class="dialog-body">${body}</div>${footer ? `<footer class="dialog-footer">${footer}</footer>` : ''}</div>`;
         if (!el.open)
             el.showModal();
         document.body.classList.add('modal-open');
@@ -5787,7 +6136,7 @@ class HexMapApp {
     async openInviteCreator() {
         if (this.room.role !== 'owner')
             return this.toast('Somente a pessoa responsável pode criar convites.', 'info');
-        this.dialog('Convidar uma pessoa ou agente', `<p class="dialog-intro">O mesmo convite pode ser aberto por uma pessoa no navegador ou resgatado por um agente conectado ao MCP público do HexMap.</p><form id="invite-form" class="field-stack"><label><span>Acesso</span><select name="role"><option value="editor">Pode editar</option><option value="reader">Somente leitura</option></select></label></form><div class="notice info"><strong>Cada entrada recebe identidade própria.</strong> Pessoas e agentes aparecem separadamente nos participantes e no histórico da sala.</div>`, { kind: 'invite-create', eyebrow: 'Colaboração humana + agentes', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('create-invite', 'Criar convite', 'connect', 'primary')}` });
+        this.dialog('Convidar para esta sala', `<p class="dialog-intro">Crie um convite para uma pessoa ou um agente colaborar com identidade própria.</p><form id="invite-form" class="field-stack"><label><span>O que este convite permite?</span><select name="role"><option value="editor">Editar o mapa</option><option value="reader">Apenas visualizar</option></select></label></form><div class="notice info"><strong>Um convite por participante.</strong> Assim você reconhece cada pessoa ou agente no histórico e pode revogar acessos separadamente.</div>`, { kind: 'invite-create', eyebrow: '', className: 'collaboration-dialog invite-create-dialog', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('create-invite', 'Criar convite', 'connect', 'primary')}` });
     }
     async createInvite() {
         try {
@@ -5798,8 +6147,8 @@ class HexMapApp {
             });
             const link = `${location.origin}/entrar#invite=${encodeURIComponent(invite.token)}`;
             this.currentInviteLink = link;
-            const endpoint = `${location.origin}/mcp`;
-            this.dialog('Convite pronto', `<p class="dialog-intro">Este link concede acesso de ${role === 'editor' ? 'edição' : 'leitura'} a uma pessoa ou a um agente.</p><div class="inspect-path" id="invite-link">${(0, util_js_1.esc)(link)}</div><div class="notice"><strong>Para agentes:</strong> conecte o cliente MCP a <code>${(0, util_js_1.esc)(endpoint)}</code> e peça para usar <code>join_room</code> com este convite. O agente passa a colaborar na mesma sala em tempo real.</div><p class="fine-print">O título e o conteúdo da sala só aparecem depois que o convite é aceito. Trate o link como um segredo revogável.</p>`, { kind: 'invite-ready', footer: `${btn('copy-invite', 'Copiar link', 'connect', 'secondary')}${btn('copy-agent-instructions', 'Copiar para agente', 'connect', 'secondary')}${btn('close-dialog', 'Concluir', '', 'primary')}` });
+            const permission = role === 'editor' ? 'Pode editar' : 'Somente leitura';
+            this.dialog('Convite criado', `<p class="dialog-intro">Escolha quem vai receber. O acesso só começa quando o convite for aceito.</p><div class="invite-link-preview"><span>Link de convite</span><code id="invite-link">${(0, util_js_1.esc)(link)}</code><span class="badge">${(0, util_js_1.esc)(permission)}</span></div><div class="collaboration-options">${collaborationAction('copy-invite', 'Enviar para uma pessoa', 'Copia um link para abrir no navegador.', 'connect')}${collaborationAction('copy-agent-instructions', 'Usar com um agente', 'Copia uma instrução pronta para ChatGPT, Claude ou outro agente.', 'cube')}</div><p class="fine-print collaboration-footnote">Este convite vale para uma entrada. Crie outro para cada pessoa ou agente e revogue o acesso quando não for mais necessário.</p>`, { kind: 'invite-ready', eyebrow: '', className: 'collaboration-dialog invite-ready-dialog', footer: btn('close-dialog', 'Concluir', '', 'primary') });
         }
         catch (error) {
             this.fail(error);
@@ -5816,7 +6165,7 @@ class HexMapApp {
     }
     showRecoveryKey(recoveryKey) {
         this.currentRecoveryKey = recoveryKey;
-        this.dialog('Guarde a chave de recuperação', `<p class="dialog-intro">Esta chave devolve a responsabilidade da sala em outro navegador. Ela só aparece agora; o servidor guarda apenas seu hash.</p><div class="inspect-path" id="recovery-key">${(0, util_js_1.esc)(recoveryKey)}</div><div class="notice danger"><strong>Quem possuir esta chave poderá assumir a sala.</strong> Guarde-a fora do navegador e não a envie junto com convites.</div>`, { kind: 'recovery-key', eyebrow: 'Recuperação do responsável', footer: `${btn('copy-recovery-key', 'Copiar chave', 'connect', 'secondary')}${btn('download-recovery-key', 'Salvar arquivo', 'download', 'primary')}` });
+        this.dialog('Salve a chave da sala', `<p class="dialog-intro">Ela permite recuperar o controle desta sala se você trocar de navegador ou perder esta sessão.</p><div class="recovery-key-block"><span>Chave de recuperação</span><code id="recovery-key">${(0, util_js_1.esc)(recoveryKey)}</code></div><div class="security-note">${(0, icons_js_1.icon)('shield', 22)}<span><strong>Guarde em um lugar seguro.</strong> Não envie junto com convites: quem tiver esta chave poderá assumir a sala.</span></div>`, { kind: 'recovery-key', eyebrow: '', className: 'collaboration-dialog recovery-dialog', footer: `${btn('copy-recovery-key', 'Copiar', 'connect', 'secondary')}${btn('download-recovery-key', 'Baixar chave', 'download', 'primary')}` });
     }
     roomProject(project) {
         const local = (0, util_js_1.clone)(project);
@@ -5900,12 +6249,12 @@ class HexMapApp {
                 (0, room_adapter_js_1.jsonRequest)(`/api/v1/rooms/${encodeURIComponent(this.room.roomId)}/activity?limit=30`),
             ]);
             const live = new Set(this.participants.map(item => item.actorId));
-            const roleName = { owner: 'Responsável', editor: 'Pode editar', reader: 'Somente leitura' };
+            const roleName = { owner: 'Responsável pela sala', editor: 'Pode editar', reader: 'Somente leitura' };
             const manage = this.room.role === 'owner';
-            const people = participants.map(person => `<div class="registry-row"><div><strong><i class="participant-dot" style="background:${(0, util_js_1.esc)(person.color)}"></i>${(0, util_js_1.esc)(person.displayName)}</strong><small>${(0, util_js_1.esc)(roleName[person.role])} · ${live.has(person.actorId) ? 'presente agora' : 'ausente'}</small></div>${manage && person.role !== 'owner' ? `${btn('member-role', person.role === 'editor' ? 'Tornar leitor' : 'Tornar editor', '', 'small secondary', `data-member="${(0, util_js_1.esc)(person.membershipId)}" data-role="${person.role === 'editor' ? 'reader' : 'editor'}"`)}${btn('member-revoke', 'Revogar', '', 'small quiet', `data-member="${(0, util_js_1.esc)(person.membershipId)}"`)}` : ''}</div>`).join('');
-            const events = activity.items.map(item => `<div class="diagnostic-item"><strong>${(0, util_js_1.esc)(item.displayName)} · revisão ${item.revision}</strong><p>${(0, util_js_1.esc)(item.label)}</p><small>${(0, util_js_1.esc)(new Date(item.committedAt).toLocaleString('pt-BR'))}</small></div>`).join('') || '<p class="fine-print">A sala ainda não possui ações confirmadas.</p>';
+            const people = participants.map(person => `<div class="participant-row"><span class="participant-avatar" style="--participant:${(0, util_js_1.esc)(person.color)}">${(0, util_js_1.esc)(initials(person.displayName))}</span><span class="participant-identity"><strong>${(0, util_js_1.esc)(person.displayName)}</strong><small>${(0, util_js_1.esc)(roleName[person.role])}</small></span><span class="presence ${live.has(person.actorId) ? 'is-online' : ''}">${live.has(person.actorId) ? 'Presente' : 'Ausente'}</span>${manage && person.role !== 'owner' ? `<span class="participant-actions">${btn('member-role', person.role === 'editor' ? 'Tornar leitor' : 'Tornar editor', '', 'small secondary', `data-member="${(0, util_js_1.esc)(person.membershipId)}" data-role="${person.role === 'editor' ? 'reader' : 'editor'}"`)}${btn('member-revoke', 'Revogar', '', 'small quiet', `data-member="${(0, util_js_1.esc)(person.membershipId)}"`)}</span>` : ''}</div>`).join('');
+            const events = activity.items.map(item => `<div class="activity-row"><span class="activity-marker"></span><span><strong>${(0, util_js_1.esc)(item.label)}</strong><small>${(0, util_js_1.esc)(item.displayName)} · revisão ${item.revision} · ${(0, util_js_1.esc)(new Date(item.committedAt).toLocaleString('pt-BR'))}</small></span></div>`).join('') || `<div class="collaboration-empty">${(0, icons_js_1.icon)('book', 22)}<span><strong>Nenhuma alteração confirmada ainda.</strong><small>As ações aparecerão aqui com autoria e revisão.</small></span></div>`;
             const management = manage ? `<h3 class="section-title">Gestão da sala</h3><div class="file-actions">${fileAction(this.roomState?.state === 'archived' ? 'room-reopen' : 'room-archive', this.roomState?.state === 'archived' ? 'Reabrir sala' : 'Arquivar sala', this.roomState?.state === 'archived' ? 'Voltar a aceitar edições.' : 'Tornar a sala somente leitura sem apagar conteúdo.', 'folder')}${fileAction('room-delete-dialog', 'Excluir sala', 'Bloqueia acessos imediatamente e agenda remoção dos dados ativos.', 'trash')}</div>` : `<div class="file-actions">${fileAction('room-leave', 'Sair da sala', 'Encerra seu acesso sem apagar a sala.', 'arrow')}</div>`;
-            this.dialog('Participantes e atividade', `<div class="registry-list">${people}</div><h3 class="section-title">Atividade recente</h3>${events}<div style="margin-top:14px">${this.room.role === 'reader' ? '' : btn('room-undo', 'Desfazer minha última ação compatível', 'undo', 'secondary')}</div>${management}<p class="fine-print">A atividade registra ações semânticas confirmadas; não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: `${participants.length} participante(s) · revisão ${this.room.revision}`, className: 'wide-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
+            this.dialog('Participantes e atividade', `<div class="dialog-meta"><span>${participants.length} ${participants.length === 1 ? 'participante' : 'participantes'}</span><span>Revisão ${this.room.revision}</span></div><section class="collaboration-section"><h3>Na sala</h3><div class="participant-list">${people}</div></section><section class="collaboration-section"><h3>Atividade recente</h3><div class="activity-list">${events}</div>${this.room.role === 'reader' ? '' : btn('room-undo', 'Desfazer minha última ação', 'undo', 'secondary collaboration-undo')}</section>${management}<p class="fine-print collaboration-footnote">O histórico registra alterações confirmadas no mapa — não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: '', className: 'collaboration-dialog participants-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
         }
         catch (error) {
             this.fail(error);
@@ -6540,7 +6889,7 @@ class HexMapApp {
                     return;
                 }
                 case 'copy-agent-instructions':
-                    await navigator.clipboard.writeText(`Conecte-se ao MCP remoto do HexMap em ${location.origin}/mcp. Depois use a ferramenta join_room com este convite: ${this.currentInviteLink}. Escolha um nome próprio para este agente, leia a sala com read_room antes de qualquer alteração e use apply_command informando exatamente a revisão lida.`);
+                    await navigator.clipboard.writeText(`Use o MCP remoto do HexMap em ${location.origin}/mcp. Entre na sala com join_room e este convite: ${this.currentInviteLink}. Escolha um nome próprio para o agente. Depois use read_room: se a sala estiver vazia, construa o mapa com build_room_map; se já houver conteúdo, preserve o trabalho existente e edite a partir da revisão lida.`);
                     this.toast('Instrução para o agente copiada.', 'success');
                     return;
                 case 'copy-recovery-key':

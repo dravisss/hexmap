@@ -17,8 +17,10 @@ and remote changes never overwrite a local folder automatically.
 ## Enter a room
 
 - With an invite, call `join_room` using a distinct, human-readable agent name.
-- Without an invite, call `create_room`; provide either a canonical project or
-  a title for an empty atlas.
+- When the user asks for a new map, call `create_map` with semantic territories,
+  units and relations. Do not manufacture canonical IDs, files or positions.
+- Use `create_room` only for an intentionally empty room or a canonical project
+  that already exists.
 - Treat the returned `accessKey`, invite and recovery key as secrets. Never put
   them in map content, source control, logs or a response to an unrelated user.
 - Give the recovery key to the responsible human after room creation.
@@ -27,11 +29,13 @@ and remote changes never overwrite a local folder automatically.
 
 1. Call `read_room` before reasoning about a change.
 2. Preserve the distinction between source facts and agent interpretation.
-3. Submit one bounded semantic intention with `apply_command`, passing exactly
-   the revision just read as `expectedRevision`.
-4. On `VERSION_CONFLICT` or `LEASE_DENIED`, read again and reconsider the
+3. If the invited room is empty and the user asked for a complete map, use
+   `build_room_map`, passing exactly the revision just read.
+4. For a bounded change to existing content, use `apply_command` with that same
+   `expectedRevision`.
+5. On `VERSION_CONFLICT` or `LEASE_DENIED`, read again and reconsider the
    change. Do not retry blindly.
-5. Use `room_activity` to verify the accepted revision and actor.
+6. Use `room_activity` to verify the accepted revision and actor.
 
 Prefer `project.mutate` for semantic content and structure. Use `cells.move` or
 `cells.moveAxes` only for an explicit spatial intention. The service validates

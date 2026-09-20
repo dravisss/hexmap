@@ -96,7 +96,7 @@ with TemporaryDirectory(prefix='hexmap-visual-regression-') as temporary:
             page.locator('[data-action="create-room"]').click()
             page.wait_for_url(f"{ready['origin']}/salas/*")
             with page.expect_download() as recovery_download:
-                page.get_by_role('button', name='Salvar arquivo', exact=True).click()
+                page.get_by_role('button', name='Baixar chave', exact=True).click()
             recovery_download.value
             page.locator('[data-action="projection"][data-mode="3d"]').click()
             page.wait_for_timeout(1000)

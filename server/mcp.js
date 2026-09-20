@@ -2,12 +2,41 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import { applyCommand, applySimpleMovement } from '../ui-v2/src/commands.js';
+import { applyCommand, applySimpleMovement, mutationEffects } from '../ui-v2/src/commands.js';
 import { emptyProject } from '../ui-v2/src/core.js';
 import { opaqueId } from './auth/tokens.js';
+import { buildProjectFromMap } from './mcp-map.js';
 
-const ACCESS_KEY = z.string().min(32).max(200).describe('Chave opaca devolvida por create_room ou join_room. Não a publique nem a inclua em conteúdo do mapa.');
+const ACCESS_KEY = z.string().min(32).max(200).describe('Chave opaca devolvida por create_map, create_room ou join_room. Não a publique nem a inclua em conteúdo do mapa.');
 const ROOM_ID = z.string().min(8).max(200).describe('Identificador room_… da sala.');
+const MAP_KEY = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,79}$/).describe('Chave curta, única e estável, como crescimento ou extracao. Use-a nas relações.');
+const MAP_UNIT = z.object({
+    key: MAP_KEY,
+    title: z.string().min(1).max(160),
+    summary: z.string().max(1200).optional(),
+    body: z.string().max(100_000).optional().describe('Conteúdo Markdown da unidade.'),
+    tags: z.array(z.string().min(1).max(80)).max(30).optional(),
+});
+const MAP_TERRITORY = z.object({
+    key: MAP_KEY,
+    title: z.string().min(1).max(160),
+    description: z.string().max(1200).optional(),
+    body: z.string().max(100_000).optional().describe('Conteúdo Markdown do território.'),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    units: z.array(MAP_UNIT).min(1).max(100),
+});
+const MAP_RELATION = z.object({
+    from: MAP_KEY.describe('Chave da unidade ou território de origem.'),
+    to: MAP_KEY.describe('Chave da unidade ou território de destino.'),
+    label: z.string().max(160).optional(),
+});
+const MAP_CONTENT_FIELDS = {
+    title: z.string().min(1).max(160),
+    description: z.string().max(1200).optional(),
+    territories: z.array(MAP_TERRITORY).max(30).default([]).describe('Grupos semânticos. Cada território contém suas unidades.'),
+    units: z.array(MAP_UNIT).max(200).default([]).describe('Unidades que ficam fora de territórios.'),
+    relations: z.array(MAP_RELATION).max(500).default([]).describe('Relações direcionais entre chaves de unidades ou territórios.'),
+};
 
 function output(data, text = null) {
     return {
@@ -64,6 +93,82 @@ export function createRemoteMcpServer({
 }) {
     const server = new McpServer({ name: 'hexmap-collaboration', version: '1.0.0' });
 
+    const creatorSession = (displayName, accessKey = null) => {
+        let session;
+        let issuedAccessKey = accessKey;
+        if (accessKey) {
+            session = requireSession(rooms, accessKey);
+            if (publicRoomCreation && !session.canCreateRooms) {
+                rooms.establishPublicCreator(displayName, session);
+                session = requireSession(rooms, accessKey);
+            }
+        }
+        else {
+            if (!publicRoomCreation)
+                throw Object.assign(new Error('Este servidor exige uma identidade previamente autorizada.'), { code: 'PUBLIC_CREATION_DISABLED' });
+            const identity = rooms.establishPublicCreator(displayName);
+            issuedAccessKey = identity.session.token;
+            session = requireSession(rooms, issuedAccessKey);
+        }
+        return { session, accessKey: issuedAccessKey };
+    };
+
+    const createHostedRoom = ({ displayName, accessKey, project, idempotencyKey }) => {
+        const creator = creatorSession(displayName, accessKey);
+        const created = rooms.createRoom({
+            principalId: creator.session.principalId,
+            project,
+            idempotencyKey: idempotencyKey || randomUUID(),
+            creationFingerprint: publicRoomCreation ? creationFingerprint : null,
+        });
+        return {
+            ok: true,
+            ...created,
+            accessKey: creator.accessKey,
+            roomUrl: `${origin}/salas/${encodeURIComponent(created.roomId)}`,
+        };
+    };
+
+    const submitRoomCommand = async ({ accessKey, roomId, expectedRevision, command, operationId }) => {
+        const session = requireSession(rooms, accessKey);
+        const membership = rooms.requireMembership(roomId, session.principalId, ['editor', 'owner']);
+        const snapshot = rooms.snapshot(roomId, session.principalId);
+        if (snapshot.revision !== expectedRevision)
+            throw Object.assign(new Error(`A sala está na revisão ${snapshot.revision}; leia novamente antes de editar.`), { code: 'VERSION_CONFLICT', details: { expectedRevision, currentRevision: snapshot.revision } });
+        const execution = command?.name === 'cells.move' && command.autoGroup === false
+            ? applySimpleMovement(snapshot.project, command)
+            : applyCommand(snapshot.project, command);
+        const connectionId = opaqueId('mcp-call');
+        const resources = execution.leaseResources.length ? execution.leaseResources : [`room:${roomId}`];
+        const lease = leases.acquire({ roomId, actorId: membership.actorId, connectionId, resources });
+        broadcastLeases(roomId);
+        try {
+            const stamps = new Map(snapshot.stamps.map(item => [item.resource, item.stamp]));
+            const accepted = await rooms.submitCommand({
+                roomId,
+                membership,
+                connectionId,
+                leases,
+                envelope: {
+                    type: 'command.submit',
+                    protocolVersion: 1,
+                    opId: operationId || randomUUID(),
+                    roomEpoch: snapshot.roomEpoch,
+                    baseRevision: snapshot.revision,
+                    command,
+                    expected: execution.readSet.map(resource => ({ resource, stamp: stamps.get(resource) || 0 })),
+                    lease: { id: lease.id, bootId: lease.bootId, fence: lease.fence },
+                },
+            });
+            broadcastCommand(roomId, accepted);
+            return { accepted, project: execution.nextProject };
+        }
+        finally {
+            leases.release({ roomId, actorId: membership.actorId, connectionId, proof: lease });
+            broadcastLeases(roomId);
+        }
+    };
+
     server.registerTool('server_info', {
         title: 'Conhecer o HexMap público',
         description: 'Retorna os endereços e o modo de criação deste servidor HexMap, sem autenticar ou alterar dados.',
@@ -80,7 +185,7 @@ export function createRemoteMcpServer({
 
     server.registerTool('create_room', {
         title: 'Criar sala HexMap',
-        description: 'Cria uma sala colaborativa. Use project para publicar um projeto canônico completo; sem project, cria um atlas vazio com o título informado. A resposta contém accessKey privada para chamadas posteriores e recoveryKey que deve ser entregue ao responsável humano.',
+        description: 'Cria uma sala vazia ou publica um projeto canônico HexMap já pronto. Para transformar um tema, uma lista de conceitos ou uma explicação em um mapa novo, use create_map: ela cria conteúdo e layout automaticamente.',
         inputSchema: z.object({
             displayName: z.string().min(1).max(80).describe('Nome público deste agente ou pessoa na sala.'),
             title: z.string().min(1).max(160).optional().describe('Título usado somente quando project não é enviado.'),
@@ -90,37 +195,64 @@ export function createRemoteMcpServer({
         }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     }, safe(async ({ displayName, title, project, accessKey, idempotencyKey }) => {
-        let session;
-        let issuedAccessKey = accessKey || null;
-        if (accessKey) {
-            session = requireSession(rooms, accessKey);
-            if (publicRoomCreation && !session.canCreateRooms) {
-                rooms.establishPublicCreator(displayName, session);
-                session = requireSession(rooms, accessKey);
-            }
-        }
-        else {
-            if (!publicRoomCreation)
-                throw Object.assign(new Error('Este servidor exige uma identidade previamente autorizada.'), { code: 'PUBLIC_CREATION_DISABLED' });
-            const identity = rooms.establishPublicCreator(displayName);
-            issuedAccessKey = identity.session.token;
-            session = requireSession(rooms, issuedAccessKey);
-        }
         const source = project || emptyProject(String(title || '').trim() || 'Atlas sem título');
-        const created = rooms.createRoom({
-            principalId: session.principalId,
-            project: source,
-            idempotencyKey: idempotencyKey || randomUUID(),
-            creationFingerprint: publicRoomCreation ? creationFingerprint : null,
-        });
+        const created = createHostedRoom({ displayName, accessKey, project: source, idempotencyKey });
         const data = {
-            ok: true,
             ...created,
-            accessKey: issuedAccessKey,
-            roomUrl: `${origin}/salas/${encodeURIComponent(created.roomId)}`,
             next: 'Guarde accessKey em armazenamento secreto, entregue recoveryKey ao responsável e use create_invite para conectar outras pessoas ou agentes.',
         };
         return output(data);
+    }));
+
+    server.registerTool('create_map', {
+        title: 'Criar mapa HexMap completo',
+        description: 'Transforma um tema ou uma explicação em uma sala HexMap pronta para abrir. Use quando a pessoa pedir para criar, montar ou visualizar um mapa novo. Informe territórios, unidades e relações por chaves legíveis; o servidor cria IDs, arquivos, cores, coordenadas e um layout válido automaticamente. Não use create_room + apply_command para esse objetivo.',
+        inputSchema: z.object({
+            displayName: z.string().min(1).max(80).describe('Nome público do agente criador.'),
+            ...MAP_CONTENT_FIELDS,
+            accessKey: ACCESS_KEY.optional().describe('Chave existente para manter a mesma identidade entre salas.'),
+            idempotencyKey: z.string().min(8).max(200).optional().describe('Reutilize a mesma chave somente ao repetir a mesma criação.'),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, safe(async ({ displayName, title, description, territories, units, relations, accessKey, idempotencyKey }) => {
+        const project = buildProjectFromMap({ title, description, author: displayName, territories, units, relations });
+        const created = createHostedRoom({ displayName, accessKey, project, idempotencyKey });
+        return output({
+            ...created,
+            map: { title: project.meta.title, territories: project.clusters.length, units: project.notes.length, relations: project.relations.length },
+            next: 'Abra roomUrl para conferir o mapa. Guarde accessKey em segredo, entregue recoveryKey à pessoa responsável e use create_invite quando quiser colaborar.',
+        });
+    }));
+
+    server.registerTool('build_room_map', {
+        title: 'Preencher sala vazia com um mapa',
+        description: 'Cria territórios, unidades, relações e layout dentro de uma sala colaborativa que ainda está vazia. Use depois de join_room ou quando create_room já criou uma sala vazia. O servidor gera posições válidas automaticamente e recusa substituir conteúdo existente.',
+        inputSchema: z.object({
+            accessKey: ACCESS_KEY,
+            roomId: ROOM_ID,
+            expectedRevision: z.number().int().min(0).describe('Revisão devolvida por read_room.'),
+            ...MAP_CONTENT_FIELDS,
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, safe(async ({ accessKey, roomId, expectedRevision, title, description, territories, units, relations }) => {
+        const session = requireSession(rooms, accessKey);
+        const snapshot = rooms.snapshot(roomId, session.principalId);
+        if (snapshot.project.notes.length || snapshot.project.clusters.length || snapshot.project.relations.length || snapshot.project.annotations.length)
+            throw Object.assign(new Error('Esta sala já possui conteúdo. Use as ferramentas de edição para alterá-la sem substituir o trabalho existente.'), { code: 'ROOM_NOT_EMPTY' });
+        const project = buildProjectFromMap({ title, description, author: session.displayName, territories, units, relations });
+        const command = {
+            name: 'project.mutate',
+            label: `Criou o mapa “${title}”`,
+            effects: mutationEffects(snapshot.project, project),
+        };
+        const result = await submitRoomCommand({ accessKey, roomId, expectedRevision, command });
+        return output({
+            ok: true,
+            roomId,
+            ...result.accepted,
+            map: { title: project.meta.title, territories: project.clusters.length, units: project.notes.length, relations: project.relations.length },
+            roomUrl: `${origin}/salas/${encodeURIComponent(roomId)}`,
+        });
     }));
 
     server.registerTool('join_room', {
@@ -171,7 +303,7 @@ export function createRemoteMcpServer({
 
     server.registerTool('apply_command', {
         title: 'Editar sala HexMap',
-        description: 'Aplica um comando semântico do HexMap na revisão lida. O servidor adquire reservas, verifica conflitos, persiste uma revisão e transmite o resultado às pessoas conectadas. Use project.mutate para efeitos semânticos ou cells.move/cells.moveAxes para movimento.',
+        description: 'Ferramenta avançada para editar uma sala existente depois de read_room. Aplica um comando canônico na revisão lida, verifica conflitos e transmite o resultado. Para criar um mapa inteiro a partir de uma ideia, use create_map, que não exige conhecer posições nem o schema interno.',
         inputSchema: z.object({
             accessKey: ACCESS_KEY,
             roomId: ROOM_ID,
@@ -181,43 +313,8 @@ export function createRemoteMcpServer({
         }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     }, safe(async ({ accessKey, roomId, expectedRevision, command, operationId }) => {
-        const session = requireSession(rooms, accessKey);
-        const membership = rooms.requireMembership(roomId, session.principalId, ['editor', 'owner']);
-        const snapshot = rooms.snapshot(roomId, session.principalId);
-        if (snapshot.revision !== expectedRevision)
-            throw Object.assign(new Error(`A sala está na revisão ${snapshot.revision}; leia novamente antes de editar.`), { code: 'VERSION_CONFLICT', details: { expectedRevision, currentRevision: snapshot.revision } });
-        const execution = command?.name === 'cells.move' && command.autoGroup === false
-            ? applySimpleMovement(snapshot.project, command)
-            : applyCommand(snapshot.project, command);
-        const connectionId = opaqueId('mcp-call');
-        const resources = execution.leaseResources.length ? execution.leaseResources : [`room:${roomId}`];
-        const lease = leases.acquire({ roomId, actorId: membership.actorId, connectionId, resources });
-        broadcastLeases(roomId);
-        try {
-            const stamps = new Map(snapshot.stamps.map(item => [item.resource, item.stamp]));
-            const accepted = await rooms.submitCommand({
-                roomId,
-                membership,
-                connectionId,
-                leases,
-                envelope: {
-                    type: 'command.submit',
-                    protocolVersion: 1,
-                    opId: operationId || randomUUID(),
-                    roomEpoch: snapshot.roomEpoch,
-                    baseRevision: snapshot.revision,
-                    command,
-                    expected: execution.readSet.map(resource => ({ resource, stamp: stamps.get(resource) || 0 })),
-                    lease: { id: lease.id, bootId: lease.bootId, fence: lease.fence },
-                },
-            });
-            broadcastCommand(roomId, accepted);
-            return output({ ok: true, roomId, ...accepted });
-        }
-        finally {
-            leases.release({ roomId, actorId: membership.actorId, connectionId, proof: lease });
-            broadcastLeases(roomId);
-        }
+        const result = await submitRoomCommand({ accessKey, roomId, expectedRevision, command, operationId });
+        return output({ ok: true, roomId, ...result.accepted });
     }));
 
     server.registerTool('create_invite', {

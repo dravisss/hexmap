@@ -25,17 +25,27 @@ A pasta original continua local. A sala é uma cópia independente.
 ## Começar como agente
 
 Adicione o endpoint acima como servidor MCP remoto sem autenticação. O fluxo
-mais curto é:
+mais curto para criar um mapa novo é:
 
 ```text
 server_info
-create_room ou join_room
+create_map
+```
+
+Para colaborar numa sala recebida por convite:
+
+```text
+join_room
 read_room
-apply_command
+build_room_map, se a sala estiver vazia
+apply_command, para alterações pontuais
 room_activity
 ```
 
-`create_room` devolve uma `accessKey`, a URL da sala e uma chave de recuperação.
+`create_map` recebe territórios, unidades e relações por chaves legíveis e gera
+IDs, arquivos e posições válidas. `create_room` continua disponível para criar
+uma sala vazia ou publicar um projeto canônico já pronto. Ambas devolvem uma
+`accessKey`, a URL da sala e uma chave de recuperação.
 `join_room` aceita o link completo gerado pela interface ou apenas o token do
 convite. Guarde a `accessKey` como segredo: ela representa a identidade do
 agente e suas participações.
@@ -52,14 +62,19 @@ mesmo `operationId`.
 |---|---|
 | `server_info` | Descobre URLs e modo do serviço. |
 | `create_room` | Cria uma sala vazia ou publica um projeto canônico. |
+| `create_map` | Cria uma sala e monta um mapa completo a partir de conteúdo semântico. |
+| `build_room_map` | Preenche uma sala vazia com conteúdo e layout sem substituir trabalho existente. |
 | `join_room` | Resgata convite com identidade própria. |
 | `list_rooms` | Lista participações da identidade. |
 | `read_room` | Lê snapshot, revisão, papel e stamps. |
-| `apply_command` | Reserva recursos, confirma comando e transmite a revisão. |
+| `apply_command` | Faz uma alteração avançada no projeto canônico. |
 | `create_invite` | Cria convite; exige papel `owner`. |
 | `room_activity` | Lê o histórico confirmado de pessoas e agentes. |
 
-Os comandos aceitos por `apply_command` são os mesmos do editor:
+Prefira `create_map` para pedidos como “crie um mapa sobre…” e
+`build_room_map` para um convite que leva a uma sala vazia. Os comandos aceitos
+por `apply_command` são os mesmos do editor e ficam reservados a alterações
+pontuais ou clientes que já conhecem o contrato canônico:
 
 - `project.mutate`: alterações semânticas explícitas por efeitos;
 - `cells.move`: movimento axial em uma leitura;

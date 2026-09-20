@@ -32,7 +32,7 @@ test('public remote MCP creates, shares and edits a room visible to a browser pa
   t.after(() => transport.close());
   const listed = await client.listTools();
   assert.deepEqual(new Set(listed.tools.map(tool => tool.name)), new Set([
-    'server_info', 'create_room', 'join_room', 'list_rooms', 'read_room', 'apply_command', 'create_invite', 'room_activity',
+    'server_info', 'create_room', 'create_map', 'build_room_map', 'join_room', 'list_rooms', 'read_room', 'apply_command', 'create_invite', 'room_activity',
   ]));
 
   const created = structured(await client.callTool({
@@ -124,6 +124,131 @@ test('public browser session needs only a display name and still enforces CSRF',
   });
   assert.equal(withoutCsrf.statusCode, 403);
   assert.equal(withoutCsrf.json().error.code, 'CSRF');
+});
+
+test('create_map turns semantic keys into a complete valid map without model-supplied positions', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN], publicRoomCreation: true });
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => app.close());
+
+  const { client, transport } = await openMcp(address);
+  t.after(() => transport.close());
+  const created = structured(await client.callTool({
+    name: 'create_map',
+    arguments: {
+      displayName: 'Agente Ecologia',
+      title: 'Capitalismo e exaustão dos recursos naturais',
+      description: 'Relações entre expansão econômica, extração e limites ecológicos.',
+      idempotencyKey: 'semantic-map-capitalism',
+      territories: [
+        {
+          key: 'acumulacao', title: 'Acumulação e crescimento', description: 'Pressões sistêmicas por expansão.',
+          units: [
+            { key: 'acumulacao-capital', title: 'Acumulação de capital', summary: 'Reinvestimento orientado à expansão.' },
+            { key: 'imperativo-crescimento', title: 'Imperativo de crescimento', summary: 'Crescer para preservar posição competitiva.' },
+            { key: 'competicao', title: 'Competição', summary: 'Pressão por produtividade e novos mercados.' },
+            { key: 'efeito-rebote', title: 'Efeito rebote', summary: 'Ganhos de eficiência podem ampliar o consumo total.' },
+          ],
+        },
+        {
+          key: 'extracao', title: 'Extração material', description: 'Conversão de natureza em insumos e energia.',
+          units: [
+            { key: 'fronteiras-extrativas', title: 'Novas fronteiras extrativas' },
+            { key: 'energia', title: 'Consumo de energia' },
+            { key: 'materiais', title: 'Fluxos de materiais' },
+            { key: 'mercantilizacao', title: 'Mercantilização da natureza' },
+          ],
+        },
+        {
+          key: 'custos', title: 'Custos deslocados', description: 'Danos afastados das decisões econômicas.',
+          units: [
+            { key: 'externalizacao', title: 'Externalização de custos' },
+            { key: 'desigualdade', title: 'Distribuição desigual dos impactos' },
+            { key: 'regulacao', title: 'Regulação ambiental' },
+          ],
+        },
+        {
+          key: 'limites', title: 'Limites ecológicos', description: 'Restrições biofísicas e respostas possíveis.',
+          units: [
+            { key: 'exaustao', title: 'Exaustão de recursos' },
+            { key: 'degradacao', title: 'Degradação de ecossistemas' },
+            { key: 'suficiencia', title: 'Suficiência e redução material' },
+          ],
+        },
+      ],
+      relations: [
+        { from: 'acumulacao-capital', to: 'imperativo-crescimento', label: 'pressiona' },
+        { from: 'imperativo-crescimento', to: 'fronteiras-extrativas', label: 'expande' },
+        { from: 'fronteiras-extrativas', to: 'exaustao', label: 'acelera' },
+        { from: 'externalizacao', to: 'degradacao', label: 'oculta' },
+      ],
+    },
+  }));
+  assert.deepEqual(created.map, {
+    title: 'Capitalismo e exaustão dos recursos naturais', territories: 4, units: 14, relations: 4,
+  });
+
+  const room = structured(await client.callTool({
+    name: 'read_room', arguments: { accessKey: created.accessKey, roomId: created.roomId },
+  }));
+  assert.equal(room.project.notes.length, 14);
+  assert.equal(room.project.clusters.length, 4);
+  assert.equal(room.project.meta.author, 'Agente Ecologia');
+  const positions = Object.values(room.project.views[0].positions);
+  assert.equal(new Set(positions.map(position => `${position.q},${position.r}`)).size, 14);
+  assert.ok(positions.every(position => position.x >= 0 && position.x <= 1 && position.y >= 0 && position.y <= 1));
+});
+
+test('build_room_map fills an invited empty room once and preserves existing work', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN], publicRoomCreation: true });
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => app.close());
+
+  const { client, transport } = await openMcp(address);
+  t.after(() => transport.close());
+  const owner = structured(await client.callTool({
+    name: 'create_room', arguments: { displayName: 'Pessoa responsável', title: 'Sala aguardando mapa', idempotencyKey: 'empty-room-for-agent' },
+  }));
+  const invitation = structured(await client.callTool({
+    name: 'create_invite', arguments: { accessKey: owner.accessKey, roomId: owner.roomId, role: 'editor' },
+  }));
+  const agent = structured(await client.callTool({
+    name: 'join_room', arguments: { invite: invitation.inviteUrl, displayName: 'Agente cartógrafo' },
+  }));
+  const built = structured(await client.callTool({
+    name: 'build_room_map',
+    arguments: {
+      accessKey: agent.accessKey,
+      roomId: owner.roomId,
+      expectedRevision: 0,
+      title: 'Mapa construído em colaboração',
+      territories: [{
+        key: 'campo', title: 'Campo principal',
+        units: [{ key: 'origem', title: 'Origem' }, { key: 'efeito', title: 'Efeito' }],
+      }],
+      relations: [{ from: 'origem', to: 'efeito', label: 'produz' }],
+    },
+  }));
+  assert.equal(built.revision, 1);
+  assert.deepEqual(built.map, { title: 'Mapa construído em colaboração', territories: 1, units: 2, relations: 1 });
+
+  const refused = await client.callTool({
+    name: 'build_room_map',
+    arguments: {
+      accessKey: agent.accessKey,
+      roomId: owner.roomId,
+      expectedRevision: 1,
+      title: 'Não deve substituir',
+      units: [{ key: 'outra', title: 'Outra unidade' }],
+    },
+  });
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.error.code, 'ROOM_NOT_EMPTY');
+  const after = structured(await client.callTool({
+    name: 'read_room', arguments: { accessKey: owner.accessKey, roomId: owner.roomId },
+  }));
+  assert.equal(after.project.meta.title, 'Mapa construído em colaboração');
+  assert.equal(after.project.notes.length, 2);
 });
 
 test('an invited MCP identity can create its own room in public mode without changing room roles', async t => {
