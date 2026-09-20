@@ -83,7 +83,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             editor_page = editor.new_page()
             editor_page.on('pageerror', lambda error: errors.append(f'editor:{error}'))
             editor_page.goto(invite_link)
-            editor_page.get_by_label('Como você quer aparecer').fill('Lu QA')
+            editor_page.get_by_label('Como você quer aparecer').fill('Lu QA <img src=x onerror=alert(1)>')
             editor_page.get_by_role('button', name='Entrar na sala', exact=True).click()
             editor_page.wait_for_url(room_url)
             expect(editor_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
@@ -113,6 +113,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             assert editor_title == 'Plataformas compartilhadas', 'content transaction did not converge'
             owner_page.get_by_role('button', name='Ver participantes e atividade', exact=True).click()
             expect(owner_page.locator('#modal')).to_contain_text('Lu QA')
+            assert owner_page.locator('#modal img[src="x"]').count() == 0, 'participant name became active HTML'
             expect(owner_page.locator('#modal')).to_contain_text('Editar conteúdo')
             owner_page.get_by_role('button', name='Desfazer minha última ação compatível', exact=True).click()
             expect(owner_page.locator('#status')).to_contain_text('revisão 3')
