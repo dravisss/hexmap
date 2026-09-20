@@ -119,7 +119,9 @@ export async function createServer(options = {}) {
                     : { ...connection.presence, tabs: 1 });
             }
             broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...consolidated.values()] }, () => true, { ephemeral: true });
-        }, roomConnections(roomId).size >= 10 ? 250 : 100);
+        // Large workshops need confirmed commands more than cursor freshness.
+        // Keep accepting/coalescing 10 Hz input, but emit one roster snapshot/s.
+        }, roomConnections(roomId).size >= 10 ? 1000 : 100);
         timer.unref?.();
         presenceTimers.set(roomId, timer);
     }
