@@ -38,9 +38,15 @@ try {
     else {
         db = openDatabase(database);
         const service = new RoomService(db);
-        if (command === 'creator-grant') {
+        if (command === 'creator-grant' || command === 'creator-link') {
             const token = service.issueCreatorGrant();
-            process.stdout.write(`${token}\n`);
+            if (command === 'creator-link') {
+                const origin = String(process.env.HEXMAP_ORIGIN || '').replace(/\/$/, '');
+                if (!origin.startsWith('https://'))
+                    throw new Error('HEXMAP_ORIGIN HTTPS é obrigatório para emitir o link.');
+                process.stdout.write(`${origin}/acesso#grant=${token}\n`);
+            }
+            else process.stdout.write(`${token}\n`);
         }
         else if (command === 'doctor') {
             const version = db.prepare('SELECT sqlite_version() AS version').get().version;
@@ -66,7 +72,7 @@ try {
             process.stdout.write(`${JSON.stringify({ ok: true, backup: destination, manifest: `${destination}.manifest.json`, schema: SCHEMA_VERSION })}\n`);
         }
         else {
-            process.stderr.write('Uso: node server/admin.js creator-grant|doctor|backup DESTINO|restore BACKUP DESTINO\n');
+            process.stderr.write('Uso: node server/admin.js creator-grant|creator-link|doctor|backup DESTINO|restore BACKUP DESTINO\n');
             process.exitCode = 2;
         }
     }
