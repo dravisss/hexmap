@@ -5,6 +5,7 @@ import WebSocket from 'ws';
 import { assertProject, createNote, createRelation, duplicateView, emptyProject } from '../../ui-v2/src/core.js';
 
 const origin = String(process.env.HEXMAP_LOAD_ORIGIN || '').replace(/\/$/, '');
+const endpoint = String(process.env.HEXMAP_LOAD_ENDPOINT || origin).replace(/\/$/, '');
 const grantFile = process.env.HEXMAP_LOAD_GRANT_FILE;
 const durationSeconds = Number(process.env.HEXMAP_LOAD_SECONDS || 1800);
 const targetRttMs = Number(process.env.HEXMAP_LOAD_RTT_MS || 150);
@@ -30,7 +31,7 @@ async function request(path, { method = 'GET', cookie = '', csrf = '', body, hea
   if (cookie) headers.cookie = cookie;
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (csrf) headers['x-hexmap-csrf'] = csrf;
-  const response = await fetch(`${origin}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await fetch(`${endpoint}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok)
     throw new Error(`${method} ${path}: ${response.status} ${payload.error?.code || ''} ${payload.error?.message || ''}`);
@@ -110,7 +111,7 @@ class LoadClient {
   }
 
   async connect() {
-    const socketUrl = `${origin.replace(/^http/, 'ws')}/api/v1/rooms/${encodeURIComponent(this.roomId)}/ws`;
+    const socketUrl = `${endpoint.replace(/^http/, 'ws')}/api/v1/rooms/${encodeURIComponent(this.roomId)}/ws`;
     this.ws = new WebSocket(socketUrl, { headers: { Origin: origin, Cookie: this.cookie }, maxPayload: 16 * 1024 * 1024, perMessageDeflate: false });
     this.ws.on('message', raw => {
       const message = JSON.parse(raw.toString());
@@ -264,6 +265,7 @@ const returnObserved = latencies.map(item => item.returnObserved);
 const result = {
   ok: commandErrors.length === 0 && gaps.length === 0 && stateEqual && clientRevisionsEqual && percentile(totalLatencies, .95) <= 500,
   origin,
+  endpoint,
   roomId,
   durationSeconds: elapsedSeconds,
   network: {
