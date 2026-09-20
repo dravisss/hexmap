@@ -61,7 +61,7 @@ export class HexMapApp {
         this.toast('O armazenamento do navegador está indisponível. Use o bundle para não perder seu trabalho.', 'error', 8000);
     else if (this.recovery.kind === 'legacy-corrupt')
         this.toast('O rascunho anterior não pôde ser lido e foi preservado sem alterações.', 'error', 9000); }); return this; }
-    mount() { this.root.innerHTML = `<header id="header" class="topbar"></header><main class="workspace" id="workspace"><aside id="sidebar" class="sidebar" aria-label="Índice e leituras do atlas"></aside><section class="stage" id="stage" aria-label="Área de trabalho do mapa"><div class="mapbar" id="mapbar"></div><div id="surface" class="map-area" tabindex="-1" role="region" aria-label="Superfície do atlas. Use Tab para navegar pelas unidades. M move, C conecta, H cria hexágono, T cria texto." data-tool="move"><canvas id="gl-canvas" aria-hidden="true" hidden></canvas><svg id="map-svg" class="map-svg" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Unidades, territórios e relações do mapa"></svg><div id="canvas-overlays"></div><div id="hover-note" class="hover-note" role="tooltip" hidden></div></div><div id="tools"></div><div id="scene-controls"></div><aside id="inspector" class="inspector" aria-label="Inspeção de conteúdo" hidden></aside><div id="presentation-exit"></div></section></main><footer id="status" class="statusbar"></footer>`; document.body.insertAdjacentHTML('beforeend', `<dialog id="modal" aria-label="Janela do HexMap"></dialog><div class="toast-region" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div><div id="live-region" class="sr-only" aria-live="polite"></div><input id="project-input" type="file" accept=".zip,.json,.hexmap" hidden><input id="markdown-input" type="file" accept=".md,.markdown" multiple hidden><input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><div class="app-busy" id="busy" hidden><div><div class="loading" id="busy-label">Validando arquivos…</div></div></div>`); }
+    mount() { this.root.innerHTML = `<header id="header" class="topbar"></header><main class="workspace" id="workspace"><aside id="sidebar" class="sidebar" aria-label="Índice e leituras do atlas"></aside><section class="stage" id="stage" aria-label="Área de trabalho do mapa"><div class="mapbar" id="mapbar"></div><div id="surface" class="map-area" tabindex="-1" role="region" aria-label="Superfície do atlas. Use Tab para navegar pelas unidades. M move, C conecta, H cria hexágono, T cria texto." data-tool="move"><canvas id="gl-canvas" aria-hidden="true" hidden></canvas><svg id="map-svg" class="map-svg" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Unidades, territórios e relações do mapa"></svg><div id="canvas-overlays"></div><div id="hover-note" class="hover-note" role="tooltip" hidden></div></div><div id="tools"></div><div id="scene-controls"></div><aside id="inspector" class="inspector" aria-label="Inspeção de conteúdo" hidden></aside><div id="presentation-exit"></div></section></main><footer id="status" class="statusbar"></footer>`; document.body.insertAdjacentHTML('beforeend', `<dialog id="modal" aria-label="Janela do HexMap"></dialog><div class="toast-region" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div><div id="live-region" class="sr-only" aria-live="polite"></div><input id="project-input" type="file" accept=".zip,.json,.hexmap" hidden><input id="folder-input" type="file" webkitdirectory directory multiple hidden><input id="markdown-input" type="file" accept=".md,.markdown" multiple hidden><input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><div class="app-busy" id="busy" hidden><div><div class="loading" id="busy-label">Validando arquivos…</div></div></div>`); }
     bind() { document.addEventListener('click', e => { const b = e.target.closest('[data-action]'); if (!b || b.disabled)
         return; e.stopPropagation(); this.action(b.dataset.action, b, e); }); document.addEventListener('keydown', e => this.key(e)); document.addEventListener('keyup', e => { if (e.code === 'Space')
         this.ui.space = false; }); document.addEventListener('input', e => this.input(e)); document.addEventListener('change', e => this.change(e)); document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'content-form')
@@ -74,7 +74,8 @@ export class HexMapApp {
         this.importMarkdown(files);
     else if (files[0])
         this.importFile(files[0]); }); $('#project-input').addEventListener('change', e => { const f = e.target.files[0]; if (f)
-        this.importFile(f); else this.shareAfterOpen = false; e.target.value = ''; }); $('#markdown-input').addEventListener('change', e => { this.importMarkdown([...e.target.files]); e.target.value = ''; }); $('#image-input').addEventListener('change', e => { const f = e.target.files[0]; if (f)
+        this.importFile(f); else this.shareAfterOpen = false; e.target.value = ''; }); $('#folder-input').addEventListener('change', e => { const files = [...e.target.files]; if (files.length)
+        this.importFolderCopy(files); else this.shareAfterOpen = false; e.target.value = ''; }); $('#markdown-input').addEventListener('change', e => { this.importMarkdown([...e.target.files]); e.target.value = ''; }); $('#image-input').addEventListener('change', e => { const f = e.target.files[0]; if (f)
         this.importImage(f); e.target.value = ''; }); const modal = $('#modal'); modal.addEventListener('cancel', e => { e.preventDefault(); this.closeDialog(); }); modal.addEventListener('click', e => { if (e.target === modal) {
         const r = modal.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
@@ -997,7 +998,7 @@ export class HexMapApp {
     openHelp() { this.dialog('Um atlas, quatro camadas', `<p class="dialog-intro">Organize ideias sem confundir o texto, o pertencimento, a posição e as relações.</p><div class="principles">${[['01', 'Conteúdo', 'Uma nota Markdown é a fonte do texto. As leituras compartilham a mesma nota.'], ['02', 'Pertencimento', 'Um território expressa uma decisão conceitual. Não depende de uma membrana visível.'], ['03', 'Proximidade', 'As coordenadas determinam quais hexágonos se tocam. Encostar não agrupa por padrão.'], ['04', 'Relação', 'Uma seta tem origem, destino e sentido. Ela pode ligar unidades e territórios.']].map(([n, t, b]) => `<section><span class="eyebrow">${n}</span><h3>${t}</h3><p>${b}</p></section>`).join('')}</div><h3 class="section-title">Seu teclado também é uma ferramenta</h3><div class="keyboard-grid">${[['M', 'Mover'], ['C', 'Conectar'], ['H', 'Preparar hexágono'], ['T', 'Preparar texto livre'], ['F', 'Enquadrar o mapa'], ['⌘ / Ctrl K', 'Buscar em todo o projeto'], ['⌘ / Ctrl Z', 'Desfazer'], ['⌘ / Ctrl ⇧ Z', 'Refazer'], ['⌘ / Ctrl S', 'Salvar / exportar'], ['Shift + clique', 'Selecionar várias unidades'], ['G', 'Agrupar a seleção'], ['Alt + setas', 'Mover a seleção um passo'], ['Enter', 'Abrir item ou criar no centro'], ['Setas no canvas', 'Navegar entre unidades'], ['Alt + arrastar título', 'Ajustar o título do território'], ['Esc', 'Cancelar ou voltar']].map(([k, t]) => `<div><kbd>${k}</kbd><span>${t}</span></div>`).join('')}</div><div class="notice info"><strong>Em 3D, mover é primeiro uma prévia.</strong> Confira a origem e o destino antes de confirmar. Escape, perda de foco e troca de ferramenta cancelam a prévia, sem alterar o mapa.</div><p class="fine-print">Arraste o fundo para navegar; use a roda ou dois dedos para aproximar. Em telas pequenas, o 3D enquadra um território de cada vez. O modo 2D mantém todas as operações disponíveis.</p>`, { kind: 'help', eyebrow: 'Guia de trabalho', footer: btn('close-dialog', 'Voltar ao atlas', 'arrow', 'primary') }); }
     openAudit() { const diagnostics = [...validateProject(this.p), ...wikilinkDiagnostics(this.p), ...(this.session?.conflicts || []), ...(this.ui.lastDiagnostics || [])]; const ext = externalImages(this.p); this.dialog('Integridade e referências', `<div class="diagnostic-stats">${[['Unidades', this.p.notes.length], ['Grupos', this.p.clusters.length], ['Relações', this.p.relations.length], ['Leituras', this.p.views.length]].map(([k, v]) => `<div class="diagnostic-stat"><strong>${v}</strong><span>${k}</span></div>`).join('')}</div><div class="notice ${diagnostics.some(d => d.severity === 'error') ? 'danger' : 'info'}"><strong>${diagnostics.some(d => d.severity === 'error') ? 'Há pendências para resolver.' : 'O contrato atual é válido.'}</strong> A validação verifica versões, IDs, destinos, coordenadas, campos estruturais e caminhos. Não substitui a revisão do conteúdo.</div>${diagnostics.length ? `<div class="diagnostic-list">${diagnostics.map(d => `<article class="diagnostic-item"><strong>${esc(d.code)}</strong><p>${esc(d.message)}</p>${d.path ? `<code>${esc(d.path)}</code>` : ''}</article>`).join('')}</div>` : '<p class="fine-print">Nenhum destino ausente ou ambíguo nos wikilinks encontrados.</p>'}<h3 class="section-title">Wikilinks</h3><p class="fine-print">Transformar [[referências]] em relações é uma decisão explícita. Destinos ausentes ou ambíguos são preservados como texto e registrados acima.</p>${this.ui.presentation ? '' : btn('convert-wikilinks', 'Criar relações para destinos inequívocos', 'connect', 'secondary')}<h3 class="section-title">Imagens externas · ${ext.length}</h3><p class="fine-print">Não são baixadas pelo editor, pela importação nem pela publicação. Incorpore uma imagem local para levá-la junto com o projeto.</p>${ext.map(url => `<div class="inspect-path">${esc(url)}</div>`).join('')}<h3 class="section-title">Limites explícitos</h3><p class="fine-print">5.000 notas · 1.000 grupos · 20.000 relações · 2.000 anotações · 40 leituras. Até 2 MiB por nota, 8 MiB por imagem e 64 MiB de conteúdo descompactado por bundle.</p>`, { kind: 'audit', eyebrow: 'Diagnóstico do projeto', footer: `${btn('export-audit', 'Exportar diagnóstico', 'download', 'secondary')}${btn('close-dialog', 'Fechar', '', 'primary')}` }); }
     openProject(tab = 'files') { const folders = typeof window.showDirectoryPicker === 'function'; const sourceNames = { browser: 'Rascunho no navegador', folder: 'Pasta local conectada', bundle: 'Bundle portátil aberto', legacy: 'JSON legado importado' }; let body = `<div class="dialog-tabs" role="tablist" aria-label="Projeto"><button data-action="project-tab" data-tab="files" role="tab" aria-selected="${tab === 'files'}">Arquivos</button><button data-action="project-tab" data-tab="meta" role="tab" aria-selected="${tab === 'meta'}">Identidade</button><button data-action="project-tab" data-tab="views" role="tab" aria-selected="${tab === 'views'}">Leituras</button><button data-action="project-tab" data-tab="data" role="tab" aria-selected="${tab === 'data'}">Campos e regras</button></div>`; let footer = ''; if (tab === 'files') {
-        body += `<div class="source-card"><div class="eyebrow">Forma de trabalhar</div><h3>${sourceNames[this.source.kind]}</h3><p>${this.source.kind === 'folder' ? `Markdown e arquivos visuais em ${esc(this.source.name)}. Salvar grava nessa pasta; o rascunho continua sendo uma cópia de recuperação.` : this.source.kind === 'bundle' ? 'Você abriu uma cópia editável. As próximas alterações não modificam o ZIP original; exporte um novo bundle.' : this.source.kind === 'legacy' ? 'Esta importação é uma cópia no contrato atual. Preserve o JSON original; exporte um bundle para seguir trabalhando.' : 'Este rascunho só está disponível neste navegador. Salve um bundle portátil ou conecte uma pasta para manter seus próprios arquivos.'}</p></div><div class="file-actions">${fileAction('save', 'Salvar projeto', this.source.kind === 'folder' ? 'Gravar Markdown, leituras e manifest, com verificação de conflitos.' : 'Baixar um bundle editável e preservar o rascunho local.', 'save')}${fileAction('new-project', 'Começar outro atlas', 'Mapa vazio, sistema, jornada, biblioteca ou demonstração.', 'plus')}${fileAction('open-folder', 'Abrir uma pasta existente', folders ? 'Usar notas Markdown e configurações locais, sem enviar arquivos.' : 'Este navegador não oferece acesso a diretórios. Use o bundle portátil.', 'folder', folders ? 'LOCAL' : 'ALTERNATIVA')}${this.session ? fileAction('reload-folder', 'Reler a pasta', 'Disponível somente quando o mapa estiver salvo.', 'refresh') + fileAction('disconnect-folder', 'Desconectar pasta', 'O mapa permanece no navegador. Nenhum arquivo é apagado.', 'lock') : fileAction('connect-folder', 'Conectar este mapa a uma pasta', folders ? 'Escolha uma pasta vazia para gravar os arquivos deste atlas.' : 'Sem acesso a diretórios: o bundle contém a mesma estrutura de arquivos.', 'folder')}${fileAction('import-project', 'Abrir bundle ou JSON', 'Validar o arquivo completo antes de substituir este espaço de trabalho.', 'download')}${fileAction('import-markdown', 'Adicionar notas Markdown', 'As notas são adicionadas ao mapa atual, sem frontmatter obrigatório.', 'book')}${fileAction('export-backup', 'Fazer backup portátil', 'Notas, assets e leituras em um ZIP editável e autocontido.', 'shield')}</div>`;
+        body += `<div class="source-card"><div class="eyebrow">Forma de trabalhar</div><h3>${sourceNames[this.source.kind]}</h3><p>${this.source.kind === 'folder' ? `Markdown e arquivos visuais em ${esc(this.source.name)}. Salvar grava nessa pasta; o rascunho continua sendo uma cópia de recuperação.` : this.source.kind === 'bundle' ? 'Você abriu uma cópia editável. As próximas alterações não modificam o arquivo ou a pasta original; exporte um novo bundle.' : this.source.kind === 'legacy' ? 'Esta importação é uma cópia no contrato atual. Preserve o JSON original; exporte um bundle para seguir trabalhando.' : 'Este rascunho só está disponível neste navegador. Salve um bundle portátil ou conecte uma pasta para manter seus próprios arquivos.'}</p></div><div class="file-actions">${fileAction('save', 'Salvar projeto', this.source.kind === 'folder' ? 'Gravar Markdown, leituras e manifest, com verificação de conflitos.' : 'Baixar um bundle editável e preservar o rascunho local.', 'save')}${fileAction('new-project', 'Começar outro atlas', 'Mapa vazio, sistema, jornada, biblioteca ou demonstração.', 'plus')}${fileAction('open-folder', 'Abrir uma pasta editável', folders ? 'Usar notas Markdown e gravar alterações na pasta local.' : 'Este navegador não oferece escrita em diretórios.', 'folder', folders ? 'LOCAL' : 'ALTERNATIVA')}${fileAction('import-folder-copy', 'Importar pasta como cópia', 'Compatível com mais navegadores; a pasta original não será modificada.', 'folder', 'LOCAL')}${this.session ? fileAction('reload-folder', 'Reler a pasta', 'Disponível somente quando o mapa estiver salvo.', 'refresh') + fileAction('disconnect-folder', 'Desconectar pasta', 'O mapa permanece no navegador. Nenhum arquivo é apagado.', 'lock') : fileAction('connect-folder', 'Conectar este mapa a uma pasta', folders ? 'Escolha uma pasta vazia para gravar os arquivos deste atlas.' : 'Sem acesso a diretórios: o bundle contém a mesma estrutura de arquivos.', 'folder')}${fileAction('import-project', 'Abrir bundle ou JSON', 'Validar o arquivo completo antes de substituir este espaço de trabalho.', 'download')}${fileAction('import-markdown', 'Adicionar notas Markdown', 'As notas são adicionadas ao mapa atual, sem frontmatter obrigatório.', 'book')}${fileAction('export-backup', 'Fazer backup portátil', 'Notas, assets e leituras em um ZIP editável e autocontido.', 'shield')}</div>`;
     }
     else if (tab === 'meta') {
         const m = this.p.meta;
@@ -1037,9 +1038,9 @@ export class HexMapApp {
         return false;
     }
     openRoomSource() {
-        const folders = typeof window.showDirectoryPicker === 'function';
+        const folders = 'webkitdirectory' in document.createElement('input');
         const current = this.p['x-demo'] ? 'a demonstração aberta' : `“${this.p.meta.title}”`;
-        this.dialog('Qual mapa vai para a sala?', `<p class="dialog-intro">Abra o projeto que está no seu computador antes de criar a sala. O navegador funciona como ponte segura: você escolhe os arquivos aqui e só a cópia confirmada é enviada.</p><div class="file-actions">${fileAction('room-open-folder', 'Abrir uma pasta do computador', folders ? 'Ler Markdown, manifest e leituras diretamente da pasta local.' : 'Este navegador não oferece acesso a pastas; use um bundle portátil.', 'folder', folders ? 'RECOMENDADO' : 'INDISPONÍVEL', folders ? '' : 'disabled')}${fileAction('room-import-project', 'Abrir bundle ou JSON', 'Escolher um projeto portátil salvo no computador.', 'download', 'LOCAL')}${fileAction('room-use-current', this.p['x-demo'] ? 'Usar a demonstração atual' : 'Usar o mapa já aberto', `Continuar com ${esc(current)}. Nada será enviado antes da confirmação final.`, 'connect', this.p['x-demo'] ? 'DEMONSTRAÇÃO' : 'ABERTO')}</div><div class="notice info"><strong>A pasta não vira uma pasta na nuvem.</strong> A sala recebe uma cópia independente. Para trazer mudanças locais futuras, abra o projeto novamente e crie outra sala; para levar mudanças da sala ao computador, exporte uma cópia.</div>`, { kind: 'room-source', eyebrow: 'Colaboração opcional · projeto local primeiro', footer: btn('close-dialog', 'Continuar sem compartilhar', '', 'secondary') });
+        this.dialog('Qual mapa vai para a sala?', `<p class="dialog-intro">Abra o projeto que está no seu computador antes de criar a sala. O navegador funciona como ponte segura: você escolhe os arquivos aqui e só a cópia confirmada é enviada.</p><div class="file-actions">${fileAction('room-open-folder', 'Abrir uma pasta do computador', folders ? 'Importar Markdown, manifest, leituras e imagens como uma cópia local.' : 'Este navegador não oferece seleção de pastas; use um bundle portátil.', 'folder', folders ? 'RECOMENDADO' : 'INDISPONÍVEL', folders ? '' : 'disabled')}${fileAction('room-import-project', 'Abrir bundle ou JSON', 'Escolher um projeto portátil salvo no computador.', 'download', 'LOCAL')}${fileAction('room-use-current', this.p['x-demo'] ? 'Usar a demonstração atual' : 'Usar o mapa já aberto', `Continuar com ${esc(current)}. Nada será enviado antes da confirmação final.`, 'connect', this.p['x-demo'] ? 'DEMONSTRAÇÃO' : 'ABERTO')}</div><div class="notice info"><strong>A pasta não vira uma pasta na nuvem.</strong> A sala recebe uma cópia independente. Para trazer mudanças locais futuras, abra o projeto novamente e crie outra sala; para levar mudanças da sala ao computador, exporte uma cópia.</div>`, { kind: 'room-source', eyebrow: 'Colaboração opcional · projeto local primeiro', footer: btn('close-dialog', 'Continuar sem compartilhar', '', 'secondary') });
     }
     async connectRoom(roomId) {
         this.source = { kind: 'room', name: roomId };
@@ -1475,7 +1476,55 @@ export class HexMapApp {
     catch (e) {
         this.fail(e);
     } }
-    folderUnavailable() { this.dialog('Arquivos seus, mesmo sem acesso à pasta', `<p class="dialog-intro">Este navegador não disponibiliza a seleção de diretórios neste contexto. Nenhuma pasta foi conectada.</p><div class="notice info">Use um bundle portátil: ele reúne exatamente os arquivos Markdown, YAML, manifest, leituras e imagens. Para editar uma pasta diretamente, abra o HexMap em um navegador compatível com acesso a diretórios e autorize a pasta.</div>${fileAction('import-project', 'Abrir um bundle', 'Continuar um projeto portátil existente.', 'folder')}${fileAction('export-bundle', 'Baixar este projeto como bundle', 'Preservar uma cópia editável e autocontida.', 'download')}`, { kind: 'folder-alternative', eyebrow: 'Alternativa local e honesta' }); }
+    folderUnavailable() { this.dialog('Arquivos seus, mesmo sem acesso de escrita', `<p class="dialog-intro">Este navegador não disponibiliza uma pasta editável neste contexto. Nenhuma pasta foi conectada.</p><div class="notice info">Você ainda pode importar a pasta como uma cópia local. Para gravar alterações diretamente nos mesmos arquivos, abra o HexMap em um navegador compatível com acesso de escrita a diretórios.</div>${fileAction('import-folder-copy', 'Importar pasta como cópia', 'Ler Markdown, YAML, manifest, leituras e imagens sem alterar a origem.', 'folder', 'COMPATÍVEL')}${fileAction('import-project', 'Abrir um bundle', 'Continuar um projeto portátil existente.', 'download')}${fileAction('export-bundle', 'Baixar este projeto como bundle', 'Preservar uma cópia editável e autocontida.', 'download')}`, { kind: 'folder-alternative', eyebrow: 'Alternativa local e honesta' }); }
+    async chooseFolderCopy() { if (this.ui.presentation)
+        return; const input = $('#folder-input'); if (!input || !('webkitdirectory' in input))
+        return this.folderUnavailable(); if (!await this.guardReplacement()) {
+        this.shareAfterOpen = false;
+        return;
+    }
+    this.closeDialog();
+    input.click(); }
+    async importFolderCopy(files) { if (this.ui.presentation || !files.length)
+        return; try {
+        this.setBusy(true, 'Lendo Markdown e validando a pasta…');
+        const listed = [...files].map(file => ({ file, path: file.webkitRelativePath || file.name }));
+        const first = listed[0].path.split('/')[0];
+        const hasSharedRoot = Boolean(first) && listed.every(({ path }) => path.startsWith(first + '/'));
+        const name = hasSharedRoot ? first : 'Pasta importada';
+        const content = new Map();
+        let total = 0;
+        for (const { file, path } of listed) {
+            const relative = hasSharedRoot ? path.slice(first.length + 1) : path;
+            if (!safePath(relative))
+                throw new HexmapError('PATH', `Caminho inseguro: ${relative}.`);
+            if (relative.split('/').some(part => part === '.git' || part === 'node_modules') || relative.startsWith('.hexmap/backups/') || relative.startsWith('.hexmap/staging/'))
+                continue;
+            const relevant = relative === 'hexmap.yaml' || relative === '.hexmap/transaction.json' || relative === '.hexmap/map.json' || relative.endsWith('.md') || relative.startsWith('assets/') || relative.startsWith('.hexmap/views/') && relative.endsWith('.json');
+            if (!relevant)
+                continue;
+            total += file.size;
+            if (total > LIMITS.bundleBytes || content.size >= LIMITS.files)
+                throw new HexmapError('FOLDER_LIMIT', 'A pasta excede os limites de 64 MiB ou 12.000 arquivos relevantes.');
+            content.set(relative, new Uint8Array(await file.arrayBuffer()));
+        }
+        const p = readProjectFiles(content, { title: name });
+        this.replaceProject(p, { kind: 'bundle', name });
+        this.toast('Pasta importada como cópia. Os arquivos originais não serão modificados.', 'success');
+        if (this.shareAfterOpen) {
+            this.shareAfterOpen = false;
+            this.setBusy(false);
+            await this.openShare();
+        }
+    }
+    catch (e) {
+        this.shareAfterOpen = false;
+        this.fail(e);
+        this.openImportError(e);
+    }
+    finally {
+        this.setBusy(false);
+    } }
     async openFolder() { if (this.ui.presentation)
         return; if (!window.showDirectoryPicker)
         return this.folderUnavailable(); try {
@@ -1510,7 +1559,9 @@ export class HexMapApp {
     }
     catch (e) {
         this.shareAfterOpen = false;
-        if (e.name !== 'AbortError') {
+        if (e.name === 'AbortError')
+            this.folderUnavailable();
+        else {
             this.fail(e);
             this.openImportError(e);
         }
@@ -1617,7 +1668,7 @@ export class HexMapApp {
                 case 'share': return this.openShare();
                 case 'room-open-folder':
                     this.shareAfterOpen = true;
-                    return this.openFolder();
+                    return this.chooseFolderCopy();
                 case 'room-import-project':
                     this.shareAfterOpen = true;
                     $('#project-input').click();
@@ -1935,6 +1986,7 @@ export class HexMapApp {
                 case 'import-project':
                     $('#project-input').click();
                     return;
+                case 'import-folder-copy': return this.chooseFolderCopy();
                 case 'import-markdown':
                     $('#markdown-input').click();
                     return;

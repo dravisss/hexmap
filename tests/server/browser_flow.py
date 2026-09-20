@@ -30,6 +30,14 @@ if not external_origin:
 
 with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
     database = str(Path(temporary) / 'rooms.sqlite')
+    local_workspace = Path(temporary) / 'organizational-system'
+    subprocess.run(
+        ['node', 'ui-v2/src/cli.mjs', 'import', 'examples/organizational-system.json', '--out', str(local_workspace)],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     server = None
     if external_origin:
         if not grant_file:
@@ -67,8 +75,8 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             expect(owner_page.locator('#modal')).to_contain_text('Qual mapa vai para a sala?')
             expect(owner_page.locator('#modal')).to_contain_text('Abrir uma pasta do computador')
             with owner_page.expect_file_chooser() as local_project:
-                owner_page.locator('[data-action="room-import-project"]').click()
-            local_project.value.set_files(str(root / 'examples' / 'organizational-system.json'))
+                owner_page.locator('[data-action="room-open-folder"]').click()
+            local_project.value.set_files(str(local_workspace))
             create_room_button = owner_page.locator('[data-action="create-room"]')
             try:
                 create_room_button.wait_for(state='visible', timeout=5000)
