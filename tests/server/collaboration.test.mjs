@@ -325,6 +325,12 @@ test('two clients share a leased movement, idempotent receipt and durable restar
 
   app = await createServer({ database, allowedOrigins: [ORIGIN] });
   closed = false;
+  const historical = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/snapshots/1`, headers: { cookie: creator.cookie } });
+  assert.equal(historical.statusCode, 200, historical.body);
+  assert.equal(historical.json().revision, 1);
+  assert.equal(historical.json().project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q + 20);
+  assert.equal(historical.json().project.notes.find(note => note.id === 'autonomy').title, 'Autonomia');
+  assert.deepEqual(app.hexmap.db.prepare('SELECT revision FROM snapshots WHERE room_id = ? ORDER BY revision').all(created.room.roomId).map(row => row.revision), [0]);
   const snapshot = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/snapshots/latest`, headers: { cookie: creator.cookie } });
   assert.equal(snapshot.statusCode, 200, snapshot.body);
   assert.equal(snapshot.json().revision, 5);

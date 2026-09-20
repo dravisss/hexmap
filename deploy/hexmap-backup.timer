@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly HexMap backup
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10m
+Persistent=true
+Unit=hexmap-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -20,6 +20,13 @@ HEXMAP_DATABASE=/var/lib/hexmap/hexmap.sqlite npm run server:backup -- /var/lib/
 
 O comando cria banco consistente, roda `integrity_check`, aplica modo `0600` e grava manifesto. A etapa operacional seguinte deve criptografar e transferir a cópia para outro host, verificando checksum no destino.
 
+Na implantação atual, `hexmap-backup.timer` realiza essa etapa com rclone `crypt` sobre Cloudflare R2. Verifique com:
+
+```sh
+systemctl status hexmap-backup.timer
+journalctl -u hexmap-backup.service -n 100 --no-pager
+```
+
 Ensaio de restauração, sempre para um caminho novo:
 
 ```sh

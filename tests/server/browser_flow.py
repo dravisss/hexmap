@@ -1,6 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import os
 import socket
 import subprocess
 
@@ -14,22 +15,33 @@ browser_candidates = [
 ]
 browser_executable = next((str(path) for path in browser_candidates if path.exists()), None)
 
-with socket.socket() as probe:
-    probe.bind(('127.0.0.1', 0))
-    port = probe.getsockname()[1]
+external_origin = os.environ.get('HEXMAP_TEST_ORIGIN', '').rstrip('/')
+grant_file = os.environ.get('HEXMAP_TEST_GRANT_FILE')
+
+if not external_origin:
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
 
 with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
     database = str(Path(temporary) / 'rooms.sqlite')
-    server = subprocess.Popen(
-        ['node', 'tests/server/browser-fixture.mjs', database, str(port)],
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
+    server = None
+    if external_origin:
+        if not grant_file:
+            raise RuntimeError('HEXMAP_TEST_GRANT_FILE é obrigatório para testar um serviço externo.')
+        origin = external_origin
+        grant = Path(grant_file).read_text(encoding='utf-8').strip()
+    else:
+        server = subprocess.Popen(
+            ['node', 'tests/server/browser-fixture.mjs', database, str(port)],
+            cwd=root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
         ready = json.loads(server.stdout.readline())
         origin, grant = ready['origin'], ready['grant']
+    try:
         errors = []
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True, executable_path=browser_executable)
@@ -41,10 +53,12 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             owner_page.get_by_role('button', name='Ativar', exact=True).click()
             owner_page.wait_for_url(f'{origin}/salas/nova')
             owner_page.wait_for_timeout(500)
-            if owner_page.get_by_role('button', name='Criar sala', exact=True).count() == 0:
+            create_room_button = owner_page.locator('[data-action="create-room"]')
+            if create_room_button.count() == 0:
                 session_debug = owner_page.evaluate("fetch('/api/v1/session').then(r => r.json())")
-                raise AssertionError(f"create room dialog missing; modal={owner_page.locator('#modal').inner_text()!r}; errors={errors!r}; session={session_debug!r}")
-            owner_page.get_by_role('button', name='Criar sala', exact=True).click()
+                button_debug = owner_page.locator('#modal button').evaluate_all("buttons => buttons.map(button => ({ text: button.textContent, action: button.dataset.action, html: button.outerHTML }))")
+                raise AssertionError(f"create room dialog missing; modal={owner_page.locator('#modal').inner_text()!r}; buttons={button_debug!r}; errors={errors!r}; session={session_debug!r}")
+            create_room_button.click()
             owner_page.wait_for_url(f'{origin}/salas/*')
             expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
             with owner_page.expect_download() as recovery_download:
@@ -121,8 +135,9 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             'local_draft_untouched': True,
         }, ensure_ascii=False, indent=2))
     finally:
-        server.terminate()
-        try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
+        if server:
+            server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
