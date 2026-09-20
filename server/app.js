@@ -372,6 +372,17 @@ export async function createServer(options = {}) {
             try {
                 rateFrame();
                 message = parseClientMessage(raw);
+                if (message.type === 'presence.update') {
+                    const now = Date.now();
+                    const minimumInterval = roomSet.size >= 10 ? 1000 : 100;
+                    if (now - connection.lastPresenceAt < minimumInterval)
+                        return;
+                    connection.lastPresenceAt = now;
+                    const membership = currentMembership();
+                    connection.presence = { actorId: membership.actorId, displayName: membership.displayName, color: membership.color, selectedIds: message.selectedIds, viewId: message.viewId, projection: message.projection || '2d' };
+                    schedulePresence(roomId);
+                    return;
+                }
                 const membership = currentMembership();
                 if (message.type === 'hello') {
                     send(socket, { type: 'welcome', protocolVersion: PROTOCOL_VERSION, connectionId, actorId: membership.actorId, role: membership.role, roomEpoch: membership.roomEpoch, revision: membership.revision });
@@ -401,16 +412,6 @@ export async function createServer(options = {}) {
                 }
                 if (message.type === 'lease.release') {
                     leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease });
-                    return;
-                }
-                if (message.type === 'presence.update') {
-                    const now = Date.now();
-                    const minimumInterval = roomSet.size >= 10 ? 1000 : 100;
-                    if (now - connection.lastPresenceAt < minimumInterval)
-                        return;
-                    connection.lastPresenceAt = now;
-                    connection.presence = { actorId: membership.actorId, displayName: membership.displayName, color: membership.color, selectedIds: message.selectedIds, viewId: message.viewId, projection: message.projection || '2d' };
-                    schedulePresence(roomId);
                     return;
                 }
                 if (message.type === 'command.submit') {
