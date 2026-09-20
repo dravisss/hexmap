@@ -12,11 +12,12 @@ const json = value => JSON.stringify(value);
 const parse = value => JSON.parse(value);
 
 export class RoomService {
-    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024 } = {}) {
+    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024, batchWindowMs = 50 } = {}) {
         this.db = db;
         this.now = now;
         this.maxRoomsPerCreator = maxRoomsPerCreator;
         this.maxHistoryBytes = maxHistoryBytes;
+        this.batchWindowMs = batchWindowMs;
         this.queues = new Map();
         this.projects = new Map();
         this.hashes = new Map();
@@ -595,17 +596,40 @@ export class RoomService {
         return result;
     }
 
-    async enqueue(roomId, task) {
-        const previous = this.queues.get(roomId) || Promise.resolve();
-        const current = previous.catch(() => undefined).then(task);
-        this.queues.set(roomId, current);
+    enqueue(roomId, task) {
+        return new Promise((resolve, reject) => {
+            let queue = this.queues.get(roomId);
+            if (!queue) {
+                queue = [];
+                this.queues.set(roomId, queue);
+                setTimeout(() => this.flushQueue(roomId), this.batchWindowMs);
+            }
+            queue.push({ task, resolve, reject });
+        });
+    }
+
+    flushQueue(roomId) {
+        const queue = this.queues.get(roomId);
+        if (!queue?.length)
+            return;
+        this.queues.delete(roomId);
+        const outcomes = [];
         try {
-            return await current;
+            this.db.transaction(() => {
+                for (const item of queue) {
+                    try { outcomes.push({ item, result: item.task() }); }
+                    catch (error) { outcomes.push({ item, error }); }
+                }
+            })();
         }
-        finally {
-            if (this.queues.get(roomId) === current)
-                this.queues.delete(roomId);
+        catch (error) {
+            this.projects.delete(roomId);
+            this.hashes.delete(roomId);
+            for (const item of queue) item.reject(error);
+            return;
         }
+        for (const outcome of outcomes)
+            outcome.error ? outcome.item.reject(outcome.error) : outcome.item.resolve(outcome.result);
     }
 
     historyBytes(roomId) {

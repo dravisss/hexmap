@@ -337,3 +337,45 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   assert.equal(snapshot.json().project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q + 40);
   assert.equal(snapshot.json().project.notes.find(note => note.id === 'autonomy').title, 'Autonomia por Lu');
 });
+
+test('room batch commits concurrent commands atomically and preserves idempotent receipts', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN], serviceOptions: { batchWindowMs: 10 } });
+  t.after(() => app.close());
+  const creator = await creatorSession(app);
+  const created = await createRoom(app, creator);
+  const membership = app.hexmap.rooms.requireMembership(created.room.roomId, creator.session.principalId);
+  const leases = { validate() {} };
+  const viewId = created.project.activeView;
+  const noteIds = created.project.notes.slice(0, 2).map(note => note.id);
+
+  const envelopeFor = (noteId, opId) => {
+    const command = { name: 'cells.move', viewId, ids: [noteId], delta: { q: 3, r: 0 }, autoGroup: false };
+    const prepared = applyCommand(created.project, command);
+    return {
+      type: 'command.submit', protocolVersion: 1, opId, roomEpoch: created.room.roomEpoch,
+      baseRevision: 0, command, expected: prepared.readSet.map(resource => ({ resource, stamp: 0 })), lease: {},
+    };
+  };
+  const firstOpId = randomUUID();
+  const firstEnvelope = envelopeFor(noteIds[0], firstOpId);
+  const secondEnvelope = envelopeFor(noteIds[1], randomUUID());
+  const submit = envelope => app.hexmap.rooms.submitCommand({
+    roomId: created.room.roomId, membership, envelope, connectionId: 'batch-test', leases,
+  });
+
+  const [first, replayed, second] = await Promise.all([
+    submit(firstEnvelope), submit(firstEnvelope), submit(secondEnvelope),
+  ]);
+  assert.equal(first.revision, 1);
+  assert.deepEqual(replayed, first);
+  assert.equal(second.revision, 2);
+  assert.equal(app.hexmap.db.prepare('SELECT COUNT(*) AS count FROM operations WHERE room_id = ?').get(created.room.roomId).count, 2);
+  assert.equal(app.hexmap.db.prepare('SELECT COUNT(*) AS count FROM operation_receipts WHERE room_id = ?').get(created.room.roomId).count, 2);
+
+  const snapshot = app.hexmap.rooms.snapshot(created.room.roomId, creator.session.principalId);
+  for (const noteId of noteIds) {
+    const initial = created.project.views.find(view => view.id === viewId).positions[noteId];
+    const current = snapshot.project.views.find(view => view.id === viewId).positions[noteId];
+    assert.equal(current.q, initial.q + 3);
+  }
+});

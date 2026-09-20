@@ -7,10 +7,11 @@ import { assertProject, createNote, createRelation, duplicateView, emptyProject 
 const origin = String(process.env.HEXMAP_LOAD_ORIGIN || '').replace(/\/$/, '');
 const grantFile = process.env.HEXMAP_LOAD_GRANT_FILE;
 const durationSeconds = Number(process.env.HEXMAP_LOAD_SECONDS || 1800);
-const artificialRttMs = Number(process.env.HEXMAP_LOAD_RTT_MS || 150);
+const targetRttMs = Number(process.env.HEXMAP_LOAD_RTT_MS || 150);
 const identities = Number(process.env.HEXMAP_LOAD_IDENTITIES || 20);
 const extraTabs = Number(process.env.HEXMAP_LOAD_EXTRA_TABS || 5);
 const presenceHz = Number(process.env.HEXMAP_LOAD_PRESENCE_HZ || 10);
+let latencyPaddingOneWayMs = 0;
 
 if (!origin || !grantFile)
   throw new Error('Informe HEXMAP_LOAD_ORIGIN e HEXMAP_LOAD_GRANT_FILE.');
@@ -113,7 +114,7 @@ class LoadClient {
     this.ws = new WebSocket(socketUrl, { headers: { Origin: origin, Cookie: this.cookie }, maxPayload: 16 * 1024 * 1024, perMessageDeflate: false });
     this.ws.on('message', raw => {
       const message = JSON.parse(raw.toString());
-      setTimeout(() => this.deliver(message), artificialRttMs / 2);
+      setTimeout(() => this.deliver(message), latencyPaddingOneWayMs);
     });
     this.ws.on('error', error => this.errors.push(`socket:${error.message}`));
     await new Promise((resolve, reject) => {
@@ -134,7 +135,7 @@ class LoadClient {
 
   async acquire() {
     const requestId = randomUUID();
-    await sleep(artificialRttMs / 2);
+    await sleep(latencyPaddingOneWayMs);
     this.send({ type: 'lease.acquire', protocolVersion: 1, requestId, resources: [`note:${this.noteId}`] });
     const response = await this.wait(message => (message.type === 'lease.granted' && message.requestId === requestId) || message.type === 'error');
     if (response.type !== 'lease.granted') throw new Error(`lease:${response.code}`);
@@ -159,7 +160,7 @@ class LoadClient {
       lease,
     };
     const started = performance.now();
-    await sleep(artificialRttMs / 2);
+    await sleep(latencyPaddingOneWayMs);
     const sentAt = Date.now();
     this.send(envelope);
     const response = await this.wait(message => (message.type === 'command.accepted' || message.type === 'command.rejected') && message.opId === opId, 30_000);
@@ -215,6 +216,17 @@ for (let index = 0; index < extraTabs; index += 1)
   clients.push(new LoadClient({ index: identities + index, roomId, cookie: sessions[index].cookie, roomEpoch: created.payload.roomEpoch, revision: 0, noteId: `load-note-${index}`, presenceOnly: true }));
 
 await Promise.all(clients.map(client => client.connect()));
+
+const calibrationSamples = [];
+for (let index = 0; index < 5; index += 1) {
+  const started = performance.now();
+  const lease = await clients[0].acquire();
+  calibrationSamples.push(performance.now() - started);
+  clients[0].send({ type: 'lease.release', protocolVersion: 1, lease });
+}
+const baselineRttMs = percentile(calibrationSamples, .5);
+latencyPaddingOneWayMs = Math.max(0, (targetRttMs - baselineRttMs) / 2);
+
 clients.forEach(client => client.startPresence());
 
 const latencies = [];
@@ -235,7 +247,7 @@ const workers = clients.slice(0, identities).map(async (client, index) => {
 });
 
 await Promise.all(workers);
-await sleep(Math.max(1000, artificialRttMs * 4));
+await sleep(Math.max(1000, targetRttMs * 4));
 
 const finalMetadata = await Promise.all(sessions.map(session => request(`/api/v1/rooms/${roomId}`, { cookie: session.cookie }).then(result => result.payload)));
 const canonical = (await request(`/api/v1/rooms/${roomId}/snapshots/latest`, { cookie: sessions[0].cookie })).payload;
@@ -254,7 +266,12 @@ const result = {
   origin,
   roomId,
   durationSeconds: elapsedSeconds,
-  artificialRttMs,
+  network: {
+    targetRttMs,
+    baselineRttMs,
+    injectedPaddingRttMs: latencyPaddingOneWayMs * 2,
+    calibrationSamplesMs: calibrationSamples,
+  },
   identities,
   connections: clients.length,
   project: { notes: project.notes.length, relations: project.relations.length, views: project.views.length, bytes: projectBytes },
