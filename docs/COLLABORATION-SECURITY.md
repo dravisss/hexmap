@@ -6,6 +6,13 @@ O navegador não é autoridade. O serviço revalida sessão e participação em 
 
 Segredos de sessão, convite, ativação e recuperação têm 32 bytes aleatórios em base64url. Apenas hashes de segredos de alta entropia ficam no banco. Links usam fragmento e a UI o remove da barra antes do POST. O serviço não carrega analytics ou recursos de terceiros.
 
+O MCP remoto é authless no transporte para permitir instalação direta em
+clientes diversos, mas não concede acesso anônimo às salas. `create_room` e
+`join_room` emitem uma `accessKey` de alta entropia que reutiliza a mesma
+sessão, expiração, participação e revogação do núcleo HTTP. Ela deve ser tratada
+como bearer secret e nunca é registrada pelo aplicativo. Ferramentas de sala
+revalidam a sessão e a participação a cada chamada.
+
 ## Controles de transporte e navegador
 
 - allowlist exata de origem para HTTP mutável e WebSocket;
@@ -14,6 +21,7 @@ Segredos de sessão, convite, ativação e recuperação têm 32 bytes aleatóri
 - CSP hospedada por hashes, sem `unsafe-inline` ou `unsafe-eval`;
 - HSTS em produção, `nosniff`, `DENY`, `no-referrer` e Permissions Policy restritiva;
 - WebSocket sem compressão, frame máximo de 16 MiB e schema estrito;
+- MCP Streamable HTTP oficial, stateless, com payload de 8 MiB, host permitido e rate limit;
 - cookie de produção `__Host-`, sem `Domain`;
 - banco e backups fora da raiz pública.
 
@@ -28,3 +36,7 @@ O renderer existente escapa HTML não confiável e bloqueia links não HTTP. O s
 ## Limitações declaradas
 
 Não há criptografia ponta a ponta: o operador da VPS pode acessar o banco e backups. Revogação impede novas leituras, mas não apaga cópias já obtidas. A V1 não combina edição offline nem texto caractere a caractere. A política de retenção fora do host precisa ser verificada no ambiente de produção e não é provada pelo código do aplicativo.
+
+A instalação pública não possui cadastro, CAPTCHA ou moderação de conteúdo.
+Limites persistentes por fingerprint reduzem abuso, mas não substituem
+observabilidade operacional e uma política de retenção.

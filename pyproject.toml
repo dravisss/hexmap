@@ -79,3 +79,5 @@ namespaces = true
 "share/hexmap-studio/skills/orchestrate-hexmap" = ["skills/orchestrate-hexmap/SKILL.md"]
 "share/hexmap-studio/skills/orchestrate-hexmap/references" = ["skills/orchestrate-hexmap/references/*.md"]
 "share/hexmap-studio/skills/orchestrate-hexmap/scripts" = ["skills/orchestrate-hexmap/scripts/*.py"]
+"share/hexmap-studio/skills/collaborate-hexmap" = ["skills/collaborate-hexmap/SKILL.md"]
+"share/hexmap-studio/skills/collaborate-hexmap/references" = ["skills/collaborate-hexmap/references/*.md"]

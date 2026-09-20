@@ -10,15 +10,32 @@ HEXMAP_DATABASE=/var/lib/hexmap/hexmap.sqlite npm run server:doctor
 
 `ready` só responde 200 quando schema, checksum, `user_version` e integridade SQLite são válidos.
 
-## Ativação de criadores
+## Criação pública e modo privado
 
-A emissão continua restrita ao operador, mas a pessoa autorizada conclui a ativação na própria interface. Gere um código de uso único no servidor:
+Produção usa `HEXMAP_PUBLIC_ROOM_CREATION=1`: qualquer pessoa cria uma
+identidade vinculada ao navegador informando seu nome, sem código. A criação de
+sala continua limitada por identidade e por fingerprint anonimizada de conexão.
+
+Para uma instalação privada, defina `HEXMAP_PUBLIC_ROOM_CREATION=0`. Nesse modo,
+a emissão de criadores fica restrita ao operador, mas a pessoa autorizada
+conclui a ativação na própria interface. Gere um código de uso único no servidor:
 
 ```sh
 HEXMAP_DATABASE=/var/lib/hexmap/production/hexmap.sqlite npm run server:grant
 ```
 
 Entregue o código por um canal privado. Ao clicar em **Criar uma sala compartilhada**, a pessoa informa o código e seu nome no diálogo **Ativar criação de salas**. A interface troca o código por uma sessão e retorna diretamente à revisão da sala, sem recarregar ou enviar o mapa antes da confirmação. O link por `/acesso#grant=...` permanece disponível como alternativa compatível.
+
+## MCP remoto
+
+```sh
+curl -i https://hexmap.org-agents.work/mcp
+```
+
+O `GET` legado deve responder `405`; clientes MCP negociam por `POST`. Valide
+`server_info`, `tools/list`, criação/junção, leitura e uma mutação numa sala de
+teste. O endpoint é authless; a autoridade da sala vem da `accessKey` emitida
+pelas ferramentas. Nunca copie essa chave para logs de incidente.
 
 ## Backup e restauração
 
@@ -52,7 +69,7 @@ A restauração muda `roomEpoch`; clientes antigos precisam sincronizar novament
 2. Instalar um release imutável em `/opt/hexmap/releases/<build-id>`.
 3. Instalar dependências com lockfile e executar `build:inline` e `server:doctor` com banco de homologação.
 4. Parar o serviço, trocar `/opt/hexmap/current` e iniciar a unidade.
-5. Conferir health, HTTPS, WebSocket, entrada por convite, edição, exportação e reinício.
+5. Conferir health, HTTPS, criação pública sem código, WebSocket, entrada por convite, edição humana, MCP remoto, broadcast agente→navegador, exportação e reinício.
 6. Só remover releases anteriores depois da janela de observação.
 
 Rollback de código requer schema compatível. Restaurar banco é recuperação de dados: muda épocas e pode perder revisões posteriores ao backup.

@@ -2,6 +2,8 @@ import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +15,7 @@ import { RoomService } from './rooms/service.js';
 import { LeaseManager } from './rooms/leases.js';
 import { ServiceError, fail } from './errors.js';
 import { errorMessage, parseClientMessage, PROTOCOL_VERSION } from './protocol.js';
+import { createRemoteMcpServer } from './mcp.js';
 
 export const SESSION_COOKIE = '__Host-hexmap_session';
 const DEVELOPMENT_SESSION_COOKIE = 'hexmap_session';
@@ -33,11 +36,15 @@ export async function createServer(options = {}) {
     const config = {
         database: options.database || ':memory:',
         allowedOrigins: options.allowedOrigins || ['http://localhost:3100'],
+        allowedHosts: options.allowedHosts || [],
         secureCookies: options.secureCookies ?? false,
+        publicRoomCreation: options.publicRoomCreation ?? false,
+        trustProxy: options.trustProxy ?? false,
+        rateLimitSecret: options.rateLimitSecret || opaqueId('rate-limit'),
         logger: options.logger ?? false,
     };
     const sessionCookie = config.secureCookies ? SESSION_COOKIE : DEVELOPMENT_SESSION_COOKIE;
-    const app = Fastify({ logger: config.logger, bodyLimit: 70 * 1024 * 1024, trustProxy: false });
+    const app = Fastify({ logger: config.logger, bodyLimit: 70 * 1024 * 1024, trustProxy: config.trustProxy });
     const db = options.db || openDatabase(config.database);
     const rooms = new RoomService(db, options.serviceOptions);
     const leases = new LeaseManager(options.leaseOptions);
@@ -79,6 +86,10 @@ export async function createServer(options = {}) {
 
     function setSession(reply, token) {
         reply.setCookie(sessionCookie, token, cookieOptions(config.secureCookies));
+    }
+
+    function creationFingerprint(request) {
+        return createHash('sha256').update(`${config.rateLimitSecret}:${request.ip}`, 'utf8').digest('hex');
     }
 
     function roomConnections(roomId) {
@@ -179,6 +190,38 @@ export async function createServer(options = {}) {
         return { status: 'ready' };
     });
 
+    app.route({
+        method: ['GET', 'POST', 'DELETE'],
+        url: '/mcp',
+        bodyLimit: 8 * 1024 * 1024,
+        config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+        handler: async (request, reply) => {
+            if (config.allowedHosts.length && !config.allowedHosts.includes(request.hostname))
+                return reply.code(403).send({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Host não autorizado.' } });
+            const origin = config.allowedOrigins[0].replace(/\/$/, '');
+            const handler = createMcpHandler(() => createRemoteMcpServer({
+                rooms,
+                leases,
+                origin,
+                publicRoomCreation: config.publicRoomCreation,
+                creationFingerprint: creationFingerprint(request),
+                broadcastCommand: (roomId, message) => broadcast(roomId, message, item => item.ready),
+                broadcastLeases,
+            }), {
+                legacy: 'stateless',
+                onerror: error => app.log.error({ err: error }, 'remote MCP request failed'),
+            });
+            const nodeHandler = toNodeHandler(handler, { onerror: error => app.log.error({ err: error }, 'remote MCP adapter failed') });
+            reply.hijack();
+            try {
+                await nodeHandler(request.raw, reply.raw, request.body);
+            }
+            finally {
+                await handler.close();
+            }
+        },
+    });
+
     const standaloneHtml = options.editorHtml ?? readFileSync(resolve(rootDirectory, 'index.html'), 'utf8');
     const hostedHtml = standaloneHtml
         .replace("connect-src 'none'", "connect-src 'self' ws: wss:")
@@ -203,7 +246,18 @@ export async function createServer(options = {}) {
         app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
     app.get('/salas/:roomId', async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
 
-    app.get('/api/v1/session', async request => rooms.sessionSummary(sessionFor(request, false)));
+    app.get('/api/v1/session', async request => rooms.sessionSummary(sessionFor(request, false), config));
+
+    app.post('/api/v1/session/guest', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+        if (!config.publicRoomCreation)
+            fail('PUBLIC_CREATION_DISABLED', 'A criação pública de salas não está habilitada neste servidor.', 403);
+        requireOrigin(request);
+        const current = sessionFor(request, false);
+        const result = rooms.establishPublicCreator(request.body?.displayName, current);
+        if (result.session)
+            setSession(reply, result.session.token);
+        return rooms.sessionSummary(rooms.sessionByToken(result.session?.token) || rooms.sessionByToken(request.cookies?.[sessionCookie]), config);
+    });
 
     app.post('/api/v1/session/logout', async (request, reply) => {
         const session = sessionFor(request);
@@ -220,7 +274,7 @@ export async function createServer(options = {}) {
         const { grant, displayName } = request.body || {};
         const result = rooms.redeemCreatorGrant(grant, displayName);
         setSession(reply, result.session.token);
-        return rooms.sessionSummary(rooms.sessionByToken(result.session.token));
+        return rooms.sessionSummary(rooms.sessionByToken(result.session.token), config);
     });
 
     app.post('/api/v1/invites/inspect', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async request => {
@@ -250,10 +304,15 @@ export async function createServer(options = {}) {
         return { rooms: rooms.listRooms(session.principalId) };
     });
 
-    app.post('/api/v1/rooms', async request => {
+    app.post('/api/v1/rooms', { bodyLimit: 16 * 1024 * 1024 }, async request => {
         const session = sessionFor(request);
         requireCsrf(request, session);
-        return rooms.createRoom({ principalId: session.principalId, project: request.body?.project, idempotencyKey: request.headers['idempotency-key'] });
+        return rooms.createRoom({
+            principalId: session.principalId,
+            project: request.body?.project,
+            idempotencyKey: request.headers['idempotency-key'],
+            creationFingerprint: config.publicRoomCreation ? creationFingerprint(request) : null,
+        });
     });
 
     app.get('/api/v1/rooms/:roomId', async request => {

@@ -17,10 +17,12 @@ A série 0.10 mantém a superfície simples — um atlas, unidades, territórios
 - importação e exportação JSON completa;
 - projetos locais em pastas com Markdown e frontmatter YAML;
 - busca por título, conteúdo, tags e campos;
-- pacote instalável, CLI headless, JSON Schemas, quatro Agent Skills e MCP stdio para operação portátil entre harnesses.
+- pacote instalável, CLI headless, JSON Schemas, cinco Agent Skills, MCP stdio local e MCP remoto colaborativo.
 
-O projeto não exige banco, conta, cloud ou backend remoto. O conteúdo continua
-em arquivos que podem ser versionados e lidos sem o HexMap.
+O produto local não exige banco, conta, cloud ou backend remoto. O conteúdo
+continua em arquivos que podem ser versionados e lidos sem o HexMap. Quem quiser
+colaborar pode publicar uma cópia independente no serviço opcional em
+`https://hexmap.org-agents.work`.
 
 ## Instalação rápida
 
@@ -279,7 +281,10 @@ Meu Projeto/
 
 Use **Projeto → Abrir pasta** para ler e gravar diretamente em browsers compatíveis. **Importar bundle** e **Exportar bundle** oferecem o mesmo contrato sem exigir permissão de diretório. Veja `WORKSPACE.md` e `examples/workspace/`.
 
-Não há banco de dados, login ou servidor remoto. O JSON completo anterior continua disponível para automação e compatibilidade.
+O modo local não usa banco de dados, login ou servidor remoto. O serviço
+colaborativo opcional recebe somente uma cópia confirmada; nunca observa nem
+sincroniza a pasta original. O JSON completo anterior continua disponível para
+automação e compatibilidade.
 
 ### Sessão e JSON legado
 
@@ -351,13 +356,14 @@ python3 hexmap_cli.py route examples/minimal-map.json \
 
 ## Operação por LLMs
 
-Quatro skills cobrem o sistema de ponta a ponta:
+Cinco skills cobrem o sistema de ponta a ponta:
 
 ```text
 skills/build-hexmap
 skills/compose-hexmap
 skills/audit-hexmap
 skills/orchestrate-hexmap
+skills/collaborate-hexmap
 ```
 
 ### `build-hexmap`
@@ -375,6 +381,13 @@ Valida schema, roda auditoria estrutural, renderiza em Chromium, critica o resul
 ### `orchestrate-hexmap`
 
 Executa o ciclo completo de workspace Markdown, composição, render, screenshots, QA e bundle portátil.
+
+### `collaborate-hexmap`
+
+Cria ou entra em salas, lê revisões e permite que pessoas e agentes editem o
+mesmo mapa pelo MCP remoto em `https://hexmap.org-agents.work/mcp`.
+
+O fluxo público completo está em [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md).
 
 Leia `LLM_INTEGRATION.md` para o fluxo completo.
 
@@ -398,7 +411,8 @@ HexMap/
 │   ├── build-hexmap/
 │   ├── compose-hexmap/
 │   ├── audit-hexmap/
-│   └── orchestrate-hexmap/
+│   ├── orchestrate-hexmap/
+│   └── collaborate-hexmap/
 ├── hexmap_cli.py
 ├── tests/
 ├── previews/
@@ -442,7 +456,7 @@ O validador executa ou verifica:
 - testes unitários;
 - compilação Python;
 - JSON Schema e auditoria dos exemplos;
-- validação das quatro skills;
+- validação das cinco skills;
 - build inline;
 - relatório fresco do smoke test no Chromium;
 - verificação das evidências visuais.
@@ -454,7 +468,7 @@ O validador executa ou verifica:
 - o router é um solver por candidatos quadráticos, não um pathfinder multi-segmento completo;
 - agrupamento por campo é aplicado como transformação, não sincronização contínua;
 - imagens incorporadas aumentam o tamanho do JSON;
-- não há backend, autenticação ou colaboração em tempo real;
+- colaboração remota é opcional e não combina edições offline da mesma pasta;
 - acessibilidade por teclado ainda não cobre todas as operações espaciais;
 - mapas com milhares de células exigirão virtualização ou renderer acelerado.
 
@@ -465,8 +479,8 @@ Chromium 120+, Firefox 121+ e Safari 17+ são a matriz suportada para a série
 JSON permanecem o fallback portátil. Consulte
 [`docs/BROWSER-COMPATIBILITY.md`](docs/BROWSER-COMPATIBILITY.md).
 
-Os dados ficam locais: não há telemetria, login, banco ou sincronização
-obrigatória. O modelo de ameaças, limites de entrada, headers do servidor e
+Os dados ficam locais por padrão: não há telemetria, login ou sincronização
+obrigatória. Salas públicas são cópias explícitas hospedadas. O modelo de ameaças, limites de entrada, headers do servidor e
 reporte responsável estão em [`docs/PRIVACY.md`](docs/PRIVACY.md) e
 [`SECURITY.md`](SECURITY.md).
 

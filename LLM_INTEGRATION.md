@@ -18,7 +18,8 @@ Na distribuição instalável, essas superfícies são descobertas por `hexmap` 
 ```text
 hexmap          CLI headless com envelopes JSON
 hexmap-mcp      MCP stdio sobre a mesma biblioteca
-hexmap skills   instalador das quatro skills portáteis
+hexmap skills   instalador das cinco skills portáteis
+https://hexmap.org-agents.work/mcp   MCP remoto para salas colaborativas
 ```
 
 Leia `UNIVERSAL-AGENT-PLATFORM.md` para instalação, ciclo completo, presets,
@@ -91,6 +92,16 @@ Responsabilidades:
 - avaliar default e estados de interação;
 - criticar composição, legibilidade e routing;
 - iterar até os gates passarem.
+
+## Skill 4 — collaborate-hexmap
+
+Usar somente quando o usuário quiser uma sala compartilhada. A skill conecta
+pessoas e agentes pelo MCP remoto, preserva a pasta local como cópia independente
+e exige leitura da revisão antes de cada comando persistente. Convites,
+`accessKey` e chaves de recuperação são segredos.
+
+Leia [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md) para ferramentas, limites e
+configuração de clientes.
 
 ## Comandos determinísticos
 

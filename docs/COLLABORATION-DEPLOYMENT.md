@@ -12,6 +12,14 @@
 - produção: `https://hexmap.org-agents.work`;
 - homologação: `https://hexmap-staging.org-agents.work`.
 
+Produção e homologação devem definir `HEXMAP_PUBLIC_ROOM_CREATION=1` e uma
+`HEXMAP_RATE_LIMIT_SECRET` aleatória e estável. O proxy precisa encaminhar o IP
+real; o processo Node confia no proxy configurado e persiste apenas uma
+fingerprint com hash para limitar criações públicas.
+
+O MCP remoto é servido no mesmo processo e domínio em `/mcp`. Não requer uma
+porta, proxy ou banco separados.
+
 O DNS wildcard e o certificado Cloudflare existentes cobrem ambos os hosts. O Node escuta somente em loopback. O bloco exato do HexMap precede o regex genérico de staging e não adiciona CORS.
 
 ## Evidência E6

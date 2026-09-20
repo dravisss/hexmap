@@ -20,6 +20,7 @@ external_origin = os.environ.get('HEXMAP_TEST_ORIGIN', '').rstrip('/')
 grant_file = os.environ.get('HEXMAP_TEST_GRANT_FILE')
 browser_name = os.environ.get('HEXMAP_BROWSER', 'chromium').lower()
 restart_during_flow = os.environ.get('HEXMAP_TEST_RESTART') == '1'
+public_room_creation = os.environ.get('HEXMAP_TEST_PUBLIC') == '1'
 screenshot_directory = os.environ.get('HEXMAP_TEST_SCREENSHOT_DIR')
 if browser_name not in {'chromium', 'firefox', 'webkit'}:
     raise RuntimeError('HEXMAP_BROWSER deve ser chromium, firefox ou webkit.')
@@ -41,14 +42,14 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
     )
     server = None
     if external_origin:
-        if not grant_file:
+        if not public_room_creation and not grant_file:
             raise RuntimeError('HEXMAP_TEST_GRANT_FILE é obrigatório para testar um serviço externo.')
         origin = external_origin
-        grant = Path(grant_file).read_text(encoding='utf-8').strip()
+        grant = None if public_room_creation else Path(grant_file).read_text(encoding='utf-8').strip()
     else:
         def start_server():
             return subprocess.Popen(
-                ['node', 'tests/server/browser-fixture.mjs', database, str(port)],
+                ['node', 'tests/server/browser-fixture.mjs', database, str(port), 'public' if public_room_creation else 'private'],
                 cwd=root,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -75,10 +76,15 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             with owner_page.expect_file_chooser() as local_project:
                 owner_page.locator('[data-action="room-open-folder"]').click()
             local_project.value.set_files(str(local_workspace))
-            expect(owner_page.locator('#modal')).to_contain_text('Ativar criação de salas')
-            owner_page.get_by_label('Código de ativação').fill(grant)
-            owner_page.get_by_label('Seu nome').fill('Ravi QA')
-            owner_page.get_by_role('button', name='Ativar e continuar', exact=True).click()
+            if public_room_creation:
+                expect(owner_page.locator('#modal')).to_contain_text('Como você quer aparecer?')
+                owner_page.get_by_label('Seu nome').fill('Ravi QA')
+                owner_page.get_by_role('button', name='Continuar', exact=True).click()
+            else:
+                expect(owner_page.locator('#modal')).to_contain_text('Ativar criação de salas')
+                owner_page.get_by_label('Código de ativação').fill(grant)
+                owner_page.get_by_label('Seu nome').fill('Ravi QA')
+                owner_page.get_by_role('button', name='Ativar e continuar', exact=True).click()
             create_room_button = owner_page.locator('[data-action="create-room"]')
             try:
                 create_room_button.wait_for(state='visible', timeout=5000)

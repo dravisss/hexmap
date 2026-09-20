@@ -17,10 +17,11 @@ const snapshotJson = value => value.startsWith('gzip:')
     : value;
 
 export class RoomService {
-    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024, batchWindowMs = 50 } = {}) {
+    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxPublicRoomCreationsPerHour = 5, maxHistoryBytes = 512 * 1024 * 1024, batchWindowMs = 50 } = {}) {
         this.db = db;
         this.now = now;
         this.maxRoomsPerCreator = maxRoomsPerCreator;
+        this.maxPublicRoomCreationsPerHour = maxPublicRoomCreationsPerHour;
         this.maxHistoryBytes = maxHistoryBytes;
         this.batchWindowMs = batchWindowMs;
         this.queues = new Map();
@@ -68,6 +69,19 @@ export class RoomService {
         return session;
     }
 
+    establishPublicCreator(displayName, session = null) {
+        const name = String(displayName || '').trim().slice(0, 80);
+        if (!name)
+            fail('DISPLAY_NAME_REQUIRED', 'Informe como você quer aparecer.');
+        if (session) {
+            this.db.prepare('UPDATE principals SET display_name = ?, can_create_rooms = 1 WHERE id = ?')
+                .run(name, session.principalId);
+            return { principal: { id: session.principalId, displayName: name, canCreateRooms: true }, session: null };
+        }
+        const principal = this.createPrincipal(name, true);
+        return { principal, session: this.createSession(principal.id) };
+    }
+
     redeemCreatorGrant(token, displayName) {
         const now = this.now();
         const transaction = this.db.transaction(() => {
@@ -107,14 +121,15 @@ export class RoomService {
         };
     }
 
-    sessionSummary(session) {
+    sessionSummary(session, { publicRoomCreation = false } = {}) {
         if (!session)
-            return { authenticated: false, capabilities: [] };
+            return { authenticated: false, capabilities: publicRoomCreation ? ['startPublicSession'] : [], roomCreation: publicRoomCreation ? 'public' : 'activation' };
         return {
             authenticated: true,
             principalId: session.principalId,
             displayName: session.displayName,
-            capabilities: session.canCreateRooms ? ['createRoom'] : [],
+            capabilities: session.canCreateRooms ? ['createRoom'] : publicRoomCreation ? ['startPublicSession'] : [],
+            roomCreation: publicRoomCreation ? 'public' : 'activation',
             csrfToken: session.csrf,
             rooms: this.listRooms(session.principalId),
         };
@@ -129,7 +144,7 @@ export class RoomService {
             .map(row => ({ roomId: row.id, title: row.title, state: row.state, revision: row.revision, actorId: row.actor_id, role: row.role, updatedAt: row.updated_at }));
     }
 
-    createRoom({ principalId, project, idempotencyKey }) {
+    createRoom({ principalId, project, idempotencyKey, creationFingerprint = null }) {
         if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 200)
             fail('IDEMPOTENCY_KEY_REQUIRED', 'Informe uma chave de idempotência válida.');
         const principal = this.db.prepare('SELECT * FROM principals WHERE id = ?').get(principalId);
@@ -146,6 +161,13 @@ export class RoomService {
         const count = this.db.prepare(`SELECT COUNT(*) AS count FROM rooms WHERE owner_principal_id = ? AND deleted_at IS NULL`).get(principalId).count;
         if (count >= this.maxRoomsPerCreator)
             fail('ROOM_QUOTA', 'O limite de salas ativas desta sessão foi atingido.', 409);
+        if (creationFingerprint) {
+            const threshold = iso(new Date(this.now().getTime() - 60 * 60 * 1000));
+            const recent = this.db.prepare('SELECT COUNT(*) AS count FROM public_room_creation_events WHERE fingerprint = ? AND created_at >= ?')
+                .get(creationFingerprint, threshold).count;
+            if (recent >= this.maxPublicRoomCreationsPerHour)
+                fail('PUBLIC_ROOM_RATE_LIMIT', 'Muitas salas foram criadas a partir desta conexão. Tente novamente mais tarde.', 429);
+        }
 
         const now = this.now();
         const roomId = opaqueId('room');
@@ -170,6 +192,10 @@ export class RoomService {
             this.db.prepare(`INSERT INTO room_requests(principal_id, request_key, request_hash, response_json, created_at)
                              VALUES (?, ?, ?, ?, ?)`)
                 .run(principalId, idempotencyKey, requestHash, json(response), iso(now));
+            if (creationFingerprint)
+                this.db.prepare(`INSERT INTO public_room_creation_events(principal_id, request_key, fingerprint, created_at)
+                                 VALUES (?, ?, ?, ?)`)
+                    .run(principalId, idempotencyKey, creationFingerprint, iso(now));
         });
         transaction();
         this.projects.set(roomId, { revision: 0, project: safeProject });

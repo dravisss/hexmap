@@ -4,7 +4,7 @@ O editor local permanece o produto canônico. Uma sala é uma cópia explícita 
 
 ## Do projeto local para uma sala
 
-O endereço hospedado é a ponte de publicação. Depois da ativação, `/salas/nova` exige que a pessoa escolha uma pasta local, um bundle/JSON do computador ou, explicitamente, o mapa já aberto. O navegador lê e valida o projeto com os mesmos adaptadores locais; somente ao confirmar **Criar sala** envia a representação serializada ao serviço.
+O endereço hospedado é a ponte de publicação. Na instalação pública, `/salas/nova` pede apenas o nome da pessoa; instalações privadas ainda podem exigir ativação. Em seguida a pessoa escolhe uma pasta local, um bundle/JSON do computador ou, explicitamente, o mapa já aberto. O navegador lê e valida o projeto com os mesmos adaptadores locais; somente ao confirmar **Criar sala** envia a representação serializada ao serviço.
 
 Abrir o editor como `file://` continua plenamente suportado para trabalho local, mas essa origem não recebe nem reutiliza o cookie seguro do serviço. Para compartilhar um projeto criado ali, abra `https://hexmap.org-agents.work`, escolha a pasta ou o bundle e crie a sala. A pasta original não é sincronizada depois disso; exportar uma revisão produz novamente uma cópia local independente.
 
@@ -23,9 +23,25 @@ Os JSON Schemas versionados estão em `contracts/protocol/`. Propriedades adicio
 
 Rotas públicas de página: `/`, `/salas`, `/salas/nova`, `/entrar`, `/acesso` e `/salas/:roomId`. Rotas desconhecidas sob `/api/` retornam JSON, nunca o shell HTML.
 
-As rotas de API implementadas em `/api/v1` cobrem sessão/logout, ativação de criador, inspeção e resgate de convite, lista/criação/metadados de sala, snapshots, replay, recibos, participantes, atividade, candidato a undo, convites/revogação, papéis/revogação, saída, arquivamento/reabertura/exclusão, recuperação do responsável e exportação em revisão.
+As rotas de API implementadas em `/api/v1` cobrem sessão/logout, identidade pública ou ativação privada de criador, inspeção e resgate de convite, lista/criação/metadados de sala, snapshots, replay, recibos, participantes, atividade, candidato a undo, convites/revogação, papéis/revogação, saída, arquivamento/reabertura/exclusão, recuperação do responsável e exportação em revisão.
 
 Mutações autenticadas exigem cookie de sessão, `Origin` permitido, JSON e `X-Hexmap-CSRF`. Resgates verificam origem e aceitam o segredo somente no corpo. Em produção o cookie é `__Host-hexmap_session; Secure; HttpOnly; SameSite=Lax; Path=/`.
+
+## MCP remoto
+
+`POST https://hexmap.org-agents.work/mcp` oferece Streamable HTTP MCP
+`2026-07-28`, com fallback stateless para clientes `2025`. O transporte não
+exige autenticação; ferramentas de sala exigem a `accessKey` opaca emitida por
+`create_room` ou `join_room`. Isso permite configurar o endpoint diretamente em
+Claude, ChatGPT ou outro cliente, mantendo autorização e papel por participação.
+
+Ferramentas: `server_info`, `create_room`, `join_room`, `list_rooms`,
+`read_room`, `apply_command`, `create_invite` e `room_activity`.
+
+`apply_command` exige `expectedRevision`, adquire leases no mesmo
+`LeaseManager`, usa `RoomService.submitCommand` e publica `command.accepted` nas
+conexões WebSocket da sala. Pessoa e agente, portanto, compartilham o mesmo
+histórico, conflito, persistência e broadcast. Veja `docs/REMOTE-MCP.md`.
 
 ## WebSocket
 
@@ -52,6 +68,8 @@ Em reconexão, o cliente baixa o snapshot atual e consulta recibos de operaçõe
 - histórico: 512 MiB por sala; ao atingir o teto a sala preserva leitura/exportação e pausa escrita;
 - snapshots: inicial e os três mais recentes; um novo snapshot é materializado a cada 100 revisões ou 60 segundos com mudanças;
 - exportação temporária: uma hora na implementação atual.
+- criação pública: 5 salas por hora por fingerprint anonimizada de conexão e 10 salas ativas por identidade;
+- payload MCP: 8 MiB; criação HTTP de sala: 16 MiB.
 
 ## CLI
 

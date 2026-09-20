@@ -1138,7 +1138,7 @@ export class HexMapApp {
             const session = await jsonRequest('/api/v1/session');
             if (!session.authenticated || !session.capabilities.includes('createRoom')) {
                 this.grantContinueToShare = true;
-                this.openGrant();
+                session.roomCreation === 'public' ? this.openPublicCreator(session.displayName || '') : this.openGrant();
                 return;
             }
             const files = projectFiles(this.p);
@@ -1167,7 +1167,7 @@ export class HexMapApp {
     async openInviteCreator() {
         if (this.room.role !== 'owner')
             return this.toast('Somente a pessoa responsável pode criar convites.', 'info');
-        this.dialog('Convidar para esta sala', `<p class="dialog-intro">Escolha o nível de acesso. O link contém um segredo e deve ser enviado apenas às pessoas convidadas.</p><form id="invite-form" class="field-stack"><label><span>Acesso</span><select name="role"><option value="editor">Pode editar</option><option value="reader">Somente leitura</option></select></label></form>`, { kind: 'invite-create', eyebrow: 'Acesso sem cadastro obrigatório', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('create-invite', 'Criar convite', 'connect', 'primary')}` });
+        this.dialog('Convidar uma pessoa ou agente', `<p class="dialog-intro">O mesmo convite pode ser aberto por uma pessoa no navegador ou resgatado por um agente conectado ao MCP público do HexMap.</p><form id="invite-form" class="field-stack"><label><span>Acesso</span><select name="role"><option value="editor">Pode editar</option><option value="reader">Somente leitura</option></select></label></form><div class="notice info"><strong>Cada entrada recebe identidade própria.</strong> Pessoas e agentes aparecem separadamente nos participantes e no histórico da sala.</div>`, { kind: 'invite-create', eyebrow: 'Colaboração humana + agentes', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('create-invite', 'Criar convite', 'connect', 'primary')}` });
     }
     async createInvite() {
         try {
@@ -1177,7 +1177,9 @@ export class HexMapApp {
                 method: 'POST', headers: { 'content-type': 'application/json', 'x-hexmap-csrf': session.csrfToken }, body: JSON.stringify({ role }),
             });
             const link = `${location.origin}/entrar#invite=${encodeURIComponent(invite.token)}`;
-            this.dialog('Convite pronto', `<p class="dialog-intro">Este link concede acesso de ${role === 'editor' ? 'edição' : 'leitura'}.</p><div class="inspect-path" id="invite-link">${esc(link)}</div><div class="notice">O título e o conteúdo da sala só aparecem depois que o convite é aceito.</div>`, { kind: 'invite-ready', footer: `${btn('copy-invite', 'Copiar link', 'connect', 'secondary')}${btn('close-dialog', 'Concluir', '', 'primary')}` });
+            this.currentInviteLink = link;
+            const endpoint = `${location.origin}/mcp`;
+            this.dialog('Convite pronto', `<p class="dialog-intro">Este link concede acesso de ${role === 'editor' ? 'edição' : 'leitura'} a uma pessoa ou a um agente.</p><div class="inspect-path" id="invite-link">${esc(link)}</div><div class="notice"><strong>Para agentes:</strong> conecte o cliente MCP a <code>${esc(endpoint)}</code> e peça para usar <code>join_room</code> com este convite. O agente passa a colaborar na mesma sala em tempo real.</div><p class="fine-print">O título e o conteúdo da sala só aparecem depois que o convite é aceito. Trate o link como um segredo revogável.</p>`, { kind: 'invite-ready', footer: `${btn('copy-invite', 'Copiar link', 'connect', 'secondary')}${btn('copy-agent-instructions', 'Copiar para agente', 'connect', 'secondary')}${btn('close-dialog', 'Concluir', '', 'primary')}` });
         }
         catch (error) { this.fail(error); }
     }
@@ -1358,6 +1360,24 @@ export class HexMapApp {
         const code = token ? '' : field('Código de ativação', 'grant', '', 'password', 'required autofocus autocomplete="off" spellcheck="false"');
         const focus = token ? 'autofocus ' : '';
         this.dialog('Ativar criação de salas', `<p class="dialog-intro">Informe o código fornecido por quem administra este servidor. A ativação fica vinculada a este navegador e não será exigida a cada sala.</p><form id="grant-form" class="field-stack">${code}${field('Seu nome', 'displayName', '', 'text', `required ${focus}maxlength="80" autocomplete="name"`)}</form><div class="notice info"><strong>O código só pode ser usado uma vez.</strong> Entrar em salas por convite não exige ativação. Seu mapa continua local até você confirmar a criação da sala.</div>`, { kind: 'grant-redeem', eyebrow: 'Colaboração opcional · acesso autorizado', footer: `${btn('close-dialog', 'Continuar localmente', '', 'secondary')}${btn('redeem-grant', token ? 'Ativar' : 'Ativar e continuar', 'check', 'primary')}` });
+    }
+    openPublicCreator(displayName = '') {
+        this.dialog('Como você quer aparecer?', `<p class="dialog-intro">A criação de salas é pública. Escolha o nome que pessoas e agentes verão nesta colaboração.</p><form id="public-session-form" class="field-stack">${field('Seu nome', 'displayName', displayName, 'text', 'required autofocus maxlength="80" autocomplete="name"')}</form><div class="notice info"><strong>Não é necessário código nem cadastro.</strong> Sua identidade e suas salas ficam vinculadas a este navegador. Guarde a chave de recuperação exibida ao criar cada sala.</div>`, { kind: 'public-session', eyebrow: 'Colaboração pública · identidade local', footer: `${btn('close-dialog', 'Continuar localmente', '', 'secondary')}${btn('create-public-session', 'Continuar', 'check', 'primary')}` });
+    }
+    async createPublicSession() {
+        const displayName = new FormData($('#public-session-form')).get('displayName');
+        if (!String(displayName || '').trim())
+            return this.toast('Informe como você quer aparecer.', 'error');
+        try {
+            await jsonRequest('/api/v1/session/guest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName }) });
+            if (this.grantContinueToShare) {
+                this.grantContinueToShare = false;
+                await this.openShare();
+            }
+            else
+                location.assign('/salas/nova');
+        }
+        catch (error) { this.fail(error); }
     }
     async redeemGrant() {
         const form = new FormData($('#grant-form'));
@@ -1748,6 +1768,10 @@ export class HexMapApp {
                     this.toast('Link de convite copiado.', 'success');
                     return;
                 }
+                case 'copy-agent-instructions':
+                    await navigator.clipboard.writeText(`Conecte-se ao MCP remoto do HexMap em ${location.origin}/mcp. Depois use a ferramenta join_room com este convite: ${this.currentInviteLink}. Escolha um nome próprio para este agente, leia a sala com read_room antes de qualquer alteração e use apply_command informando exatamente a revisão lida.`);
+                    this.toast('Instrução para o agente copiada.', 'success');
+                    return;
                 case 'copy-recovery-key':
                     await navigator.clipboard.writeText(this.currentRecoveryKey || '');
                     this.toast('Chave de recuperação copiada.', 'success');
@@ -1758,6 +1782,7 @@ export class HexMapApp {
                     this.closeDialog();
                     return;
                 case 'redeem-invite': return this.redeemInvite();
+                case 'create-public-session': return this.createPublicSession();
                 case 'redeem-grant': return this.redeemGrant();
                 case 'room-export': return this.exportRoom();
                 case 'room-undo': return this.undoRoom();
