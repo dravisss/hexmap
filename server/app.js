@@ -91,6 +91,14 @@ export async function createServer(options = {}) {
                 send(connection.socket, message);
     }
 
+    function closeMatching(roomId, code, reason, predicate = () => true) {
+        for (const connection of roomConnections(roomId)) {
+            if (!predicate(connection)) continue;
+            send(connection.socket, { type: 'access.changed', protocolVersion: PROTOCOL_VERSION, state: reason });
+            connection.socket.close(code, reason);
+        }
+    }
+
     app.setErrorHandler((error, _request, reply) => {
         const known = error instanceof ServiceError || error.code;
         const statusCode = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
@@ -114,6 +122,16 @@ export async function createServer(options = {}) {
     app.get('/salas/:roomId', async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
 
     app.get('/api/v1/session', async request => rooms.sessionSummary(sessionFor(request, false)));
+
+    app.post('/api/v1/session/logout', async (request, reply) => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        rooms.db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ?').run(new Date().toISOString(), session.id);
+        reply.clearCookie(sessionCookie, cookieOptions(config.secureCookies));
+        for (const [roomId] of connections)
+            closeMatching(roomId, 4401, 'revoked', connection => connection.session.id === session.id);
+        return { loggedOut: true };
+    });
 
     app.post('/api/v1/creator-grants/redeem', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
         requireOrigin(request);
@@ -170,6 +188,74 @@ export async function createServer(options = {}) {
         const session = sessionFor(request);
         requireCsrf(request, session);
         return rooms.createInvite({ roomId: request.params.roomId, principalId: session.principalId, role: request.body?.role });
+    });
+
+    app.post('/api/v1/rooms/:roomId/invites/:inviteId/revoke', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        const result = rooms.revokeInvite({ roomId: request.params.roomId, principalId: session.principalId, inviteId: request.params.inviteId, revokeMembers: Boolean(request.body?.revokeMembers) });
+        if (result.membersRevoked)
+            closeMatching(request.params.roomId, 4403, 'revoked', connection => connection.membership.inviteId === request.params.inviteId);
+        return result;
+    });
+
+    app.get('/api/v1/rooms/:roomId/participants', async request => {
+        const session = sessionFor(request);
+        return { participants: rooms.participants(request.params.roomId, session.principalId) };
+    });
+
+    app.get('/api/v1/rooms/:roomId/activity', async request => {
+        const session = sessionFor(request);
+        return rooms.activity(request.params.roomId, session.principalId, request.query?.cursor, request.query?.limit);
+    });
+
+    app.patch('/api/v1/rooms/:roomId/members/:membershipId', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        const result = rooms.updateMember({ roomId: request.params.roomId, principalId: session.principalId, membershipId: request.params.membershipId, role: request.body?.role, revoke: Boolean(request.body?.revoke) });
+        closeMatching(request.params.roomId, 4403, result.revoked ? 'revoked' : 'role-changed', connection => connection.membership.actorId === result.actorId);
+        return result;
+    });
+
+    app.post('/api/v1/rooms/:roomId/leave', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        const result = rooms.leaveRoom(request.params.roomId, session.principalId);
+        closeMatching(request.params.roomId, 4403, 'left', connection => connection.membership.actorId === result.actorId);
+        return result;
+    });
+
+    for (const [route, state] of [['archive', 'archived'], ['reopen', 'active']])
+        app.post(`/api/v1/rooms/:roomId/${route}`, async request => {
+            const session = sessionFor(request);
+            requireCsrf(request, session);
+            const result = rooms.transitionRoom(request.params.roomId, session.principalId, state);
+            broadcast(request.params.roomId, { type: 'room.changed', protocolVersion: PROTOCOL_VERSION, state, revision: rooms.membership(request.params.roomId, session.principalId).revision });
+            return result;
+        });
+
+    app.delete('/api/v1/rooms/:roomId', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        const result = rooms.deleteRoom(request.params.roomId, session.principalId, request.body?.confirmation);
+        closeMatching(request.params.roomId, 4404, 'deleted');
+        return result;
+    });
+
+    app.post('/api/v1/rooms/:roomId/exports', async request => {
+        const session = sessionFor(request);
+        requireCsrf(request, session);
+        return rooms.createExport(request.params.roomId, session.principalId, request.body?.revision ?? null);
+    });
+
+    app.get('/api/v1/rooms/:roomId/exports/:exportId', async (request, reply) => {
+        const session = sessionFor(request);
+        const file = rooms.exportFile(request.params.roomId, session.principalId, request.params.exportId);
+        return reply
+            .type('application/zip')
+            .header('x-content-type-options', 'nosniff')
+            .header('content-disposition', `attachment; filename="${file.filename}"`)
+            .send(file.bytes);
     });
 
     async function websocketAccess(request) {

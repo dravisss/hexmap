@@ -207,6 +207,35 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   const receipt = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/receipts/${envelope.opId}`, headers: { cookie: creator.cookie } });
   assert.equal(receipt.json().revision, 1);
 
+  const participants = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/participants`, headers: { cookie: creator.cookie } });
+  assert.equal(participants.json().participants.length, 2);
+  const activity = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/activity`, headers: { cookie: creator.cookie } });
+  assert.equal(activity.json().items[0].revision, 1);
+  assert.equal(activity.json().items[0].label, 'Moveu uma unidade');
+
+  const exportResponse = await app.inject({
+    method: 'POST', url: `/api/v1/rooms/${created.room.roomId}/exports`,
+    headers: { origin: ORIGIN, cookie: creator.cookie, 'x-hexmap-csrf': creator.session.csrfToken },
+    payload: { revision: 1 },
+  });
+  assert.equal(exportResponse.statusCode, 200, exportResponse.body);
+  const exported = exportResponse.json();
+  const download = await app.inject({ method: 'GET', url: exported.downloadUrl, headers: { cookie: creator.cookie } });
+  assert.equal(download.statusCode, 200, download.body);
+  assert.equal(download.headers['content-type'], 'application/zip');
+  assert.match(download.headers['content-disposition'], /rev-1\.hexmap\.zip/);
+
+  const archived = await app.inject({
+    method: 'POST', url: `/api/v1/rooms/${created.room.roomId}/archive`,
+    headers: { origin: ORIGIN, cookie: creator.cookie, 'x-hexmap-csrf': creator.session.csrfToken }, payload: {},
+  });
+  assert.equal(archived.json().state, 'archived');
+  const reopened = await app.inject({
+    method: 'POST', url: `/api/v1/rooms/${created.room.roomId}/reopen`,
+    headers: { origin: ORIGIN, cookie: creator.cookie, 'x-hexmap-csrf': creator.session.csrfToken }, payload: {},
+  });
+  assert.equal(reopened.json().state, 'active');
+
   ownerSocket.close();
   editorSocket.close();
   await app.close();

@@ -87,6 +87,12 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             expect(editor_page.locator('#status')).to_contain_text('revisão 2')
             editor_title = editor_page.evaluate("HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms').title")
             assert editor_title == 'Plataformas compartilhadas', 'content transaction did not converge'
+            owner_page.get_by_role('button', name='Ver participantes e atividade', exact=True).click()
+            expect(owner_page.locator('#modal')).to_contain_text('Lu QA')
+            expect(owner_page.locator('#modal')).to_contain_text('Editar conteúdo')
+            with owner_page.expect_download() as download_info:
+                owner_page.get_by_role('button', name='Exportar cópia local', exact=True).click()
+            assert '-rev-2.hexmap.zip' in download_info.value.suggested_filename
             assert not errors, errors
             assert owner_page.evaluate("localStorage.getItem('hexmap-studio-session-v1')") is None, 'room state leaked into the local draft'
 
@@ -100,6 +106,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             'revision': 2,
             'same_rendered_state': owner_after == editor_after,
             'content_transaction': editor_title,
+            'revision_export': download_info.value.suggested_filename,
             'local_draft_untouched': True,
         }, ensure_ascii=False, indent=2))
     finally:

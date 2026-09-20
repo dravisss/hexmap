@@ -329,6 +329,33 @@ label.check input {
   white-space:nowrap!important;
   border:0!important
 }
+
+.participant-stack {
+  display:flex;
+  align-items:center;
+  padding:2px 6px;
+  background:transparent;
+}
+.participant-stack span,.participant-stack b {
+  display:grid;
+  place-items:center;
+  width:27px;
+  height:27px;
+  margin-left:-6px;
+  border:2px solid var(--paper);
+  border-radius:50%;
+  background:var(--participant,#82796C);
+  color:white;
+  font:600 9px/1 var(--sans);
+}
+.participant-stack b { background:var(--ink); }
+.participant-dot {
+  display:inline-block;
+  width:9px;
+  height:9px;
+  margin-right:7px;
+  border-radius:50%;
+}
 .skip-link {
   position:fixed;
   left:14px;
@@ -3978,6 +4005,7 @@ const util_js_1 = require("src/util.js");
 const icons_js_1 = require("src/icons.js");
 const commands_js_1 = require("src/commands.js");
 const room_adapter_js_1 = require("src/collab/room-adapter.js");
+const drafts_js_1 = require("src/collab/drafts.js");
 const LABELS = { hex: 'Unidade de conhecimento', cluster: 'Território', relation: 'Relação explícita', annotation: 'Texto livre' };
 const SHORT_LABELS = { hex: 'Unidade', cluster: 'Grupo', relation: 'Relação', annotation: 'Anotação' };
 const TOOLS = { move: { label: 'Mover', key: 'M', icon: 'move' }, connect: { label: 'Conectar', key: 'C', icon: 'connect' }, create: { label: 'Hexágono', key: 'H', icon: 'add' }, annotate: { label: 'Texto', key: 'T', icon: 'text' } };
@@ -3991,7 +4019,8 @@ const check = (name, label, value, help = '') => `<label class="check"><input ty
 const iconButton = (action, title, ico, attrs = '') => btn(action, '', ico, 'icon-btn', `title="${(0, util_js_1.esc)(title)}" aria-label="${(0, util_js_1.esc)(title)}" ${attrs}`);
 const fileAction = (action, title, description, ico, badge = '', attrs = '') => `<button type="button" class="file-action" data-action="${action}" ${attrs}>${(0, icons_js_1.icon)(ico, 23)}<span class="file-description"><strong>${(0, util_js_1.esc)(title)}</strong><small>${description}</small></span>${badge ? `<span class="badge">${(0, util_js_1.esc)(badge)}</span>` : (0, icons_js_1.icon)('chevron', 15)}</button>`;
 const emptyThumb = () => `<svg width="108" height="104" viewBox="0 0 108 104" aria-hidden="true" fill="none"><path d="m54 7 37 22v44L54 95 17 73V29Z" stroke="currentColor" stroke-width="1"/><path d="m54 18 27.5 16v33L54 83 26.5 67V34Z" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="3 4"/><path d="M54 40v22M43 51h22" stroke="currentColor" stroke-width="1.5"/></svg>`;
-const roomStateLabel = state => ({ connecting: 'Conectando', syncing: 'Sincronizando', reconnecting: 'Reconectando', saving: 'Salvando', archived: 'Arquivada' }[state] || 'Indisponível');
+const roomStateLabel = state => ({ connecting: 'Conectando', syncing: 'Sincronizando', reconnecting: 'Reconectando', saving: 'Salvando', archived: 'Arquivada', revoked: 'Acesso encerrado', disconnected: 'Sem conexão' }[state] || 'Indisponível');
+const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || '?';
 class HexMapApp {
     constructor() {
         this.root = $('#app');
@@ -4041,6 +4070,9 @@ class HexMapApp {
         this.room = null;
         this.roomState = null;
         this.participants = [];
+        this.roomParticipants = [];
+        this.roomDrafts = null;
+        this.saveRoomDraftSoon = (0, util_js_1.debounce)(() => { void this.saveRoomDraft(); }, 300);
     }
     get p() { return this.store.project; }
     get v() { return (0, core_js_1.activeView)(this.p); }
@@ -4164,7 +4196,7 @@ class HexMapApp {
                 this.cancelTransient();
         });
         window.addEventListener('storage', e => {
-            if (e.key === persistence_js_1.SESSION_KEY && e.newValue && this.local?.raw !== e.newValue) {
+            if (!this.room && e.key === persistence_js_1.SESSION_KEY && e.newValue && this.local?.raw !== e.newValue) {
                 this.local.blocked = true;
                 this.ui.sessionConflict = e.newValue;
                 this.toast('Outra aba alterou o rascunho. A gravação local foi pausada para preservar as duas versões.', 'error', 9000);
@@ -4194,7 +4226,7 @@ class HexMapApp {
             this.ui.focusGroup = null;
     }
     drawAll() { this.renderHeader(); this.renderSidebar(); this.renderMapbar(); this.renderTools(); this.renderInspector(); this.renderMap(); this.renderStatus(); }
-    renderHeader() { const p = this.p; const localHistory = !this.room; $('#header').innerHTML = `<div class="brand" aria-label="HexMap Studio"><div class="brand-mark">${(0, icons_js_1.icon)('hex', 34)}</div><div class="brand-word"><b>hexmap</b><small>STUDIO</small></div></div><button class="project-crumb" data-action="project" title="Metadados e arquivos do projeto"><span class="dot"></span><span class="name">${(0, util_js_1.esc)(p.meta.title)}</span>${(0, icons_js_1.icon)('down', 12)}</button><button class="global-search" data-action="search" aria-label="Buscar em todo o projeto" title="Buscar em todo o projeto (Ctrl ou ⌘ K)">${(0, icons_js_1.icon)('search', 17)}<span class="search-placeholder">Buscar no atlas…</span><kbd>⌘ K</kbd></button><div class="top-actions"><span class="history-actions">${iconButton('undo', this.room ? 'O histórico compartilhado será habilitado na próxima etapa' : 'Desfazer (Ctrl/⌘ Z)', 'undo', localHistory && this.store.past.length ? '' : 'disabled')}${iconButton('redo', this.room ? 'O histórico compartilhado será habilitado na próxima etapa' : 'Refazer (Ctrl/⌘ Shift Z)', 'redo', localHistory && this.store.future.length ? '' : 'disabled')}</span><span class="divider"></span>${btn('project', '<span>Projeto</span>', 'folder', 'file-button', `aria-label="Projeto e arquivos"`)}${btn('share', this.room ? 'Convidar' : 'Compartilhar', 'connect', 'secondary', `aria-label="${this.room ? 'Convidar para a sala' : 'Criar uma sala compartilhada'}"`)}${btn('publish', 'Publicar', 'publish', 'primary', `aria-label="Publicar e exportar"`)}</div>`; }
+    renderHeader() { const p = this.p; const localHistory = !this.room; const roster = this.room ? `<button class="participant-stack" data-action="participants" aria-label="Ver participantes e atividade">${this.roomParticipants.slice(0, 4).map(person => `<span style="--participant:${(0, util_js_1.esc)(person.color)}" title="${(0, util_js_1.esc)(person.displayName)}">${(0, util_js_1.esc)(initials(person.displayName))}</span>`).join('')}${this.roomParticipants.length > 4 ? `<b>+${this.roomParticipants.length - 4}</b>` : ''}</button>` : ''; $('#header').innerHTML = `<div class="brand" aria-label="HexMap Studio"><div class="brand-mark">${(0, icons_js_1.icon)('hex', 34)}</div><div class="brand-word"><b>hexmap</b><small>STUDIO</small></div></div><button class="project-crumb" data-action="project" title="Metadados e arquivos do projeto"><span class="dot"></span><span class="name">${(0, util_js_1.esc)(p.meta.title)}</span>${(0, icons_js_1.icon)('down', 12)}</button><button class="global-search" data-action="search" aria-label="Buscar em todo o projeto" title="Buscar em todo o projeto (Ctrl ou ⌘ K)">${(0, icons_js_1.icon)('search', 17)}<span class="search-placeholder">Buscar no atlas…</span><kbd>⌘ K</kbd></button><div class="top-actions"><span class="history-actions">${iconButton('undo', this.room ? 'Desfazer sua última ação compatível' : 'Desfazer (Ctrl/⌘ Z)', 'undo', localHistory && this.store.past.length ? '' : 'disabled')}${iconButton('redo', this.room ? 'Refazer sua última ação compatível' : 'Refazer (Ctrl/⌘ Shift Z)', 'redo', localHistory && this.store.future.length ? '' : 'disabled')}</span><span class="divider"></span>${roster}${btn('project', '<span>Projeto</span>', 'folder', 'file-button', `aria-label="Projeto e arquivos"`)}${btn('share', this.room ? 'Convidar' : 'Compartilhar', 'connect', 'secondary', `aria-label="${this.room ? 'Convidar para a sala' : 'Criar uma sala compartilhada'}"`)}${btn('publish', 'Publicar', 'publish', 'primary', `aria-label="Publicar e exportar"`)}</div>`; }
     renderSidebar() { const p = this.p; const expanded = this.ui.indexExpanded; const s = this.ui.selection; const sidebar = $('#sidebar'), workspace = $('#workspace'); const collapsed = this.ui.sidebarCollapsed && innerWidth > 960; workspace.classList.toggle('sidebar-collapsed', collapsed); sidebar.classList.toggle('mobile-open', this.ui.sidebarOpen); sidebar.setAttribute('aria-hidden', String(collapsed)); sidebar.inert = collapsed; sidebar.innerHTML = `<div class="sidebar-title"><button type="button" class="sidebar-collapse" data-action="collapse-sidebar" aria-label="Recolher índice do atlas" title="Recolher índice do atlas">${(0, icons_js_1.icon)('chevron', 14)}</button><div class="eyebrow">Caderno de investigação</div><h1>${(0, util_js_1.esc)(p.meta.title)}</h1><p>${(0, util_js_1.esc)(p.meta.description || 'Uma superfície para desenvolver ideias, investigar relações e construir outras leituras.')}</p></div><div class="index-tabs" role="tablist" aria-label="Navegação do projeto"><button role="tab" id="nav-index" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'index'}" data-action="sidebar-tab" data-tab="index">Índice do atlas</button><button role="tab" id="nav-views" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'views'}" data-action="sidebar-tab" data-tab="views">Leituras <span class="muted">${p.views.length}</span></button></div><div class="index-scroll" id="nav-panel" role="tabpanel" aria-labelledby="nav-${this.ui.sidebarTab}">${this.ui.sidebarTab === 'index' ? `<div class="index-label"><span>Territórios</span><span>${String(p.clusters.length).padStart(2, '0')}</span></div>${p.clusters.map((c, i) => `<div class="index-group"><div class="index-group-head"><button class="index-item ${s?.type === 'cluster' && s.id === c.id ? 'is-active' : ''}" data-action="entity" data-type="cluster" data-id="${(0, util_js_1.esc)(c.id)}" aria-label="Abrir território ${(0, util_js_1.esc)(c.title)}"><span class="index-number">${String(i + 1).padStart(2, '0')}</span><i class="index-swatch" style="background:${c.color}"></i><span class="index-name">${(0, util_js_1.esc)(c.title)}</span><span class="index-count">${(0, core_js_1.members)(p, c.id).length}</span></button><button class="index-expander" data-action="expand-group" data-id="${(0, util_js_1.esc)(c.id)}" aria-expanded="${expanded.has(c.id)}" aria-label="${expanded.has(c.id) ? 'Ocultar' : 'Mostrar'} unidades de ${(0, util_js_1.esc)(c.title)}">${(0, icons_js_1.icon)(expanded.has(c.id) ? 'down' : 'chevron', 13)}</button></div>${expanded.has(c.id) ? `<div class="index-children">${(0, core_js_1.members)(p, c.id).map(n => `<button class="index-child ${s?.id === n.id ? 'is-active' : ''}" data-action="entity" data-type="hex" data-id="${(0, util_js_1.esc)(n.id)}">${(0, util_js_1.esc)(n.title)}</button>`).join('')}</div>` : ''}</div>`).join('')}${p.notes.some(n => !p.memberships[n.id]) ? `<div class="index-label" style="margin-top:21px"><span>Sem grupo</span><span>${p.notes.filter(n => !p.memberships[n.id]).length}</span></div>${p.notes.filter(n => !p.memberships[n.id]).slice(0, 100).map(n => `<button class="index-child" data-action="entity" data-type="hex" data-id="${(0, util_js_1.esc)(n.id)}">${(0, icons_js_1.icon)('hex', 13)}${(0, util_js_1.esc)(n.title)}</button>`).join('')}` : ''}${p.annotations.length ? `<div class="index-label" style="margin-top:24px"><span>À margem</span><span>${p.annotations.length}</span></div>${p.annotations.slice(0, 40).map(a => `<button class="index-child" data-action="entity" data-type="annotation" data-id="${(0, util_js_1.esc)(a.id)}">${(0, icons_js_1.icon)('text', 14)}${(0, util_js_1.esc)(a.title)}</button>`).join('')}` : ''}${!p.notes.length ? `<p class="fine-print" style="padding:6px 12px">O atlas ainda está vazio. Crie uma unidade no papel ou traga suas notas Markdown.</p>` : ''}<div style="margin:18px 9px 0">${btn('search', 'Explorar todo o projeto', 'search', 'small quiet')}</div>` : `<div class="index-label"><span>O mesmo conteúdo, outras leituras</span></div>${p.views.map((v, i) => `<button class="view-item ${v.id === p.activeView ? 'is-active' : ''}" data-action="switch-view" data-id="${(0, util_js_1.esc)(v.id)}"><span class="eyebrow" style="font-size:8px">LEITURA ${String(i + 1).padStart(2, '0')} ${v.id === p.activeView ? '· ATUAL' : ''}</span><strong>${(0, util_js_1.esc)(v.title)}</strong><small>${core_js_1.GRAMMARS[v.grammar]} · ${p.notes.length} notas compartilhadas</small></button>`).join('')}${btn('new-view', 'Nova leitura', 'plus', 'secondary small', `style="width:100%;margin-top:5px"`)}`}</div><div class="sidebar-footer"><div class="ownership">${(0, icons_js_1.icon)('shield', 20)}<div><strong>Seu mapa. Seus arquivos.</strong><span>Markdown aberto. Nenhuma conta.<br>Conhecimento que continua seu.</span></div></div><div class="footer-links">${btn('help', 'Como usar')}${btn('audit', 'Verificar mapa')}${btn('sidebar-close', 'Fechar', '', 'sidebar-close', `style="${innerWidth > 960 ? 'display:none' : ''}"`)}</div></div>`; }
     renderMapbar() { const v = this.v; $('#mapbar').innerHTML = `<div class="mapbar-left">${iconButton('toggle-sidebar', 'Abrir índice do atlas', 'index', 'class="mobile-index-toggle"').replace('class="icon-btn"', 'class="icon-btn mobile-index-toggle"')}<div class="eyebrow">Leitura ${String(this.p.views.indexOf(v) + 1).padStart(2, '0')}</div><div class="grammars" role="group" aria-label="Gramática visual">${Object.entries(core_js_1.GRAMMARS).map(([key, label]) => `<button type="button" data-action="grammar" data-grammar="${key}" aria-pressed="${v.grammar === key}" ${this.ui.presentation ? 'disabled' : ''}>${label}</button>`).join('')}</div></div><div class="mapbar-right"><div class="projection-switch" role="group" aria-label="Projeção do mesmo mapa"><button data-action="projection" data-mode="2d" aria-pressed="${this.ui.projection === '2d'}">2D</button><button data-action="projection" data-mode="3d" aria-pressed="${this.ui.projection === '3d'}">${(0, icons_js_1.icon)('cube', 13)}3D</button></div>${iconButton('view-settings', 'Ajustar esta leitura', 'settings').replace('class="icon-btn"', 'class="icon-btn view-settings"')}</div>`; }
     renderTools() { const readonly = this.ui.presentation; $('#tools').innerHTML = `${readonly ? '' : `<div class="toolbelt" role="toolbar" aria-label="Ferramentas do mapa">${Object.entries(TOOLS).map(([key, t], i) => `${i === 2 ? '<span class="separator"></span>' : ''}<button type="button" data-action="tool" data-tool="${key}" aria-label="${t.label} (${t.key})" title="${t.label} (${t.key})" aria-pressed="${this.ui.tool === key}">${(0, icons_js_1.icon)(t.icon, 19)}<span class="tool-label">${t.label}</span><kbd>${t.key}</kbd></button>`).join('')}</div>`}<div class="zoom-controls" role="toolbar" aria-label="Navegação espacial">${iconButton('zoom-out', 'Afastar', 'minus').replace('icon-btn', 'icon-btn zoom-minus')}<span id="zoom-value" class="zoom-value">${Math.round(this.camera.zoom * 100)}%</span>${iconButton('zoom-in', 'Aproximar', 'plus')}${iconButton('fit', 'Enquadrar mapa (F)', 'fit').replace('icon-btn', 'icon-btn fit-button')}</div>${!readonly && this.v.grammar !== 'axes' ? `<div class="map-legend"><div class="legend-dots">${this.p.clusters.slice(0, 6).map(c => `<i style="background:${c.color}"></i>`).join('')}</div><span>${this.p.clusters.length} grupos semânticos</span></div>` : ''}`; $('#presentation-exit').innerHTML = readonly ? `<div class="presentation-exit"><span class="badge">SOMENTE LEITURA</span>${btn('presentation', 'Sair da apresentação', 'close', 'small')}<kbd>Esc</kbd></div>` : ''; }
@@ -4220,7 +4252,7 @@ class HexMapApp {
                 const effects = (0, commands_js_1.mutationEffects)(this.p, next);
                 if (!effects.length)
                     return result;
-                void this.executeCommand({ name: 'project.mutate', label, effects }, label);
+                this.lastRoomMutation = this.executeCommand({ name: 'project.mutate', label, effects }, label);
                 return result;
             }
             catch (error) {
@@ -5070,6 +5102,7 @@ class HexMapApp {
         this.renderSidebar();
         this.renderInspector();
         this.renderMap();
+        this.room?.updatePresence(this.ui.selected, this.v.id, this.ui.projection);
         if (focus || (innerWidth <= 960 && type !== 'relation' && this.ui.selected.length < 2))
             this.focusEntity(type, id);
         this.announce(`${LABELS[type]}: ${(0, core_js_1.getEntity)(this.p, type, id)?.title || (0, core_js_1.getEntity)(this.p, type, id)?.label || 'relação selecionada'}.`);
@@ -5110,7 +5143,7 @@ class HexMapApp {
         const tabs = this.inspectorTabs(s.type);
         if (!tabs.some(t => t[0] === this.ui.tab) && s.type !== 'relation')
             this.ui.tab = 'content';
-        const readOnly = this.ui.presentation;
+        const readOnly = this.ui.presentation || Boolean(this.room && (this.room.role === 'reader' || this.roomState?.state === 'archived'));
         el.innerHTML = `<div class="inspector-header"><div class="entity-label">${LABELS[s.type]}</div>${s.type !== 'relation' ? iconButton('read-focus', 'Leitura em foco', 'book') : ''}${iconButton('inspector-wide', this.ui.wide ? 'Reduzir painel' : 'Ampliar painel', 'expand')}${iconButton('close-inspector', 'Fechar painel (Esc)', 'close')}</div>${tabs.length ? `<div class="inspector-tabs" role="tablist" aria-label="Áreas do item">${tabs.map(([key, label]) => `<button role="tab" id="inspector-tab-${key}" aria-controls="inspector-content" data-action="inspector-tab" data-tab="${key}" aria-selected="${this.ui.tab === key}">${label}</button>`).join('')}</div>` : ''}<div class="inspector-scroll" id="inspector-content" ${tabs.length ? `role="tabpanel" aria-labelledby="inspector-tab-${this.ui.tab}"` : ''}>${s.type === 'relation' ? this.relationInspector(item) : this.ui.tab === 'content' ? (this.ui.editing && !readOnly ? this.contentEditor(item, s.type) : this.contentInspection(item, s.type)) : this.ui.tab === 'fields' ? this.fieldsInspector(item, readOnly) : this.ui.tab === 'appearance' ? this.appearanceInspector(item, s.type, readOnly) : this.relationsInspector(item, s.type)}</div><div class="inspector-footer">${readOnly ? `<span class="note-source">SOMENTE LEITURA</span>${btn('read-focus', 'Ler documento', 'book', 'small')}` : this.ui.editing && this.ui.tab === 'content' ? `${btn('cancel-edit', 'Cancelar', '', 'small secondary')}${btn('apply-content', 'Aplicar ao mapa', 'check', 'primary small')}` : this.ui.tab === 'fields' ? `<span class="note-source">CAMPOS DO CONTEÚDO</span>${btn('apply-fields', 'Salvar campos', 'check', 'primary small')}` : this.ui.tab === 'appearance' ? `${btn('reset-appearance', 'Restaurar padrão', '', 'small quiet')}${btn('apply-appearance', 'Aplicar aparência', 'check', 'primary small')}` : s.type === 'relation' ? `${btn('delete-selected', 'Excluir', 'trash', 'small quiet')}${btn('apply-relation', 'Aplicar relação', 'check', 'primary small')}` : `<span class="note-source">${s.type === 'annotation' ? 'ANOTAÇÃO DO MAPA' : 'MARKDOWN CANÔNICO'}</span><div>${btn('edit-content', 'Editar', 'edit', 'small secondary')}${btn('entity-menu', 'Mais', 'dots', 'small', 'aria-label="Mais ações sobre este item"')}</div>`}</div>`;
         if (this.ui.editing && this.ui.editorMode === 'split')
             this.updateEditorPreview();
@@ -5128,6 +5161,8 @@ class HexMapApp {
         const s = this.ui.selection, draft = this.readContentDraft();
         if (!s || !draft)
             return;
+        if (this.room)
+            void this.saveRoomDraft();
         this.ui.editing = false;
         this.mutate('Editar conteúdo', p => {
             const item = (0, core_js_1.getEntity)(p, s.type, s.id);
@@ -5143,6 +5178,9 @@ class HexMapApp {
                     item.summary = draft.summary;
             }
         });
+        if (this.room && this.lastRoomMutation)
+            void this.lastRoomMutation.then(result => { if (result)
+                void this.discardRoomDraft(s.id); });
         this.toast('Conteúdo aplicado. As outras leituras usam a mesma nota.', 'success');
         this.renderInspector();
     }
@@ -5476,14 +5514,31 @@ class HexMapApp {
         this.roomState = { state: 'connecting', revision: 0 };
         this.drawAll();
         this.room = new room_adapter_js_1.RoomAdapter(roomId, {
-            onState: state => { this.roomState = state; this.renderHeader(); this.renderStatus(); },
-            onSnapshot: (project, info) => { this.roomState = { ...info, state: 'syncing' }; this.store.replace(project); requestAnimationFrame(() => this.fit()); },
-            onAccepted: (project, _event, info) => { this.roomState = { ...info, state: 'ready' }; this.store.replace(project); },
-            onPresence: participants => { this.participants = participants; this.renderStatus(); },
+            onState: state => { this.roomState = state; this.renderHeader(); this.renderTools(); this.renderInspector(); this.renderStatus(); },
+            onSnapshot: (project, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'syncing' }; this.store.replace(project); requestAnimationFrame(() => { draft ? this.restoreRoomDraft(draft) : this.fit(); }); },
+            onAccepted: (project, _event, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'ready' }; this.store.replace(project); if (draft)
+                requestAnimationFrame(() => this.restoreRoomDraft(draft)); },
+            onPresence: participants => { this.participants = participants; this.renderStatus(); void this.loadRoomParticipants(); },
             onError: error => this.fail(error),
         });
         try {
             await this.room.connect();
+            const session = await (0, room_adapter_js_1.jsonRequest)('/api/v1/session');
+            let tabId = '';
+            try {
+                tabId = sessionStorage.getItem('hexmap-room-tab') || crypto.randomUUID();
+                sessionStorage.setItem('hexmap-room-tab', tabId);
+            }
+            catch {
+                tabId = crypto.randomUUID();
+            }
+            try {
+                this.roomDrafts = await new drafts_js_1.DraftStore({ principalId: session.principalId, roomId, tabId }).open();
+            }
+            catch {
+                this.toast('Rascunhos neste dispositivo estão indisponíveis. Copie o texto antes de sair da página.', 'error', 8000);
+            }
+            await this.loadRoomParticipants();
             this.room.updatePresence(this.ui.selected, this.v.id, this.ui.projection);
         }
         catch (error) {
@@ -5547,6 +5602,161 @@ class HexMapApp {
             });
             const link = `${location.origin}/entrar#invite=${encodeURIComponent(invite.token)}`;
             this.dialog('Convite pronto', `<p class="dialog-intro">Este link concede acesso de ${role === 'editor' ? 'edição' : 'leitura'}.</p><div class="inspect-path" id="invite-link">${(0, util_js_1.esc)(link)}</div><div class="notice">O título e o conteúdo da sala só aparecem depois que o convite é aceito.</div>`, { kind: 'invite-ready', footer: `${btn('copy-invite', 'Copiar link', 'connect', 'secondary')}${btn('close-dialog', 'Concluir', '', 'primary')}` });
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    async loadRoomParticipants() {
+        if (!this.room)
+            return [];
+        const result = await (0, room_adapter_js_1.jsonRequest)(`/api/v1/rooms/${encodeURIComponent(this.room.roomId)}/participants`);
+        this.roomParticipants = result.participants;
+        this.renderHeader();
+        this.renderStatus();
+        return result.participants;
+    }
+    captureRoomDraft() {
+        const form = $('#content-form[data-dirty="true"]');
+        if (!this.room || !form || !this.ui.selection)
+            return null;
+        return { entityId: this.ui.selection.id, type: this.ui.selection.type, values: [...new FormData(form).entries()], baseRevision: this.room.revision, savedAt: new Date().toISOString() };
+    }
+    restoreRoomDraft(draft) {
+        if (!draft || this.ui.selection?.id !== draft.entityId || !this.ui.editing)
+            return;
+        const form = $('#content-form');
+        if (!form)
+            return;
+        for (const [name, value] of draft.values) {
+            const input = form.elements.namedItem(name);
+            if (input && 'value' in input)
+                input.value = value;
+        }
+        form.dataset.dirty = 'true';
+        this.updateEditorPreview();
+    }
+    async saveRoomDraft() {
+        const draft = this.captureRoomDraft();
+        if (!draft || !this.roomDrafts)
+            return;
+        try {
+            await this.roomDrafts.save(draft.entityId, draft);
+        }
+        catch {
+            this.toast('Não foi possível preservar o rascunho neste dispositivo. Copie o texto antes de continuar.', 'error', 8000);
+        }
+    }
+    async discardRoomDraft(entityId = this.ui.selection?.id) {
+        if (!entityId || !this.roomDrafts)
+            return;
+        try {
+            await this.roomDrafts.remove(entityId);
+        }
+        catch { }
+    }
+    async startContentEditing(type = this.ui.selection?.type, id = this.ui.selection?.id) {
+        if (!type || !id)
+            return;
+        if (this.room) {
+            const kind = type === 'hex' ? 'note' : type;
+            try {
+                await this.room.beginEdit([`${kind}:${id}`]);
+            }
+            catch (error) {
+                this.fail(error);
+                return;
+            }
+        }
+        this.ui.editing = true;
+        this.ui.editorMode = 'edit';
+        this.ui.tab = 'content';
+        this.renderInspector();
+        if (this.roomDrafts) {
+            const draft = await this.roomDrafts.load(id).catch(() => null);
+            if (draft) {
+                this.restoreRoomDraft(draft);
+                this.toast('Rascunho deste dispositivo restaurado.', 'info');
+            }
+        }
+        $('#content-title')?.focus();
+    }
+    async openParticipants() {
+        if (!this.room)
+            return;
+        try {
+            const [participants, activity] = await Promise.all([
+                this.loadRoomParticipants(),
+                (0, room_adapter_js_1.jsonRequest)(`/api/v1/rooms/${encodeURIComponent(this.room.roomId)}/activity?limit=30`),
+            ]);
+            const live = new Set(this.participants.map(item => item.actorId));
+            const roleName = { owner: 'Responsável', editor: 'Pode editar', reader: 'Somente leitura' };
+            const manage = this.room.role === 'owner';
+            const people = participants.map(person => `<div class="registry-row"><div><strong><i class="participant-dot" style="background:${(0, util_js_1.esc)(person.color)}"></i>${(0, util_js_1.esc)(person.displayName)}</strong><small>${(0, util_js_1.esc)(roleName[person.role])} · ${live.has(person.actorId) ? 'presente agora' : 'ausente'}</small></div>${manage && person.role !== 'owner' ? `${btn('member-role', person.role === 'editor' ? 'Tornar leitor' : 'Tornar editor', '', 'small secondary', `data-member="${(0, util_js_1.esc)(person.membershipId)}" data-role="${person.role === 'editor' ? 'reader' : 'editor'}"`)}${btn('member-revoke', 'Revogar', '', 'small quiet', `data-member="${(0, util_js_1.esc)(person.membershipId)}"`)}` : ''}</div>`).join('');
+            const events = activity.items.map(item => `<div class="diagnostic-item"><strong>${(0, util_js_1.esc)(item.displayName)} · revisão ${item.revision}</strong><p>${(0, util_js_1.esc)(item.label)}</p><small>${(0, util_js_1.esc)(new Date(item.committedAt).toLocaleString('pt-BR'))}</small></div>`).join('') || '<p class="fine-print">A sala ainda não possui ações confirmadas.</p>';
+            const management = manage ? `<h3 class="section-title">Gestão da sala</h3><div class="file-actions">${fileAction(this.roomState?.state === 'archived' ? 'room-reopen' : 'room-archive', this.roomState?.state === 'archived' ? 'Reabrir sala' : 'Arquivar sala', this.roomState?.state === 'archived' ? 'Voltar a aceitar edições.' : 'Tornar a sala somente leitura sem apagar conteúdo.', 'folder')}${fileAction('room-delete-dialog', 'Excluir sala', 'Bloqueia acessos imediatamente e agenda remoção dos dados ativos.', 'trash')}</div>` : `<div class="file-actions">${fileAction('room-leave', 'Sair da sala', 'Encerra seu acesso sem apagar a sala.', 'arrow')}</div>`;
+            this.dialog('Participantes e atividade', `<div class="registry-list">${people}</div><h3 class="section-title">Atividade recente</h3>${events}${management}<p class="fine-print">A atividade registra ações semânticas confirmadas; não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: `${participants.length} participante(s) · revisão ${this.room.revision}`, className: 'wide-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    async roomRequest(path, options = {}) {
+        const session = await (0, room_adapter_js_1.jsonRequest)('/api/v1/session');
+        return (0, room_adapter_js_1.jsonRequest)(`/api/v1/rooms/${encodeURIComponent(this.room.roomId)}${path}`, {
+            ...options,
+            headers: { 'content-type': 'application/json', 'x-hexmap-csrf': session.csrfToken, ...(options.headers || {}) },
+        });
+    }
+    async exportRoom() {
+        try {
+            const exported = await this.roomRequest('/exports', { method: 'POST', body: JSON.stringify({ revision: this.room.revision }) });
+            const response = await fetch(exported.downloadUrl, { credentials: 'same-origin' });
+            if (!response.ok)
+                throw new util_js_1.HexmapError('EXPORT_FAILED', 'A exportação não pôde ser baixada.');
+            (0, util_js_1.fileDownload)(exported.filename, await response.blob(), 'application/zip');
+            this.toast(`Cópia independente da revisão ${exported.revision} preparada. Alterações nela não retornam à sala.`, 'success', 8000);
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    async changeMember(membershipId, role = null, revoke = false) {
+        try {
+            await this.roomRequest(`/members/${encodeURIComponent(membershipId)}`, { method: 'PATCH', body: JSON.stringify({ role, revoke }) });
+            await this.openParticipants();
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    async changeRoomState(action) {
+        try {
+            await this.roomRequest(`/${action}`, { method: 'POST', body: '{}' });
+            this.closeDialog();
+            this.toast(action === 'archive' ? 'Sala arquivada. O conteúdo permanece disponível para leitura e exportação.' : 'Sala reaberta para edição.', 'success');
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    openDeleteRoom() {
+        this.dialog('Excluir esta sala?', `<p class="dialog-intro">O acesso será bloqueado imediatamente. A remoção dos dados ativos será agendada; backups expiram segundo a retenção operacional.</p><form id="delete-room-form">${field('Digite o título para confirmar', 'confirmation', '', 'text', `required autocomplete="off" placeholder="${(0, util_js_1.esc)(this.p.meta.title)}"`)}</form><div class="notice danger">Esta ação não é o mesmo que sair ou arquivar. Você pode exportar uma cópia antes, mas isso não é obrigatório.</div>`, { kind: 'room-delete', eyebrow: 'Ação destrutiva', footer: `${btn('room-export', 'Exportar antes', 'download', 'secondary')}${btn('delete-room-confirm', 'Excluir sala', 'trash', 'primary')}` });
+    }
+    async deleteRoom() {
+        const confirmation = new FormData($('#delete-room-form')).get('confirmation');
+        try {
+            await this.roomRequest('', { method: 'DELETE', body: JSON.stringify({ confirmation }) });
+            location.assign('/');
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    async leaveRoom() {
+        try {
+            await this.roomRequest('/leave', { method: 'POST', body: '{}' });
+            location.assign('/');
         }
         catch (error) {
             this.fail(error);
@@ -5972,13 +6182,14 @@ class HexMapApp {
             switch (action) {
                 case 'project':
                     if (this.room)
-                        return this.dialog('Cópia compartilhada', '<p class="dialog-intro">Esta sala é uma cópia separada do projeto local de origem.</p><div class="notice info">Exportar cria um arquivo portátil. A pasta original nunca é sincronizada automaticamente.</div>', { kind: 'room-project', eyebrow: 'Sala compartilhada', footer: `${btn('export-bundle', 'Exportar para uso local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
+                        return this.dialog('Cópia compartilhada', '<p class="dialog-intro">Esta sala é uma cópia separada do projeto local de origem.</p><div class="notice info">Exportar cria um pacote fixado numa revisão. A pasta original nunca é sincronizada automaticamente.</div>', { kind: 'room-project', eyebrow: 'Sala compartilhada', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
                     return this.openProject();
                 case 'project-tab': return this.openProject(b.dataset.tab);
                 case 'new-project': return this.openNewProject();
                 case 'template': return this.chooseTemplate(b.dataset.template);
                 case 'publish': return this.openPublish();
                 case 'share': return this.openShare();
+                case 'participants': return this.openParticipants();
                 case 'create-room': return this.createRoom();
                 case 'create-invite': return this.createInvite();
                 case 'copy-invite': {
@@ -5989,6 +6200,14 @@ class HexMapApp {
                 }
                 case 'redeem-invite': return this.redeemInvite();
                 case 'redeem-grant': return this.redeemGrant();
+                case 'room-export': return this.exportRoom();
+                case 'member-role': return this.changeMember(b.dataset.member, b.dataset.role, false);
+                case 'member-revoke': return this.changeMember(b.dataset.member, null, true);
+                case 'room-archive': return this.changeRoomState('archive');
+                case 'room-reopen': return this.changeRoomState('reopen');
+                case 'room-delete-dialog': return this.openDeleteRoom();
+                case 'delete-room-confirm': return this.deleteRoom();
+                case 'room-leave': return this.leaveRoom();
                 case 'help': return this.openHelp();
                 case 'audit': return this.openAudit();
                 case 'search': return this.openSearch();
@@ -6146,14 +6365,10 @@ class HexMapApp {
                     this.renderInspector();
                     $(`#inspector-tab-${b.dataset.tab}`)?.focus();
                     return;
-                case 'edit-content':
-                    this.ui.editing = true;
-                    this.ui.editorMode = 'edit';
-                    this.ui.tab = 'content';
-                    this.renderInspector();
-                    $('#content-title')?.focus();
-                    return;
+                case 'edit-content': return this.startContentEditing();
                 case 'cancel-edit':
+                    void this.room?.endEdit();
+                    void this.discardRoomDraft();
                     this.ui.editing = false;
                     this.renderInspector();
                     return;
@@ -6174,12 +6389,7 @@ class HexMapApp {
                 case 'reader-edit':
                     this.closeDialog();
                     this.select(b.dataset.type, b.dataset.id);
-                    this.ui.editing = true;
-                    this.ui.tab = 'content';
-                    this.ui.editorMode = 'edit';
-                    this.renderInspector();
-                    $('#content-title')?.focus();
-                    return;
+                    return this.startContentEditing(b.dataset.type, b.dataset.id);
                 case 'apply-fields': return this.applyFields();
                 case 'apply-appearance': return this.applyAppearance();
                 case 'reset-appearance': {
@@ -6467,6 +6677,8 @@ class HexMapApp {
         const form = el.closest('#inspector form');
         if (form) {
             form.dataset.dirty = 'true';
+            if (this.room && form.id === 'content-form')
+                this.saveRoomDraftSoon();
             if (el.id === 'content-body')
                 this.updateEditorPreview();
             if (el.name === 'bend')
@@ -14734,6 +14946,8 @@ class RoomAdapter extends EventTarget {
         this.requests = new Map();
         this.closed = false;
         this.reconnectAttempt = 0;
+        this.editLease = null;
+        this.editRenewal = null;
     }
     notify(state, detail = {}) {
         this.state = state;
@@ -14790,11 +15004,23 @@ class RoomAdapter extends EventTarget {
             this.notify(message.state === 'active' ? 'ready' : message.state, { revision: message.revision });
             return;
         }
+        if (message.type === 'access.changed') {
+            if (message.state === 'role-changed') {
+                this.notify('reconnecting');
+                return;
+            }
+            this.closed = true;
+            this.notify(message.state === 'deleted' || message.state === 'left' ? 'revoked' : message.state);
+            return;
+        }
         if (message.type === 'lease.granted') {
             const request = this.requests.get(message.requestId);
             if (request) {
                 this.requests.delete(message.requestId);
                 request.resolve(message.lease);
+            }
+            else if (this.editLease) {
+                this.editLease.proof = { id: message.lease.id, bootId: message.lease.bootId, fence: message.lease.fence };
             }
             return;
         }
@@ -14825,8 +15051,16 @@ class RoomAdapter extends EventTarget {
         }
         if (message.type === 'presence.changed')
             this.callbacks.onPresence?.(message.participants);
-        else if (message.type === 'error')
-            this.callbacks.onError?.(new RoomError(message.code, message.message, message.details));
+        else if (message.type === 'error') {
+            const error = new RoomError(message.code, message.message, message.details);
+            const pendingRequest = this.requests.values().next().value;
+            if (pendingRequest) {
+                this.requests.clear();
+                pendingRequest.reject(error);
+            }
+            else
+                this.callbacks.onError?.(error);
+        }
     }
     info() {
         return { roomId: this.roomId, roomEpoch: this.roomEpoch, revision: this.revision, role: this.role, actorId: this.actorId, state: this.state };
@@ -14851,7 +15085,13 @@ class RoomAdapter extends EventTarget {
         if (!['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'Seu acesso é somente leitura.');
         const execution = (0, commands_js_1.applyCommand)(this.project, input, { timestamp: new Date().toISOString() });
-        const lease = await this.acquire(execution.leaseResources);
+        const held = this.editLease && execution.leaseResources.every(resource => this.editLease.resources.includes(resource));
+        const lease = held ? this.editLease.proof : await this.acquire(execution.leaseResources);
+        if (held) {
+            clearInterval(this.editRenewal);
+            this.editRenewal = null;
+            this.editLease = null;
+        }
         const opId = crypto.randomUUID();
         const envelope = {
             type: 'command.submit', protocolVersion: VERSION, opId,
@@ -14873,6 +15113,36 @@ class RoomAdapter extends EventTarget {
             catch { }
         }
     }
+    async beginEdit(resources) {
+        if (this.state !== 'ready' || !['editor', 'owner'].includes(this.role))
+            throw new RoomError('PERMISSION_DENIED', 'A sala não está disponível para edição.');
+        await this.endEdit();
+        const proof = await this.acquire(resources);
+        this.editLease = { proof, resources: [...resources] };
+        this.editRenewal = setInterval(() => {
+            if (!this.editLease || this.state !== 'ready')
+                return;
+            try {
+                this.send({ type: 'lease.renew', protocolVersion: VERSION, lease: this.editLease.proof });
+            }
+            catch (error) {
+                this.callbacks.onError?.(error);
+            }
+        }, 10_000);
+        return proof;
+    }
+    async endEdit() {
+        clearInterval(this.editRenewal);
+        this.editRenewal = null;
+        const lease = this.editLease?.proof;
+        this.editLease = null;
+        if (lease) {
+            try {
+                this.send({ type: 'lease.release', protocolVersion: VERSION, lease });
+            }
+            catch { }
+        }
+    }
     updatePresence(selectedIds, viewId, projection) {
         if (this.state === 'ready')
             this.send({ type: 'presence.update', protocolVersion: VERSION, selectedIds: selectedIds.slice(0, 100), viewId, projection });
@@ -14888,6 +15158,7 @@ class RoomAdapter extends EventTarget {
         this.notify('ready');
     }
     async reconnect() {
+        await this.endEdit();
         for (const pending of this.pending.values())
             pending.reject(new RoomError('CONNECTION_LOST', 'A conexão caiu antes da confirmação. A sala verificará o resultado ao reconectar.'));
         this.pending.clear();
@@ -14906,9 +15177,79 @@ class RoomAdapter extends EventTarget {
     }
     close() {
         this.closed = true;
+        void this.endEdit();
         this.socket?.close(1000, 'client-close');
     }
 }
 exports.RoomAdapter = RoomAdapter;
+
+},
+"src/collab/drafts.js":(module,exports,require)=>{
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DraftStore = void 0;
+const DATABASE = 'hexmap-collaboration';
+const STORE = 'drafts';
+const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+function requestPromise(request) {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+class DraftStore {
+    constructor({ principalId, roomId, tabId }) {
+        this.prefix = `${principalId}:${roomId}:`;
+        this.tabId = tabId;
+        this.database = null;
+    }
+    async open() {
+        if (!('indexedDB' in globalThis))
+            throw new Error('IndexedDB indisponível.');
+        const request = indexedDB.open(DATABASE, 1);
+        request.onupgradeneeded = () => {
+            const database = request.result;
+            if (!database.objectStoreNames.contains(STORE))
+                database.createObjectStore(STORE, { keyPath: 'key' });
+        };
+        this.database = await requestPromise(request);
+        await this.cleanup();
+        return this;
+    }
+    key(entityId) { return `${this.prefix}${entityId}:${this.tabId}`; }
+    transaction(mode = 'readonly') {
+        if (!this.database)
+            throw new Error('Armazenamento de rascunhos não inicializado.');
+        return this.database.transaction(STORE, mode).objectStore(STORE);
+    }
+    async save(entityId, draft) {
+        const record = { ...draft, key: this.key(entityId), entityId, savedAt: new Date().toISOString() };
+        await requestPromise(this.transaction('readwrite').put(record));
+        return record;
+    }
+    async load(entityId) {
+        return requestPromise(this.transaction().get(this.key(entityId)));
+    }
+    async remove(entityId) {
+        await requestPromise(this.transaction('readwrite').delete(this.key(entityId)));
+    }
+    async cleanup() {
+        const cutoff = Date.now() - MAX_AGE;
+        const store = this.transaction('readwrite');
+        await new Promise((resolve, reject) => {
+            const cursor = store.openCursor();
+            cursor.onerror = () => reject(cursor.error);
+            cursor.onsuccess = () => {
+                const current = cursor.result;
+                if (!current)
+                    return resolve();
+                if (current.key.startsWith(this.prefix) && new Date(current.value.savedAt).getTime() < cutoff)
+                    current.delete();
+                current.continue();
+            };
+        });
+    }
+}
+exports.DraftStore = DraftStore;
 
 }};const cache={};function require(id){if(cache[id])return cache[id].exports;const module={exports:{}};cache[id]=module;if(!modules[id])throw Error('Módulo não incluído: '+id);modules[id](module,module.exports,require);return module.exports;}require("src/app.js");})();</script></body></html>

@@ -1,6 +1,7 @@
-import { applyCommand } from '../../ui-v2/src/commands.js';
+import { applyCommand, commandLabel } from '../../ui-v2/src/commands.js';
 import { assertProject } from '../../ui-v2/src/core.js';
 import { clone, stableStringify } from '../../ui-v2/src/util.js';
+import { exportBundle } from '../../ui-v2/src/files.js';
 import { fail } from '../errors.js';
 import { opaqueId, secret, secretHash, stableHash } from '../auth/tokens.js';
 
@@ -174,6 +175,7 @@ export class RoomService {
             displayName: row.display_name,
             color: row.color,
             role: row.role,
+            inviteId: row.invite_id,
             roomState: row.room_state,
             roomEpoch: row.epoch,
             revision: row.revision,
@@ -268,6 +270,113 @@ export class RoomService {
         if (!row || (row.actor_id !== membership.actorId && membership.role !== 'owner'))
             return null;
         return parse(row.result_json);
+    }
+
+    participants(roomId, principalId) {
+        this.requireMembership(roomId, principalId);
+        return this.db.prepare(`SELECT id AS membership_id, actor_id, display_name, color, role, created_at
+                                FROM memberships WHERE room_id = ? AND revoked_at IS NULL
+                                ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, created_at`)
+            .all(roomId)
+            .map(row => ({ membershipId: row.membership_id, actorId: row.actor_id, displayName: row.display_name, color: row.color, role: row.role, joinedAt: row.created_at }));
+    }
+
+    activity(roomId, principalId, cursor = null, limit = 50) {
+        this.requireMembership(roomId, principalId);
+        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+        const before = cursor == null ? Number.MAX_SAFE_INTEGER : Number(cursor);
+        const rows = this.db.prepare(`SELECT o.revision, o.op_id, o.actor_id, o.command_json, o.committed_at,
+                                            COALESCE(m.display_name, 'Participante anterior') AS display_name
+                                     FROM operations o
+                                     LEFT JOIN memberships m ON m.room_id = o.room_id AND m.actor_id = o.actor_id
+                                     WHERE o.room_id = ? AND o.revision < ?
+                                     ORDER BY o.revision DESC LIMIT ?`).all(roomId, before, safeLimit + 1);
+        const hasMore = rows.length > safeLimit;
+        const items = rows.slice(0, safeLimit).map(row => {
+            const command = parse(row.command_json);
+            return { revision: row.revision, opId: row.op_id, actorId: row.actor_id, displayName: row.display_name, label: commandLabel(command), committedAt: row.committed_at };
+        });
+        return { items, nextCursor: hasMore ? items.at(-1).revision : null };
+    }
+
+    transitionRoom(roomId, principalId, state) {
+        const membership = this.requireMembership(roomId, principalId, ['owner']);
+        if (!['active', 'archived'].includes(state))
+            fail('ROOM_STATE', 'Estado de sala inválido.');
+        this.db.prepare('UPDATE rooms SET state = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL')
+            .run(state, iso(this.now()), roomId);
+        return { roomId, state, actorId: membership.actorId };
+    }
+
+    deleteRoom(roomId, principalId, confirmation) {
+        const membership = this.requireMembership(roomId, principalId, ['owner']);
+        const room = this.db.prepare('SELECT title FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
+        if (!room || confirmation !== room.title)
+            fail('DELETE_CONFIRMATION', 'Digite exatamente o título da sala para confirmar.', 409);
+        const now = iso(this.now());
+        this.db.prepare(`UPDATE rooms SET state = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?`).run(now, now, roomId);
+        return { roomId, state: 'deleted', actorId: membership.actorId, removalScheduled: true };
+    }
+
+    leaveRoom(roomId, principalId) {
+        const membership = this.requireMembership(roomId, principalId);
+        if (membership.role === 'owner')
+            fail('OWNER_CANNOT_LEAVE', 'Transfira a responsabilidade ou exclua a sala antes de sair.', 409);
+        this.db.prepare('UPDATE memberships SET revoked_at = ? WHERE id = ?').run(iso(this.now()), membership.id);
+        return { roomId, actorId: membership.actorId, left: true };
+    }
+
+    updateMember({ roomId, principalId, membershipId, role, revoke = false }) {
+        this.requireMembership(roomId, principalId, ['owner']);
+        const target = this.db.prepare('SELECT * FROM memberships WHERE id = ? AND room_id = ? AND revoked_at IS NULL').get(membershipId, roomId);
+        if (!target)
+            fail('MEMBER_MISSING', 'Participante não encontrado.', 404);
+        if (target.role === 'owner')
+            fail('OWNER_PROTECTED', 'A responsabilidade precisa ser transferida explicitamente.', 409);
+        if (revoke)
+            this.db.prepare('UPDATE memberships SET revoked_at = ? WHERE id = ?').run(iso(this.now()), membershipId);
+        else {
+            if (!['reader', 'editor'].includes(role))
+                fail('MEMBER_ROLE', 'Papel inválido.');
+            this.db.prepare('UPDATE memberships SET role = ? WHERE id = ?').run(role, membershipId);
+        }
+        return { membershipId, role: revoke ? null : role, revoked: Boolean(revoke), actorId: target.actor_id };
+    }
+
+    revokeInvite({ roomId, principalId, inviteId, revokeMembers = false }) {
+        this.requireMembership(roomId, principalId, ['owner']);
+        const invite = this.db.prepare('SELECT * FROM invites WHERE id = ? AND room_id = ?').get(inviteId, roomId);
+        if (!invite)
+            fail('INVITE_MISSING', 'Convite não encontrado.', 404);
+        const now = iso(this.now());
+        const transaction = this.db.transaction(() => {
+            this.db.prepare('UPDATE invites SET revoked_at = ? WHERE id = ?').run(now, inviteId);
+            if (revokeMembers)
+                this.db.prepare(`UPDATE memberships SET revoked_at = ? WHERE room_id = ? AND invite_id = ? AND role != 'owner' AND revoked_at IS NULL`).run(now, roomId, inviteId);
+        });
+        transaction();
+        return { inviteId, revoked: true, membersRevoked: Boolean(revokeMembers) };
+    }
+
+    createExport(roomId, principalId, revision = null) {
+        const membership = this.requireMembership(roomId, principalId);
+        const snapshot = this.snapshot(roomId, principalId, revision);
+        const bytes = Buffer.from(exportBundle(snapshot.project));
+        const exportId = opaqueId('export');
+        const safeTitle = snapshot.project.meta.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'hexmap';
+        const filename = `${safeTitle}-rev-${snapshot.revision}.hexmap.zip`;
+        const now = this.now();
+        this.db.prepare(`INSERT INTO room_exports(id, room_id, principal_id, revision, filename, bytes, created_at, expires_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(exportId, roomId, membership.principalId, snapshot.revision, filename, bytes, iso(now), plus(now, 60 * 60 * 1000));
+        return { exportId, revision: snapshot.revision, filename, downloadUrl: `/api/v1/rooms/${roomId}/exports/${exportId}` };
+    }
+
+    exportFile(roomId, principalId, exportId) {
+        this.requireMembership(roomId, principalId);
+        const row = this.db.prepare('SELECT * FROM room_exports WHERE id = ? AND room_id = ? AND principal_id = ?').get(exportId, roomId, principalId);
+        if (!row || row.expires_at <= iso(this.now()))
+            fail('EXPORT_MISSING', 'Esta exportação expirou ou não existe.', 404);
+        return { filename: row.filename, revision: row.revision, bytes: row.bytes };
     }
 
     async enqueue(roomId, task) {

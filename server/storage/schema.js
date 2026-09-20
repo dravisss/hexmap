@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const schemaSql = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -140,8 +140,19 @@ CREATE TABLE IF NOT EXISTS snapshots (
   PRIMARY KEY(room_id, revision)
 );
 
+CREATE TABLE IF NOT EXISTS room_exports (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  principal_id TEXT NOT NULL REFERENCES principals(id),
+  revision INTEGER NOT NULL,
+  filename TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS memberships_principal_idx ON memberships(principal_id, revoked_at);
 CREATE INDEX IF NOT EXISTS operations_room_idx ON operations(room_id, revision);
 CREATE INDEX IF NOT EXISTS sessions_principal_idx ON sessions(principal_id, revoked_at);
+CREATE INDEX IF NOT EXISTS room_exports_expiry_idx ON room_exports(expires_at);
 `;
-

@@ -37,6 +37,8 @@ export class RoomAdapter extends EventTarget {
         this.requests = new Map();
         this.closed = false;
         this.reconnectAttempt = 0;
+        this.editLease = null;
+        this.editRenewal = null;
     }
 
     notify(state, detail = {}) {
@@ -97,11 +99,23 @@ export class RoomAdapter extends EventTarget {
             this.notify(message.state === 'active' ? 'ready' : message.state, { revision: message.revision });
             return;
         }
+        if (message.type === 'access.changed') {
+            if (message.state === 'role-changed') {
+                this.notify('reconnecting');
+                return;
+            }
+            this.closed = true;
+            this.notify(message.state === 'deleted' || message.state === 'left' ? 'revoked' : message.state);
+            return;
+        }
         if (message.type === 'lease.granted') {
             const request = this.requests.get(message.requestId);
             if (request) {
                 this.requests.delete(message.requestId);
                 request.resolve(message.lease);
+            }
+            else if (this.editLease) {
+                this.editLease.proof = { id: message.lease.id, bootId: message.lease.bootId, fence: message.lease.fence };
             }
             return;
         }
@@ -132,8 +146,16 @@ export class RoomAdapter extends EventTarget {
         }
         if (message.type === 'presence.changed')
             this.callbacks.onPresence?.(message.participants);
-        else if (message.type === 'error')
-            this.callbacks.onError?.(new RoomError(message.code, message.message, message.details));
+        else if (message.type === 'error') {
+            const error = new RoomError(message.code, message.message, message.details);
+            const pendingRequest = this.requests.values().next().value;
+            if (pendingRequest) {
+                this.requests.clear();
+                pendingRequest.reject(error);
+            }
+            else
+                this.callbacks.onError?.(error);
+        }
     }
 
     info() {
@@ -161,7 +183,13 @@ export class RoomAdapter extends EventTarget {
         if (!['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'Seu acesso é somente leitura.');
         const execution = applyCommand(this.project, input, { timestamp: new Date().toISOString() });
-        const lease = await this.acquire(execution.leaseResources);
+        const held = this.editLease && execution.leaseResources.every(resource => this.editLease.resources.includes(resource));
+        const lease = held ? this.editLease.proof : await this.acquire(execution.leaseResources);
+        if (held) {
+            clearInterval(this.editRenewal);
+            this.editRenewal = null;
+            this.editLease = null;
+        }
         const opId = crypto.randomUUID();
         const envelope = {
             type: 'command.submit', protocolVersion: VERSION, opId,
@@ -177,6 +205,30 @@ export class RoomAdapter extends EventTarget {
             });
         }
         finally {
+            try { this.send({ type: 'lease.release', protocolVersion: VERSION, lease }); } catch {}
+        }
+    }
+
+    async beginEdit(resources) {
+        if (this.state !== 'ready' || !['editor', 'owner'].includes(this.role))
+            throw new RoomError('PERMISSION_DENIED', 'A sala não está disponível para edição.');
+        await this.endEdit();
+        const proof = await this.acquire(resources);
+        this.editLease = { proof, resources: [...resources] };
+        this.editRenewal = setInterval(() => {
+            if (!this.editLease || this.state !== 'ready') return;
+            try { this.send({ type: 'lease.renew', protocolVersion: VERSION, lease: this.editLease.proof }); }
+            catch (error) { this.callbacks.onError?.(error); }
+        }, 10_000);
+        return proof;
+    }
+
+    async endEdit() {
+        clearInterval(this.editRenewal);
+        this.editRenewal = null;
+        const lease = this.editLease?.proof;
+        this.editLease = null;
+        if (lease) {
             try { this.send({ type: 'lease.release', protocolVersion: VERSION, lease }); } catch {}
         }
     }
@@ -198,6 +250,7 @@ export class RoomAdapter extends EventTarget {
     }
 
     async reconnect() {
+        await this.endEdit();
         for (const pending of this.pending.values())
             pending.reject(new RoomError('CONNECTION_LOST', 'A conexão caiu antes da confirmação. A sala verificará o resultado ao reconectar.'));
         this.pending.clear();
@@ -217,6 +270,7 @@ export class RoomAdapter extends EventTarget {
 
     close() {
         this.closed = true;
+        void this.endEdit();
         this.socket?.close(1000, 'client-close');
     }
 }
