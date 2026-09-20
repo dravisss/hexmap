@@ -390,7 +390,6 @@ export async function createServer(options = {}) {
                         fail('PERMISSION_DENIED', 'Seu acesso é somente leitura.', 403);
                     const lease = leases.acquire({ roomId, actorId: membership.actorId, connectionId, resources: message.resources });
                     send(socket, { type: 'lease.granted', protocolVersion: PROTOCOL_VERSION, requestId: message.requestId, lease });
-                    broadcast(roomId, { type: 'lease.changed', protocolVersion: PROTOCOL_VERSION, action: 'acquired', actorId: membership.actorId, resources: lease.resources, expiresAt: lease.expiresAt }, item => item !== connection);
                     return;
                 }
                 if (message.type === 'lease.renew') {
@@ -400,7 +399,6 @@ export async function createServer(options = {}) {
                 }
                 if (message.type === 'lease.release') {
                     leases.release({ roomId, actorId: membership.actorId, connectionId, proof: message.lease });
-                    broadcast(roomId, { type: 'lease.changed', protocolVersion: PROTOCOL_VERSION, action: 'released', actorId: membership.actorId }, () => true);
                     return;
                 }
                 if (message.type === 'presence.update') {
@@ -411,7 +409,8 @@ export async function createServer(options = {}) {
                 if (message.type === 'command.submit') {
                     try {
                         const accepted = await rooms.submitCommand({ roomId, membership, envelope: message, connectionId, leases });
-                        broadcast(roomId, accepted, item => item.ready);
+                        send(socket, accepted);
+                        broadcast(roomId, accepted, item => item.ready && item !== connection);
                     }
                     catch (error) {
                         send(socket, { type: 'command.rejected', protocolVersion: PROTOCOL_VERSION, opId: message.opId, code: error.code || 'INTERNAL_ERROR', message: error.code ? error.message : 'A alteração não foi salva.', ...(error.details ? { details: error.details } : {}) });
@@ -421,7 +420,8 @@ export async function createServer(options = {}) {
                 if (message.type === 'undo.submit') {
                     try {
                         const accepted = await rooms.submitUndo({ roomId, membership, envelope: message, connectionId, leases });
-                        broadcast(roomId, accepted, item => item.ready);
+                        send(socket, accepted);
+                        broadcast(roomId, accepted, item => item.ready && item !== connection);
                     }
                     catch (error) {
                         send(socket, { type: 'command.rejected', protocolVersion: PROTOCOL_VERSION, opId: message.opId, code: error.code || 'INTERNAL_ERROR', message: error.code ? error.message : 'A alteração não foi desfeita.', ...(error.details ? { details: error.details } : {}) });
