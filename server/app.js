@@ -347,7 +347,7 @@ export async function createServer(options = {}) {
             socket.close(4409, 'ROOM_FULL');
             return;
         }
-        const connection = { socket, roomId, connectionId, session, membership: initialMembership, ready: false, presence: null, frameTimes: [] };
+        const connection = { socket, roomId, connectionId, session, membership: initialMembership, ready: false, presence: null, lastPresenceAt: 0, frameTimes: [] };
         roomSet.add(connection);
 
         const currentMembership = () => {
@@ -404,6 +404,11 @@ export async function createServer(options = {}) {
                     return;
                 }
                 if (message.type === 'presence.update') {
+                    const now = Date.now();
+                    const minimumInterval = roomSet.size >= 10 ? 1000 : 100;
+                    if (now - connection.lastPresenceAt < minimumInterval)
+                        return;
+                    connection.lastPresenceAt = now;
                     connection.presence = { actorId: membership.actorId, displayName: membership.displayName, color: membership.color, selectedIds: message.selectedIds, viewId: message.viewId, projection: message.projection || '2d' };
                     schedulePresence(roomId);
                     return;
