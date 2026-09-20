@@ -1023,6 +1023,14 @@ export class HexMapApp {
             catch { this.toast('Rascunhos neste dispositivo estão indisponíveis. Copie o texto antes de sair da página.', 'error', 8000); }
             await this.loadRoomParticipants();
             this.room.updatePresence(this.ui.selected, this.v.id, this.ui.projection);
+            try {
+                const recoveryKey = sessionStorage.getItem(`hexmap-recovery:${roomId}`);
+                if (recoveryKey) {
+                    sessionStorage.removeItem(`hexmap-recovery:${roomId}`);
+                    this.showRecoveryKey(recoveryKey);
+                }
+            }
+            catch {}
         }
         catch (error) {
             this.room = null;
@@ -1087,6 +1095,10 @@ export class HexMapApp {
         this.renderHeader();
         this.renderStatus();
         return result.participants;
+    }
+    showRecoveryKey(recoveryKey) {
+        this.currentRecoveryKey = recoveryKey;
+        this.dialog('Guarde a chave de recuperação', `<p class="dialog-intro">Esta chave devolve a responsabilidade da sala em outro navegador. Ela só aparece agora; o servidor guarda apenas seu hash.</p><div class="inspect-path" id="recovery-key">${esc(recoveryKey)}</div><div class="notice danger"><strong>Quem possuir esta chave poderá assumir a sala.</strong> Guarde-a fora do navegador e não a envie junto com convites.</div>`, { kind: 'recovery-key', eyebrow: 'Recuperação do responsável', footer: `${btn('copy-recovery-key', 'Copiar chave', 'connect', 'secondary')}${btn('download-recovery-key', 'Salvar arquivo', 'download', 'primary')}` });
     }
     roomProject(project) {
         const local = clone(project);
@@ -1162,7 +1174,7 @@ export class HexMapApp {
             const people = participants.map(person => `<div class="registry-row"><div><strong><i class="participant-dot" style="background:${esc(person.color)}"></i>${esc(person.displayName)}</strong><small>${esc(roleName[person.role])} · ${live.has(person.actorId) ? 'presente agora' : 'ausente'}</small></div>${manage && person.role !== 'owner' ? `${btn('member-role', person.role === 'editor' ? 'Tornar leitor' : 'Tornar editor', '', 'small secondary', `data-member="${esc(person.membershipId)}" data-role="${person.role === 'editor' ? 'reader' : 'editor'}"`)}${btn('member-revoke', 'Revogar', '', 'small quiet', `data-member="${esc(person.membershipId)}"`)}` : ''}</div>`).join('');
             const events = activity.items.map(item => `<div class="diagnostic-item"><strong>${esc(item.displayName)} · revisão ${item.revision}</strong><p>${esc(item.label)}</p><small>${esc(new Date(item.committedAt).toLocaleString('pt-BR'))}</small></div>`).join('') || '<p class="fine-print">A sala ainda não possui ações confirmadas.</p>';
             const management = manage ? `<h3 class="section-title">Gestão da sala</h3><div class="file-actions">${fileAction(this.roomState?.state === 'archived' ? 'room-reopen' : 'room-archive', this.roomState?.state === 'archived' ? 'Reabrir sala' : 'Arquivar sala', this.roomState?.state === 'archived' ? 'Voltar a aceitar edições.' : 'Tornar a sala somente leitura sem apagar conteúdo.', 'folder')}${fileAction('room-delete-dialog', 'Excluir sala', 'Bloqueia acessos imediatamente e agenda remoção dos dados ativos.', 'trash')}</div>` : `<div class="file-actions">${fileAction('room-leave', 'Sair da sala', 'Encerra seu acesso sem apagar a sala.', 'arrow')}</div>`;
-            this.dialog('Participantes e atividade', `<div class="registry-list">${people}</div><h3 class="section-title">Atividade recente</h3>${events}${management}<p class="fine-print">A atividade registra ações semânticas confirmadas; não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: `${participants.length} participante(s) · revisão ${this.room.revision}`, className: 'wide-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
+            this.dialog('Participantes e atividade', `<div class="registry-list">${people}</div><h3 class="section-title">Atividade recente</h3>${events}<div style="margin-top:14px">${this.room.role === 'reader' ? '' : btn('room-undo', 'Desfazer minha última ação compatível', 'undo', 'secondary')}</div>${management}<p class="fine-print">A atividade registra ações semânticas confirmadas; não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: `${participants.length} participante(s) · revisão ${this.room.revision}`, className: 'wide-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
         }
         catch (error) { this.fail(error); }
     }
@@ -1181,6 +1193,17 @@ export class HexMapApp {
                 throw new HexmapError('EXPORT_FAILED', 'A exportação não pôde ser baixada.');
             fileDownload(exported.filename, await response.blob(), 'application/zip');
             this.toast(`Cópia independente da revisão ${exported.revision} preparada. Alterações nela não retornam à sala.`, 'success', 8000);
+        }
+        catch (error) { this.fail(error); }
+    }
+    async undoRoom() {
+        if (!this.room)
+            return;
+        try {
+            const result = await this.room.undo();
+            this.toast(result.label || 'Ação desfeita.', 'success');
+            if (this.ui.modal === 'participants')
+                await this.openParticipants();
         }
         catch (error) { this.fail(error); }
     }
@@ -1548,9 +1571,19 @@ export class HexMapApp {
                     this.toast('Link de convite copiado.', 'success');
                     return;
                 }
+                case 'copy-recovery-key':
+                    await navigator.clipboard.writeText(this.currentRecoveryKey || '');
+                    this.toast('Chave de recuperação copiada.', 'success');
+                    return;
+                case 'download-recovery-key':
+                    fileDownload(`hexmap-recuperacao-${this.room.roomId}.txt`, `Sala: ${this.room.roomId}\nChave de recuperação: ${this.currentRecoveryKey}\n`, 'text/plain;charset=utf-8');
+                    this.currentRecoveryKey = null;
+                    this.closeDialog();
+                    return;
                 case 'redeem-invite': return this.redeemInvite();
                 case 'redeem-grant': return this.redeemGrant();
                 case 'room-export': return this.exportRoom();
+                case 'room-undo': return this.undoRoom();
                 case 'member-role': return this.changeMember(b.dataset.member, b.dataset.role, false);
                 case 'member-revoke': return this.changeMember(b.dataset.member, null, true);
                 case 'room-archive': return this.changeRoomState('archive');
@@ -1565,14 +1598,14 @@ export class HexMapApp {
                 case 'save': return this.saveProject();
                 case 'undo':
                     if (this.room)
-                        return this.toast('O undo compartilhado será habilitado após a cobertura de todos os comandos.', 'info');
+                        return this.undoRoom();
                     if (this.editingDirty)
                         return this.toast('Aplique ou cancele o formulário antes de desfazer.', 'info');
                     this.store.undo();
                     return;
                 case 'redo':
                     if (this.room)
-                        return this.toast('O redo compartilhado será habilitado após a cobertura de todos os comandos.', 'info');
+                        return this.undoRoom();
                     if (this.editingDirty)
                         return this.toast('Aplique ou cancele o formulário antes de refazer.', 'info');
                     this.store.redo();
@@ -2076,7 +2109,7 @@ export class HexMapApp {
         if (mod && e.key.toLowerCase() === 'z' && !input && !this.ui.presentation) {
             e.preventDefault();
             if (this.room)
-                return this.toast('O histórico da sala usa operações confirmadas; o undo por snapshot local está desativado.', 'info');
+                return this.undoRoom();
             if (this.editingDirty)
                 return this.toast('Aplique ou cancele o formulário antes de desfazer.', 'info');
             e.shiftKey ? this.store.redo() : this.store.undo();

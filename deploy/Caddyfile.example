@@ -1,0 +1,12 @@
+hexmap.org-agents.work {
+    encode zstd gzip
+
+    @private path /api/* /health/*
+    header @private Cache-Control "no-store"
+
+    request_body {
+        max_size 70MB
+    }
+
+    reverse_proxy 127.0.0.1:3100
+}

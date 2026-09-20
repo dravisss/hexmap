@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 
 import { createServer } from '../../server/app.js';
-import { applyCommand } from '../../ui-v2/src/commands.js';
+import { applyCommand, mutationEffects } from '../../ui-v2/src/commands.js';
 import { canonicalDemo } from '../../ui-v2/src/compat.js';
 
 const ORIGIN = 'http://127.0.0.1:3100';
@@ -236,6 +236,88 @@ test('two clients share a leased movement, idempotent receipt and durable restar
   });
   assert.equal(reopened.json().state, 'active');
 
+  ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: { id: granted.lease.id, bootId: granted.lease.bootId, fence: granted.lease.fence } });
+  editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-content', resources: ['note:autonomy'] });
+  const contentLease = await editorSocket.wait('lease.granted', message => message.requestId === 'editor-content');
+  const titled = structuredClone(created.project);
+  titled.notes.find(note => note.id === 'autonomy').title = 'Autonomia por Lu';
+  const contentCommand = { name: 'project.mutate', label: 'Editar conteúdo', effects: mutationEffects(created.project, titled) };
+  const contentPrepared = applyCommand(created.project, contentCommand);
+  const contentEnvelope = {
+    type: 'command.submit', protocolVersion: 1, opId: randomUUID(), roomEpoch: created.room.roomEpoch,
+    baseRevision: 1, command: contentCommand,
+    expected: contentPrepared.readSet.map(resource => ({ resource, stamp: 0 })),
+    lease: { id: contentLease.lease.id, bootId: contentLease.lease.bootId, fence: contentLease.lease.fence },
+  };
+  editorSocket.send(contentEnvelope);
+  const contentAccepted = await editorSocket.wait('command.accepted', message => message.opId === contentEnvelope.opId);
+  assert.equal(contentAccepted.revision, 2);
+  editorSocket.send({ type: 'lease.release', protocolVersion: 1, lease: contentEnvelope.lease });
+
+  const candidateResponse = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/undo-candidate`, headers: { cookie: creator.cookie } });
+  const candidate = candidateResponse.json().candidate;
+  assert.equal(candidate.targetOpId, envelope.opId);
+  assert.deepEqual(candidate.leaseResources, ['note:autonomy']);
+  ownerSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'owner-undo', resources: candidate.leaseResources });
+  const undoLease = await ownerSocket.wait('lease.granted', message => message.requestId === 'owner-undo');
+  const undoEnvelope = {
+    type: 'undo.submit', protocolVersion: 1, opId: randomUUID(), targetOpId: candidate.targetOpId,
+    roomEpoch: created.room.roomEpoch, baseRevision: 2,
+    lease: { id: undoLease.lease.id, bootId: undoLease.lease.bootId, fence: undoLease.lease.fence },
+  };
+  ownerSocket.send(undoEnvelope);
+  const undone = await ownerSocket.wait('command.accepted', message => message.opId === undoEnvelope.opId);
+  assert.equal(undone.revision, 3);
+  const afterUndo = app.hexmap.rooms.snapshot(created.room.roomId, creator.session.principalId);
+  assert.equal(afterUndo.project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q);
+  assert.equal(afterUndo.project.notes.find(note => note.id === 'autonomy').title, 'Autonomia por Lu');
+  ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: undoEnvelope.lease });
+
+  ownerSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'owner-move-again', resources: ['note:autonomy'] });
+  const ownerMoveLease = await ownerSocket.wait('lease.granted', message => message.requestId === 'owner-move-again');
+  const ownerMoveCommand = { name: 'cells.move', viewId, ids: ['autonomy'], delta: { q: 20, r: 0 }, autoGroup: false };
+  const ownerMovePrepared = applyCommand(afterUndo.project, ownerMoveCommand);
+  const stamps3 = new Map(afterUndo.stamps.map(item => [item.resource, item.stamp]));
+  const ownerMoveEnvelope = {
+    type: 'command.submit', protocolVersion: 1, opId: randomUUID(), roomEpoch: created.room.roomEpoch, baseRevision: 3,
+    command: ownerMoveCommand,
+    expected: ownerMovePrepared.readSet.map(resource => ({ resource, stamp: stamps3.get(resource) || 0 })),
+    lease: { id: ownerMoveLease.lease.id, bootId: ownerMoveLease.lease.bootId, fence: ownerMoveLease.lease.fence },
+  };
+  ownerSocket.send(ownerMoveEnvelope);
+  assert.equal((await ownerSocket.wait('command.accepted', message => message.opId === ownerMoveEnvelope.opId)).revision, 4);
+  ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: ownerMoveEnvelope.lease });
+
+  const afterOwnerMove = app.hexmap.rooms.snapshot(created.room.roomId, creator.session.principalId);
+  editorSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'editor-move-after', resources: ['note:autonomy'] });
+  const editorMoveLease = await editorSocket.wait('lease.granted', message => message.requestId === 'editor-move-after');
+  const editorMoveCommand = { name: 'cells.move', viewId, ids: ['autonomy'], delta: { q: 20, r: 0 }, autoGroup: false };
+  const editorMovePrepared = applyCommand(afterOwnerMove.project, editorMoveCommand);
+  const stamps4 = new Map(afterOwnerMove.stamps.map(item => [item.resource, item.stamp]));
+  const editorMoveEnvelope = {
+    type: 'command.submit', protocolVersion: 1, opId: randomUUID(), roomEpoch: created.room.roomEpoch, baseRevision: 4,
+    command: editorMoveCommand,
+    expected: editorMovePrepared.readSet.map(resource => ({ resource, stamp: stamps4.get(resource) || 0 })),
+    lease: { id: editorMoveLease.lease.id, bootId: editorMoveLease.lease.bootId, fence: editorMoveLease.lease.fence },
+  };
+  editorSocket.send(editorMoveEnvelope);
+  assert.equal((await editorSocket.wait('command.accepted', message => message.opId === editorMoveEnvelope.opId)).revision, 5);
+  editorSocket.send({ type: 'lease.release', protocolVersion: 1, lease: editorMoveEnvelope.lease });
+
+  ownerSocket.send({ type: 'lease.acquire', protocolVersion: 1, requestId: 'owner-conflicted-undo', resources: ['note:autonomy'] });
+  const conflictedLease = await ownerSocket.wait('lease.granted', message => message.requestId === 'owner-conflicted-undo');
+  const conflictedUndo = {
+    type: 'undo.submit', protocolVersion: 1, opId: randomUUID(), targetOpId: ownerMoveEnvelope.opId,
+    roomEpoch: created.room.roomEpoch, baseRevision: 5,
+    lease: { id: conflictedLease.lease.id, bootId: conflictedLease.lease.bootId, fence: conflictedLease.lease.fence },
+  };
+  ownerSocket.send(conflictedUndo);
+  const rejectedUndo = await ownerSocket.wait('command.rejected', message => message.opId === conflictedUndo.opId);
+  assert.equal(rejectedUndo.code, 'UNDO_CONFLICT');
+  const noCandidate = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/undo-candidate`, headers: { cookie: creator.cookie } });
+  assert.equal(noCandidate.json().candidate, null);
+  ownerSocket.send({ type: 'lease.release', protocolVersion: 1, lease: conflictedUndo.lease });
+
   ownerSocket.close();
   editorSocket.close();
   await app.close();
@@ -243,8 +325,9 @@ test('two clients share a leased movement, idempotent receipt and durable restar
 
   app = await createServer({ database, allowedOrigins: [ORIGIN] });
   closed = false;
-  const snapshot = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/snapshots/1`, headers: { cookie: creator.cookie } });
+  const snapshot = await app.inject({ method: 'GET', url: `/api/v1/rooms/${created.room.roomId}/snapshots/latest`, headers: { cookie: creator.cookie } });
   assert.equal(snapshot.statusCode, 200, snapshot.body);
-  assert.equal(snapshot.json().revision, 1);
-  assert.equal(snapshot.json().project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q + 20);
+  assert.equal(snapshot.json().revision, 5);
+  assert.equal(snapshot.json().project.views.find(view => view.id === viewId).positions.autonomy.q, created.project.views.find(view => view.id === viewId).positions.autonomy.q + 40);
+  assert.equal(snapshot.json().project.notes.find(note => note.id === 'autonomy').title, 'Autonomia por Lu');
 });

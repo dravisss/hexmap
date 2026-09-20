@@ -14,13 +14,22 @@ export function openDatabase(filename = ':memory:') {
     db.pragma('busy_timeout = 5000');
     db.exec(schemaSql);
     db.prepare(`INSERT OR IGNORE INTO schema_migrations(version, applied_at, checksum)
-                VALUES (?, ?, ?)`)
+                VALUES (?, ?, ?)`) 
         .run(SCHEMA_VERSION, new Date().toISOString(), stableHash(schemaSql));
+    const migration = db.prepare('SELECT checksum FROM schema_migrations WHERE version = ?').get(SCHEMA_VERSION);
+    if (migration?.checksum !== stableHash(schemaSql)) {
+        db.close();
+        throw new Error(`Schema ${SCHEMA_VERSION} possui checksum inesperado.`);
+    }
+    db.pragma(`user_version = ${SCHEMA_VERSION}`);
     return db;
 }
 
 export function databaseReady(db) {
     const migration = db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get();
+    const checksum = db.prepare('SELECT checksum FROM schema_migrations WHERE version = ?').get(SCHEMA_VERSION)?.checksum;
     return Number(migration?.version) === SCHEMA_VERSION
+        && checksum === stableHash(schemaSql)
+        && Number(db.pragma('user_version', { simple: true })) === SCHEMA_VERSION
         && db.pragma('integrity_check', { simple: true }) === 'ok';
 }

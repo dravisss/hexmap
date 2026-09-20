@@ -47,6 +47,9 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             owner_page.get_by_role('button', name='Criar sala', exact=True).click()
             owner_page.wait_for_url(f'{origin}/salas/*')
             expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
+            with owner_page.expect_download() as recovery_download:
+                owner_page.get_by_role('button', name='Salvar arquivo', exact=True).click()
+            assert recovery_download.value.suggested_filename.startswith('hexmap-recuperacao-')
             room_url = owner_page.url
 
             owner_page.get_by_role('button', name='Convidar para a sala', exact=True).click()
@@ -90,9 +93,17 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             owner_page.get_by_role('button', name='Ver participantes e atividade', exact=True).click()
             expect(owner_page.locator('#modal')).to_contain_text('Lu QA')
             expect(owner_page.locator('#modal')).to_contain_text('Editar conteúdo')
+            owner_page.get_by_role('button', name='Desfazer minha última ação compatível', exact=True).click()
+            expect(owner_page.locator('#status')).to_contain_text('revisão 3')
+            expect(editor_page.locator('#status')).to_contain_text('revisão 3')
+            assert editor_page.evaluate("HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms').title") == 'Plataformas'
+            owner_page.get_by_role('button', name='Desfazer minha última ação compatível', exact=True).click()
+            expect(owner_page.locator('#status')).to_contain_text('revisão 4')
+            expect(editor_page.locator('#status')).to_contain_text('revisão 4')
+            assert editor_page.evaluate("HexMapStudio.getMap().hexagons.find(item => item.id === 'platforms').title") == 'Plataformas compartilhadas'
             with owner_page.expect_download() as download_info:
                 owner_page.get_by_role('button', name='Exportar cópia local', exact=True).click()
-            assert '-rev-2.hexmap.zip' in download_info.value.suggested_filename
+            assert '-rev-4.hexmap.zip' in download_info.value.suggested_filename
             assert not errors, errors
             assert owner_page.evaluate("localStorage.getItem('hexmap-studio-session-v1')") is None, 'room state leaked into the local draft'
 
@@ -103,7 +114,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
         print(json.dumps({
             'ok': True,
             'room': room_url,
-            'revision': 2,
+            'revision': 4,
             'same_rendered_state': owner_after == editor_after,
             'content_transaction': editor_title,
             'revision_export': download_info.value.suggested_filename,

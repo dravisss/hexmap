@@ -41,6 +41,19 @@ test('movement changes only the requested view and emits explicit resources', ()
   assert.deepEqual(execution.inverseCandidate.positions['note-a'], { q: 0, r: 0, x: .5, y: .5 });
 });
 
+test('movement inverse preserves the explicit cluster title identity', () => {
+  const { project, firstView } = projectWithTwoViews();
+  createNote(project, { id: 'note-b', title: 'Unidade B', q: 1, r: 0 });
+  const cluster = createCluster(project, ['note-a', 'note-b'], 'Grupo A');
+  firstView.clusterStyles[cluster.id] = { title: { x: 10, y: 20 } };
+  const execution = applyCommand(project, {
+    name: 'cells.move', viewId: firstView.id, ids: ['note-a'], delta: { q: 2, r: 0 }, autoGroup: false,
+    clusterTitle: { id: cluster.id, delta: { x: 5, y: -5 } },
+  });
+  assert.equal(execution.inverseCandidate.clusterTitleId, cluster.id);
+  assert.deepEqual(execution.inverseCandidate.clusterTitle, { x: 10, y: 20 });
+});
+
 test('2D and 3D consume the same confirmed movement', () => {
   const { project, firstView } = projectWithTwoViews();
   const { nextProject } = applyCommand(project, {

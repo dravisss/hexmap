@@ -1,0 +1,54 @@
+# Colaboração HexMap — contrato operacional V1
+
+O editor local permanece o produto canônico. Uma sala é uma cópia explícita e independente, servida pelo mesmo núcleo de domínio. O serviço nunca observa nem sincroniza a pasta original.
+
+## Estados e autoridade
+
+- `RoomAdapter` só avança o estado confirmado ao receber `command.accepted`.
+- O servidor resolve sessão, participação e papel; `actorId` nunca vem do cliente.
+- Todo comando persistente exige `roomEpoch`, condições de recursos e uma reserva válida.
+- A revisão é global, mas conflitos e undo usam stamps por recurso/aspecto.
+- Presença, câmera, projeção e leitura corrente são efêmeras ou locais.
+- O pacote exportado é fixado numa revisão e volta a ser uma cópia local independente.
+
+Os JSON Schemas versionados estão em `contracts/protocol/`. Propriedades adicionais são rejeitadas. O catálogo de efeitos persistentes está fechado em `ui-v2/src/commands.js`.
+
+## HTTP
+
+Rotas públicas de página: `/`, `/salas`, `/salas/nova`, `/entrar`, `/acesso` e `/salas/:roomId`. Rotas desconhecidas sob `/api/` retornam JSON, nunca o shell HTML.
+
+As rotas de API implementadas em `/api/v1` cobrem sessão/logout, ativação de criador, inspeção e resgate de convite, lista/criação/metadados de sala, snapshots, replay, recibos, participantes, atividade, candidato a undo, convites/revogação, papéis/revogação, saída, arquivamento/reabertura/exclusão, recuperação do responsável e exportação em revisão.
+
+Mutações autenticadas exigem cookie de sessão, `Origin` permitido, JSON e `X-Hexmap-CSRF`. Resgates verificam origem e aceitam o segredo somente no corpo. Em produção o cookie é `__Host-hexmap_session; Secure; HttpOnly; SameSite=Lax; Path=/`.
+
+## WebSocket
+
+Endpoint: `/api/v1/rooms/:roomId/ws`.
+
+Sequência de abertura: `hello` → `welcome` + `sync.plan` → download autenticado do snapshot → `sync.ready` → `room.changed`. Enquanto a sincronização não termina, escrita é recusada.
+
+Mensagens de cliente implementadas: `hello`, `sync.ready`, `command.submit`, `undo.submit`, `lease.acquire`, `lease.renew`, `lease.release` e `presence.update`. Mensagens confirmadas carregam efeitos com IDs, revisão e stamps; inversos nunca são enviados ao navegador.
+
+Em reconexão, o cliente baixa o snapshot atual e consulta recibos de operações que já tinham sido enviadas. Uma tentativa sem recibo é encerrada como `RETRY_REQUIRED`; ela não é reenviada cegamente.
+
+## Limites V1
+
+- 20 identidades, 2 conexões por identidade e 40 conexões por sala.
+- reserva por elemento: 30 segundos; renovação ativa a cada 10 segundos;
+- frame WebSocket: 16 MiB, sem compressão;
+- 40 mensagens por segundo por conexão;
+- replay HTTP: até 500 eventos e 2 MiB por resposta;
+- histórico: 512 MiB por sala; ao atingir o teto a sala preserva leitura/exportação e pausa escrita;
+- snapshots: inicial, marcos de 100 revisões e os três mais recentes;
+- exportação temporária: uma hora na implementação atual.
+
+## CLI
+
+```sh
+npm run server:doctor
+npm run server:grant
+npm run server:backup -- /caminho/backup.sqlite
+npm run server:restore -- /caminho/backup.sqlite /novo/caminho/restaurado.sqlite
+```
+
+`restore` exige destino inexistente, verifica integridade e muda a época de todas as salas restauradas.

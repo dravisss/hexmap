@@ -97,6 +97,8 @@ export class RoomAdapter extends EventTarget {
         if (message.type === 'room.changed') {
             this.reconnectAttempt = 0;
             this.notify(message.state === 'active' ? 'ready' : message.state, { revision: message.revision });
+            if (message.state === 'active' && this.pending.size)
+                void this.recoverPending();
             return;
         }
         if (message.type === 'access.changed') {
@@ -120,8 +122,19 @@ export class RoomAdapter extends EventTarget {
             return;
         }
         if (message.type === 'command.accepted') {
-            if (!message.noop && message.revision !== this.revision + 1)
-                return void this.resync('gap');
+            if (!message.noop && message.revision > this.revision + 1) {
+                await this.resync('gap');
+                await this.recoverPending();
+                return;
+            }
+            if (!message.noop && message.revision <= this.revision) {
+                const repeated = this.pending.get(message.opId);
+                if (repeated) {
+                    this.pending.delete(message.opId);
+                    repeated.resolve(message);
+                }
+                return;
+            }
             if (!message.noop) {
                 this.project = applyEffects(this.project, message.effects);
                 this.revision = message.revision;
@@ -209,6 +222,26 @@ export class RoomAdapter extends EventTarget {
         }
     }
 
+    async undo() {
+        if (this.state !== 'ready')
+            throw new RoomError('OFFLINE', 'A sala ainda não está pronta para editar.');
+        const { candidate } = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/undo-candidate`);
+        if (!candidate)
+            throw new RoomError('UNDO_EMPTY', 'Nenhuma ação própria pode ser desfeita agora.');
+        const lease = await this.acquire(candidate.leaseResources);
+        const opId = crypto.randomUUID();
+        const envelope = { type: 'undo.submit', protocolVersion: VERSION, opId, targetOpId: candidate.targetOpId, roomEpoch: this.roomEpoch, baseRevision: this.revision, lease };
+        try {
+            return await new Promise((resolve, reject) => {
+                this.pending.set(opId, { resolve, reject, envelope });
+                this.send(envelope);
+            });
+        }
+        finally {
+            try { this.send({ type: 'lease.release', protocolVersion: VERSION, lease }); } catch {}
+        }
+    }
+
     async beginEdit(resources) {
         if (this.state !== 'ready' || !['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'A sala não está disponível para edição.');
@@ -240,7 +273,7 @@ export class RoomAdapter extends EventTarget {
 
     async resync(reason = 'reconnect') {
         this.notify('syncing', { reason });
-        const snapshot = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/snapshots/${this.revision}`).catch(() => jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/snapshots/latest`));
+        const snapshot = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/snapshots/latest`);
         this.project = snapshot.project;
         this.roomEpoch = snapshot.roomEpoch;
         this.revision = snapshot.revision;
@@ -249,11 +282,25 @@ export class RoomAdapter extends EventTarget {
         this.notify('ready');
     }
 
+    async recoverPending() {
+        for (const [opId, pending] of [...this.pending]) {
+            try {
+                const receipt = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/receipts/${encodeURIComponent(opId)}`);
+                await this.handle(receipt);
+            }
+            catch (error) {
+                if (error.code === 'RECEIPT_MISSING') {
+                    this.pending.delete(opId);
+                    pending.reject(new RoomError('RETRY_REQUIRED', 'A tentativa não chegou ao servidor. Revise o estado atual antes de tentar novamente.'));
+                }
+                else
+                    this.callbacks.onError?.(error);
+            }
+        }
+    }
+
     async reconnect() {
         await this.endEdit();
-        for (const pending of this.pending.values())
-            pending.reject(new RoomError('CONNECTION_LOST', 'A conexão caiu antes da confirmação. A sala verificará o resultado ao reconectar.'));
-        this.pending.clear();
         while (!this.closed) {
             const seconds = Math.min(15, .5 * 2 ** Math.min(this.reconnectAttempt++, 5));
             this.notify('reconnecting', { retryIn: seconds });

@@ -179,6 +179,7 @@ function inverseFor(before, command) {
             : undefined,
         clusters: command.autoGroup ? clone(before.clusters) : undefined,
         relations: command.autoGroup ? clone(before.relations) : undefined,
+        clusterTitleId: command.clusterTitle?.id,
         clusterTitle: command.clusterTitle
             ? clone(view.clusterStyles?.[command.clusterTitle.id]?.title || null)
             : undefined,
@@ -186,6 +187,8 @@ function inverseFor(before, command) {
 }
 
 export function commandLabel(command) {
+    if (command.name === 'history.undo')
+        return command.label || 'Desfez uma ação';
     if (command.name === 'project.mutate')
         return command.label;
     if (command.name === 'cells.moveAxes')

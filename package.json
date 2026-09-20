@@ -25,6 +25,8 @@
     "server:start": "node server/start.js",
     "server:doctor": "node server/admin.js doctor",
     "server:grant": "node server/admin.js creator-grant",
+    "server:backup": "node server/admin.js backup",
+    "server:restore": "node server/admin.js restore",
     "test:server": "node --test tests/server/*.test.mjs",
     "test:collaboration-browser": "python3 tests/server/browser_flow.py"
   },

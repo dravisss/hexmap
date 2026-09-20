@@ -5,6 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 import { opaqueId } from './auth/tokens.js';
 import { databaseReady, openDatabase } from './storage/database.js';
@@ -55,6 +56,11 @@ export async function createServer(options = {}) {
     function requireOrigin(request) {
         if (!originAllowed(request))
             fail('ORIGIN_DENIED', 'Esta origem não pode alterar o serviço.', 403);
+        const fetchSite = request.headers['sec-fetch-site'];
+        if (fetchSite && !['same-origin', 'none'].includes(fetchSite))
+            fail('FETCH_SITE_DENIED', 'Esta requisição não veio da aplicação.', 403);
+        if (request.method !== 'GET' && !String(request.headers['content-type'] || '').startsWith('application/json'))
+            fail('CONTENT_TYPE', 'Envie mutações como JSON.', 415);
     }
 
     function sessionFor(request, required = true) {
@@ -116,6 +122,21 @@ export async function createServer(options = {}) {
     const hostedHtml = standaloneHtml
         .replace("connect-src 'none'", "connect-src 'self' ws: wss:")
         .replace('Sem contas, nuvem ou telemetria.', 'Local-first, com colaboração opcional e sem telemetria.');
+    const hashes = [...hostedHtml.matchAll(/<(script|style)>([\s\S]*?)<\/\1>/gi)].reduce((result, match) => {
+        result[match[1].toLowerCase()].push(`'sha256-${createHash('sha256').update(match[2]).digest('base64')}'`);
+        return result;
+    }, { script: [], style: [] });
+    const hostedCsp = `default-src 'none'; script-src ${hashes.script.join(' ')}; style-src ${hashes.style.join(' ')}; img-src data: blob:; connect-src 'self' ws: wss:; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; worker-src 'none'`;
+    app.addHook('onSend', async (_request, reply, payload) => {
+        reply.header('content-security-policy', hostedCsp);
+        reply.header('x-content-type-options', 'nosniff');
+        reply.header('referrer-policy', 'no-referrer');
+        reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+        reply.header('x-frame-options', 'DENY');
+        if (config.secureCookies)
+            reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
+        return payload;
+    });
     const editorRoutes = ['/', '/salas', '/salas/nova', '/entrar', '/acesso'];
     for (const route of editorRoutes)
         app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
@@ -155,6 +176,14 @@ export async function createServer(options = {}) {
         return { roomId: result.membership.roomId, actorId: result.membership.actorId, role: result.membership.role };
     });
 
+    app.post('/api/v1/rooms/:roomId/recovery/redeem', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (request, reply) => {
+        requireOrigin(request);
+        const result = rooms.recoverOwner({ roomId: request.params.roomId, recoveryKey: request.body?.recoveryKey, displayName: request.body?.displayName });
+        setSession(reply, result.session.token);
+        closeMatching(request.params.roomId, 4403, 'owner-recovered');
+        return { roomId: result.roomId, actorId: result.actorId, role: 'owner', recoveryKey: result.recoveryKey };
+    });
+
     app.get('/api/v1/rooms', async request => {
         const session = sessionFor(request);
         return { rooms: rooms.listRooms(session.principalId) };
@@ -176,6 +205,11 @@ export async function createServer(options = {}) {
         const session = sessionFor(request);
         const revision = request.params.revision === 'latest' ? null : Number(request.params.revision);
         return rooms.snapshot(request.params.roomId, session.principalId, revision);
+    });
+
+    app.get('/api/v1/rooms/:roomId/operations', async request => {
+        const session = sessionFor(request);
+        return rooms.operationsAfter(request.params.roomId, session.principalId, request.query?.after, request.query?.limit);
     });
 
     app.get('/api/v1/rooms/:roomId/receipts/:opId', async (request, reply) => {
@@ -207,6 +241,11 @@ export async function createServer(options = {}) {
     app.get('/api/v1/rooms/:roomId/activity', async request => {
         const session = sessionFor(request);
         return rooms.activity(request.params.roomId, session.principalId, request.query?.cursor, request.query?.limit);
+    });
+
+    app.get('/api/v1/rooms/:roomId/undo-candidate', async request => {
+        const session = sessionFor(request);
+        return { candidate: rooms.undoCandidate(request.params.roomId, session.principalId) };
     });
 
     app.patch('/api/v1/rooms/:roomId/members/:membershipId', async request => {
@@ -348,6 +387,16 @@ export async function createServer(options = {}) {
                     }
                     catch (error) {
                         send(socket, { type: 'command.rejected', protocolVersion: PROTOCOL_VERSION, opId: message.opId, code: error.code || 'INTERNAL_ERROR', message: error.code ? error.message : 'A alteração não foi salva.', ...(error.details ? { details: error.details } : {}) });
+                    }
+                    return;
+                }
+                if (message.type === 'undo.submit') {
+                    try {
+                        const accepted = await rooms.submitUndo({ roomId, membership, envelope: message, connectionId, leases });
+                        broadcast(roomId, accepted, item => item.ready);
+                    }
+                    catch (error) {
+                        send(socket, { type: 'command.rejected', protocolVersion: PROTOCOL_VERSION, opId: message.opId, code: error.code || 'INTERNAL_ERROR', message: error.code ? error.message : 'A alteração não foi desfeita.', ...(error.details ? { details: error.details } : {}) });
                     }
                     return;
                 }

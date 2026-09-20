@@ -88,6 +88,20 @@
         "viewId": { "type": "string", "maxLength": 160 },
         "projection": { "enum": ["2d", "3d"] }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "protocolVersion", "opId", "targetOpId", "roomEpoch", "baseRevision", "lease"],
+      "properties": {
+        "type": { "const": "undo.submit" },
+        "protocolVersion": { "const": 1 },
+        "opId": { "type": "string", "minLength": 8, "maxLength": 200 },
+        "targetOpId": { "type": "string", "minLength": 8, "maxLength": 200 },
+        "roomEpoch": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "baseRevision": { "type": "integer", "minimum": 0 },
+        "lease": { "$ref": "#/$defs/lease" }
+      }
     }
   ],
   "$defs": {

@@ -5515,8 +5515,8 @@ class HexMapApp {
         this.drawAll();
         this.room = new room_adapter_js_1.RoomAdapter(roomId, {
             onState: state => { this.roomState = state; this.renderHeader(); this.renderTools(); this.renderInspector(); this.renderStatus(); },
-            onSnapshot: (project, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'syncing' }; this.store.replace(project); requestAnimationFrame(() => { draft ? this.restoreRoomDraft(draft) : this.fit(); }); },
-            onAccepted: (project, _event, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'ready' }; this.store.replace(project); if (draft)
+            onSnapshot: (project, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'syncing' }; this.store.replace(this.roomProject(project)); requestAnimationFrame(() => { draft ? this.restoreRoomDraft(draft) : this.fit(); }); },
+            onAccepted: (project, _event, info) => { const draft = this.captureRoomDraft(); this.roomState = { ...info, state: 'ready' }; this.store.replace(this.roomProject(project)); if (draft)
                 requestAnimationFrame(() => this.restoreRoomDraft(draft)); },
             onPresence: participants => { this.participants = participants; this.renderStatus(); void this.loadRoomParticipants(); },
             onError: error => this.fail(error),
@@ -5540,6 +5540,14 @@ class HexMapApp {
             }
             await this.loadRoomParticipants();
             this.room.updatePresence(this.ui.selected, this.v.id, this.ui.projection);
+            try {
+                const recoveryKey = sessionStorage.getItem(`hexmap-recovery:${roomId}`);
+                if (recoveryKey) {
+                    sessionStorage.removeItem(`hexmap-recovery:${roomId}`);
+                    this.showRecoveryKey(recoveryKey);
+                }
+            }
+            catch { }
         }
         catch (error) {
             this.room = null;
@@ -5615,6 +5623,18 @@ class HexMapApp {
         this.renderHeader();
         this.renderStatus();
         return result.participants;
+    }
+    showRecoveryKey(recoveryKey) {
+        this.currentRecoveryKey = recoveryKey;
+        this.dialog('Guarde a chave de recuperação', `<p class="dialog-intro">Esta chave devolve a responsabilidade da sala em outro navegador. Ela só aparece agora; o servidor guarda apenas seu hash.</p><div class="inspect-path" id="recovery-key">${(0, util_js_1.esc)(recoveryKey)}</div><div class="notice danger"><strong>Quem possuir esta chave poderá assumir a sala.</strong> Guarde-a fora do navegador e não a envie junto com convites.</div>`, { kind: 'recovery-key', eyebrow: 'Recuperação do responsável', footer: `${btn('copy-recovery-key', 'Copiar chave', 'connect', 'secondary')}${btn('download-recovery-key', 'Salvar arquivo', 'download', 'primary')}` });
+    }
+    roomProject(project) {
+        const local = (0, util_js_1.clone)(project);
+        if (this.roomViewId && local.views.some(view => view.id === this.roomViewId))
+            local.activeView = this.roomViewId;
+        else
+            this.roomViewId = local.activeView;
+        return local;
     }
     captureRoomDraft() {
         const form = $('#content-form[data-dirty="true"]');
@@ -5695,7 +5715,7 @@ class HexMapApp {
             const people = participants.map(person => `<div class="registry-row"><div><strong><i class="participant-dot" style="background:${(0, util_js_1.esc)(person.color)}"></i>${(0, util_js_1.esc)(person.displayName)}</strong><small>${(0, util_js_1.esc)(roleName[person.role])} · ${live.has(person.actorId) ? 'presente agora' : 'ausente'}</small></div>${manage && person.role !== 'owner' ? `${btn('member-role', person.role === 'editor' ? 'Tornar leitor' : 'Tornar editor', '', 'small secondary', `data-member="${(0, util_js_1.esc)(person.membershipId)}" data-role="${person.role === 'editor' ? 'reader' : 'editor'}"`)}${btn('member-revoke', 'Revogar', '', 'small quiet', `data-member="${(0, util_js_1.esc)(person.membershipId)}"`)}` : ''}</div>`).join('');
             const events = activity.items.map(item => `<div class="diagnostic-item"><strong>${(0, util_js_1.esc)(item.displayName)} · revisão ${item.revision}</strong><p>${(0, util_js_1.esc)(item.label)}</p><small>${(0, util_js_1.esc)(new Date(item.committedAt).toLocaleString('pt-BR'))}</small></div>`).join('') || '<p class="fine-print">A sala ainda não possui ações confirmadas.</p>';
             const management = manage ? `<h3 class="section-title">Gestão da sala</h3><div class="file-actions">${fileAction(this.roomState?.state === 'archived' ? 'room-reopen' : 'room-archive', this.roomState?.state === 'archived' ? 'Reabrir sala' : 'Arquivar sala', this.roomState?.state === 'archived' ? 'Voltar a aceitar edições.' : 'Tornar a sala somente leitura sem apagar conteúdo.', 'folder')}${fileAction('room-delete-dialog', 'Excluir sala', 'Bloqueia acessos imediatamente e agenda remoção dos dados ativos.', 'trash')}</div>` : `<div class="file-actions">${fileAction('room-leave', 'Sair da sala', 'Encerra seu acesso sem apagar a sala.', 'arrow')}</div>`;
-            this.dialog('Participantes e atividade', `<div class="registry-list">${people}</div><h3 class="section-title">Atividade recente</h3>${events}${management}<p class="fine-print">A atividade registra ações semânticas confirmadas; não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: `${participants.length} participante(s) · revisão ${this.room.revision}`, className: 'wide-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
+            this.dialog('Participantes e atividade', `<div class="registry-list">${people}</div><h3 class="section-title">Atividade recente</h3>${events}<div style="margin-top:14px">${this.room.role === 'reader' ? '' : btn('room-undo', 'Desfazer minha última ação compatível', 'undo', 'secondary')}</div>${management}<p class="fine-print">A atividade registra ações semânticas confirmadas; não mede tempo online, digitação ou produtividade.</p>`, { kind: 'participants', eyebrow: `${participants.length} participante(s) · revisão ${this.room.revision}`, className: 'wide-dialog', footer: `${btn('room-export', 'Exportar cópia local', 'download', 'secondary')}${btn('close-dialog', 'Voltar', '', 'primary')}` });
         }
         catch (error) {
             this.fail(error);
@@ -5716,6 +5736,19 @@ class HexMapApp {
                 throw new util_js_1.HexmapError('EXPORT_FAILED', 'A exportação não pôde ser baixada.');
             (0, util_js_1.fileDownload)(exported.filename, await response.blob(), 'application/zip');
             this.toast(`Cópia independente da revisão ${exported.revision} preparada. Alterações nela não retornam à sala.`, 'success', 8000);
+        }
+        catch (error) {
+            this.fail(error);
+        }
+    }
+    async undoRoom() {
+        if (!this.room)
+            return;
+        try {
+            const result = await this.room.undo();
+            this.toast(result.label || 'Ação desfeita.', 'success');
+            if (this.ui.modal === 'participants')
+                await this.openParticipants();
         }
         catch (error) {
             this.fail(error);
@@ -6145,7 +6178,14 @@ class HexMapApp {
             return;
         this.cancelTransient(false);
         this.ui.focusGroup = null;
-        this.mutate('Trocar leitura', p => p.activeView = id);
+        if (this.room) {
+            this.roomViewId = id;
+            this.store.project.activeView = id;
+            this.drawAll();
+            this.room.updatePresence(this.ui.selected, id, this.ui.projection);
+        }
+        else
+            this.mutate('Trocar leitura', p => p.activeView = id);
         const vp = this.v.viewport;
         if (vp?.zoom && !(vp.x === 0 && vp.y === 0 && vp.zoom === 1)) {
             this.camera = (0, util_js_1.clone)(vp);
@@ -6198,9 +6238,19 @@ class HexMapApp {
                     this.toast('Link de convite copiado.', 'success');
                     return;
                 }
+                case 'copy-recovery-key':
+                    await navigator.clipboard.writeText(this.currentRecoveryKey || '');
+                    this.toast('Chave de recuperação copiada.', 'success');
+                    return;
+                case 'download-recovery-key':
+                    (0, util_js_1.fileDownload)(`hexmap-recuperacao-${this.room.roomId}.txt`, `Sala: ${this.room.roomId}\nChave de recuperação: ${this.currentRecoveryKey}\n`, 'text/plain;charset=utf-8');
+                    this.currentRecoveryKey = null;
+                    this.closeDialog();
+                    return;
                 case 'redeem-invite': return this.redeemInvite();
                 case 'redeem-grant': return this.redeemGrant();
                 case 'room-export': return this.exportRoom();
+                case 'room-undo': return this.undoRoom();
                 case 'member-role': return this.changeMember(b.dataset.member, b.dataset.role, false);
                 case 'member-revoke': return this.changeMember(b.dataset.member, null, true);
                 case 'room-archive': return this.changeRoomState('archive');
@@ -6215,14 +6265,14 @@ class HexMapApp {
                 case 'save': return this.saveProject();
                 case 'undo':
                     if (this.room)
-                        return this.toast('O undo compartilhado será habilitado após a cobertura de todos os comandos.', 'info');
+                        return this.undoRoom();
                     if (this.editingDirty)
                         return this.toast('Aplique ou cancele o formulário antes de desfazer.', 'info');
                     this.store.undo();
                     return;
                 case 'redo':
                     if (this.room)
-                        return this.toast('O redo compartilhado será habilitado após a cobertura de todos os comandos.', 'info');
+                        return this.undoRoom();
                     if (this.editingDirty)
                         return this.toast('Aplique ou cancele o formulário antes de refazer.', 'info');
                     this.store.redo();
@@ -6784,7 +6834,7 @@ class HexMapApp {
         if (mod && e.key.toLowerCase() === 'z' && !input && !this.ui.presentation) {
             e.preventDefault();
             if (this.room)
-                return this.toast('O histórico da sala usa operações confirmadas; o undo por snapshot local está desativado.', 'info');
+                return this.undoRoom();
             if (this.editingDirty)
                 return this.toast('Aplique ou cancele o formulário antes de desfazer.', 'info');
             e.shiftKey ? this.store.redo() : this.store.undo();
@@ -14624,12 +14674,15 @@ function inverseFor(before, command) {
             : undefined,
         clusters: command.autoGroup ? (0, util_js_1.clone)(before.clusters) : undefined,
         relations: command.autoGroup ? (0, util_js_1.clone)(before.relations) : undefined,
+        clusterTitleId: command.clusterTitle?.id,
         clusterTitle: command.clusterTitle
             ? (0, util_js_1.clone)(view.clusterStyles?.[command.clusterTitle.id]?.title || null)
             : undefined,
     };
 }
 function commandLabel(command) {
+    if (command.name === 'history.undo')
+        return command.label || 'Desfez uma ação';
     if (command.name === 'project.mutate')
         return command.label;
     if (command.name === 'cells.moveAxes')
@@ -15002,6 +15055,8 @@ class RoomAdapter extends EventTarget {
         if (message.type === 'room.changed') {
             this.reconnectAttempt = 0;
             this.notify(message.state === 'active' ? 'ready' : message.state, { revision: message.revision });
+            if (message.state === 'active' && this.pending.size)
+                void this.recoverPending();
             return;
         }
         if (message.type === 'access.changed') {
@@ -15025,8 +15080,19 @@ class RoomAdapter extends EventTarget {
             return;
         }
         if (message.type === 'command.accepted') {
-            if (!message.noop && message.revision !== this.revision + 1)
-                return void this.resync('gap');
+            if (!message.noop && message.revision > this.revision + 1) {
+                await this.resync('gap');
+                await this.recoverPending();
+                return;
+            }
+            if (!message.noop && message.revision <= this.revision) {
+                const repeated = this.pending.get(message.opId);
+                if (repeated) {
+                    this.pending.delete(message.opId);
+                    repeated.resolve(message);
+                }
+                return;
+            }
             if (!message.noop) {
                 this.project = (0, commands_js_1.applyEffects)(this.project, message.effects);
                 this.revision = message.revision;
@@ -15113,6 +15179,28 @@ class RoomAdapter extends EventTarget {
             catch { }
         }
     }
+    async undo() {
+        if (this.state !== 'ready')
+            throw new RoomError('OFFLINE', 'A sala ainda não está pronta para editar.');
+        const { candidate } = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/undo-candidate`);
+        if (!candidate)
+            throw new RoomError('UNDO_EMPTY', 'Nenhuma ação própria pode ser desfeita agora.');
+        const lease = await this.acquire(candidate.leaseResources);
+        const opId = crypto.randomUUID();
+        const envelope = { type: 'undo.submit', protocolVersion: VERSION, opId, targetOpId: candidate.targetOpId, roomEpoch: this.roomEpoch, baseRevision: this.revision, lease };
+        try {
+            return await new Promise((resolve, reject) => {
+                this.pending.set(opId, { resolve, reject, envelope });
+                this.send(envelope);
+            });
+        }
+        finally {
+            try {
+                this.send({ type: 'lease.release', protocolVersion: VERSION, lease });
+            }
+            catch { }
+        }
+    }
     async beginEdit(resources) {
         if (this.state !== 'ready' || !['editor', 'owner'].includes(this.role))
             throw new RoomError('PERMISSION_DENIED', 'A sala não está disponível para edição.');
@@ -15149,7 +15237,7 @@ class RoomAdapter extends EventTarget {
     }
     async resync(reason = 'reconnect') {
         this.notify('syncing', { reason });
-        const snapshot = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/snapshots/${this.revision}`).catch(() => jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/snapshots/latest`));
+        const snapshot = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/snapshots/latest`);
         this.project = snapshot.project;
         this.roomEpoch = snapshot.roomEpoch;
         this.revision = snapshot.revision;
@@ -15157,11 +15245,24 @@ class RoomAdapter extends EventTarget {
         this.callbacks.onSnapshot?.(this.project, this.info());
         this.notify('ready');
     }
+    async recoverPending() {
+        for (const [opId, pending] of [...this.pending]) {
+            try {
+                const receipt = await jsonRequest(`/api/v1/rooms/${encodeURIComponent(this.roomId)}/receipts/${encodeURIComponent(opId)}`);
+                await this.handle(receipt);
+            }
+            catch (error) {
+                if (error.code === 'RECEIPT_MISSING') {
+                    this.pending.delete(opId);
+                    pending.reject(new RoomError('RETRY_REQUIRED', 'A tentativa não chegou ao servidor. Revise o estado atual antes de tentar novamente.'));
+                }
+                else
+                    this.callbacks.onError?.(error);
+            }
+        }
+    }
     async reconnect() {
         await this.endEdit();
-        for (const pending of this.pending.values())
-            pending.reject(new RoomError('CONNECTION_LOST', 'A conexão caiu antes da confirmação. A sala verificará o resultado ao reconectar.'));
-        this.pending.clear();
         while (!this.closed) {
             const seconds = Math.min(15, .5 * 2 ** Math.min(this.reconnectAttempt++, 5));
             this.notify('reconnecting', { retryIn: seconds });

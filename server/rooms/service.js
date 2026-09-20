@@ -1,4 +1,4 @@
-import { applyCommand, commandLabel } from '../../ui-v2/src/commands.js';
+import { applyCommand, commandLabel, mutationEffects } from '../../ui-v2/src/commands.js';
 import { assertProject } from '../../ui-v2/src/core.js';
 import { clone, stableStringify } from '../../ui-v2/src/util.js';
 import { exportBundle } from '../../ui-v2/src/files.js';
@@ -12,10 +12,11 @@ const json = value => JSON.stringify(value);
 const parse = value => JSON.parse(value);
 
 export class RoomService {
-    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10 } = {}) {
+    constructor(db, { now = () => new Date(), maxRoomsPerCreator = 10, maxHistoryBytes = 512 * 1024 * 1024 } = {}) {
         this.db = db;
         this.now = now;
         this.maxRoomsPerCreator = maxRoomsPerCreator;
+        this.maxHistoryBytes = maxHistoryBytes;
         this.queues = new Map();
     }
 
@@ -254,9 +255,27 @@ export class RoomService {
             const stored = this.db.prepare('SELECT * FROM snapshots WHERE room_id = ? AND revision = ?').get(roomId, Number(revision));
             if (!stored)
                 fail('SNAPSHOT_MISSING', 'A revisão solicitada não está disponível.', 404);
-            return { roomEpoch: stored.epoch, revision: stored.revision, project: parse(stored.state_json), hash: stored.state_hash, stamps: this.stamps(roomId) };
+            if (stableHash(stored.state_json) !== stored.state_hash)
+                fail('SNAPSHOT_CORRUPT', 'O snapshot não passou na verificação de integridade.', 500);
+            return { roomEpoch: stored.epoch, revision: stored.revision, project: assertProject(parse(stored.state_json)), hash: stored.state_hash, stamps: this.stamps(roomId) };
         }
-        return { roomEpoch: room.epoch, revision: room.revision, project: parse(room.project_json), hash: stableHash(room.project_json), stamps: this.stamps(roomId) };
+        return { roomEpoch: room.epoch, revision: room.revision, project: assertProject(parse(room.project_json)), hash: stableHash(room.project_json), stamps: this.stamps(roomId) };
+    }
+
+    operationsAfter(roomId, principalId, after = 0, limit = 200) {
+        this.requireMembership(roomId, principalId);
+        const safeLimit = Math.max(1, Math.min(500, Number(limit) || 200));
+        const rows = this.db.prepare(`SELECT r.result_json FROM operations o
+                                     JOIN operation_receipts r ON r.room_id = o.room_id AND r.op_id = o.op_id
+                                     WHERE o.room_id = ? AND o.revision > ? ORDER BY o.revision LIMIT ?`).all(roomId, Number(after) || 0, safeLimit + 1);
+        const events = [];
+        let bytes = 0;
+        for (const row of rows.slice(0, safeLimit)) {
+            bytes += Buffer.byteLength(row.result_json);
+            if (bytes > 2 * 1024 * 1024) break;
+            events.push(parse(row.result_json));
+        }
+        return { events, hasMore: rows.length > events.length, nextRevision: events.at(-1)?.revision ?? (Number(after) || 0) };
     }
 
     stamps(roomId) {
@@ -270,6 +289,34 @@ export class RoomService {
         if (!row || (row.actor_id !== membership.actorId && membership.role !== 'owner'))
             return null;
         return parse(row.result_json);
+    }
+
+    recoverOwner({ roomId, recoveryKey, displayName }) {
+        const now = this.now();
+        const transaction = this.db.transaction(() => {
+            const key = this.db.prepare(`SELECT * FROM recovery_keys WHERE room_id = ? AND token_hash = ? AND revoked_at IS NULL ORDER BY generation DESC LIMIT 1`)
+                .get(roomId, secretHash(recoveryKey));
+            if (!key)
+                fail('RECOVERY_INVALID', 'A chave de recuperação é inválida ou já foi rotacionada.', 403);
+            const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
+            if (!room)
+                fail('ROOM_MISSING', 'Sala não encontrada.', 404);
+            const previousOwner = room.owner_principal_id;
+            const principal = this.createPrincipal(displayName, false);
+            const session = this.createSession(principal.id);
+            const actorId = opaqueId('actor');
+            this.db.prepare('UPDATE recovery_keys SET revoked_at = ? WHERE id = ?').run(iso(now), key.id);
+            this.db.prepare(`UPDATE memberships SET revoked_at = ? WHERE room_id = ? AND role = 'owner' AND revoked_at IS NULL`).run(iso(now), roomId);
+            this.db.prepare(`INSERT INTO memberships(id, room_id, principal_id, actor_id, display_name, color, role, created_at)
+                             VALUES (?, ?, ?, ?, ?, ?, 'owner', ?)`).run(opaqueId('member'), roomId, principal.id, actorId, principal.displayName, COLORS[0], iso(now));
+            this.db.prepare('UPDATE rooms SET owner_principal_id = ?, updated_at = ? WHERE id = ?').run(principal.id, iso(now), roomId);
+            this.db.prepare('UPDATE sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL').run(iso(now), previousOwner);
+            const nextKey = secret();
+            this.db.prepare(`INSERT INTO recovery_keys(id, room_id, token_hash, generation, created_at) VALUES (?, ?, ?, ?, ?)`)
+                .run(opaqueId('recovery'), roomId, secretHash(nextKey), key.generation + 1, iso(now));
+            return { roomId, actorId, session, recoveryKey: nextKey };
+        });
+        return transaction();
     }
 
     participants(roomId, principalId) {
@@ -379,6 +426,118 @@ export class RoomService {
         return { filename: row.filename, revision: row.revision, bytes: row.bytes };
     }
 
+    undoCandidate(roomId, principalId) {
+        const membership = this.requireMembership(roomId, principalId, ['editor', 'owner']);
+        const operations = this.db.prepare(`SELECT * FROM operations WHERE room_id = ? AND actor_id = ? ORDER BY revision DESC LIMIT 80`)
+            .all(roomId, membership.actorId);
+        for (const operation of operations) {
+            const resources = parse(operation.write_set_json);
+            const compatible = resources.every(resource => {
+                const stamp = this.db.prepare('SELECT stamp FROM resource_stamps WHERE room_id = ? AND resource = ?').get(roomId, resource)?.stamp || 0;
+                return stamp === operation.revision;
+            });
+            if (compatible)
+                return { targetOpId: operation.op_id, revision: operation.revision, leaseResources: this.leaseResourcesFor(resources), label: commandLabel(parse(operation.command_json)) };
+        }
+        return null;
+    }
+
+    leaseResourcesFor(resources) {
+        return [...new Set(resources.map(value => {
+            const parts = value.split(':');
+            if (parts[0] === 'view' && parts[2] === 'position' && parts[3]) return `note:${parts[3]}`;
+            if (parts[0] === 'view' && parts[2] === 'cluster-title' && parts[3]) return `cluster:${parts[3]}`;
+            return `${parts[0]}:${parts[1]}`;
+        }))].sort();
+    }
+
+    applyStoredInverse(project, inverse) {
+        if (['project.mutate', 'cells.move', 'cells.moveAxes'].includes(inverse?.name))
+            return applyCommand(project, inverse);
+        if (inverse?.name !== 'positions.restore')
+            fail('UNDO_UNSUPPORTED', 'Esta ação não possui uma reversão compatível.', 409);
+        const next = clone(project);
+        const view = next.views.find(item => item.id === inverse.viewId);
+        if (!view)
+            fail('UNDO_CONFLICT', 'A leitura original não existe mais.', 409);
+        for (const [id, position] of Object.entries(inverse.positions || {}))
+            view.positions[id] = clone(position);
+        for (const [id, fields] of Object.entries(inverse.fields || {})) {
+            const note = next.notes.find(item => item.id === id);
+            if (note) note.fields = clone(fields);
+        }
+        for (const [id, clusterId] of Object.entries(inverse.memberships || {}))
+            clusterId ? next.memberships[id] = clusterId : delete next.memberships[id];
+        if (inverse.clusters) next.clusters = clone(inverse.clusters);
+        if (inverse.relations) next.relations = clone(inverse.relations);
+        if (inverse.clusterTitle !== undefined) {
+            const clusterId = inverse.clusterTitleId;
+            if (!clusterId)
+                fail('UNDO_CONFLICT', 'O grupo original não pode ser identificado.', 409);
+            view.clusterStyles[clusterId] ||= {};
+            if (inverse.clusterTitle) view.clusterStyles[clusterId].title = clone(inverse.clusterTitle);
+            else delete view.clusterStyles[clusterId].title;
+        }
+        assertProject(next);
+        return { nextProject: next, effects: mutationEffects(project, next) };
+    }
+
+    async submitUndo({ roomId, membership, envelope, connectionId, leases }) {
+        return this.enqueue(roomId, () => this.commitUndo({ roomId, membership, envelope, connectionId, leases }));
+    }
+
+    commitUndo({ roomId, membership, envelope, connectionId, leases }) {
+        if (membership.role === 'reader')
+            fail('PERMISSION_DENIED', 'Seu acesso é somente leitura.', 403);
+        const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
+        if (!room || room.state !== 'active')
+            fail('ROOM_ARCHIVED', 'A sala não aceita edições agora.', 409);
+        if (envelope.roomEpoch !== room.epoch)
+            fail('ROOM_EPOCH_MISMATCH', 'A sala foi recuperada; sincronize novamente.', 409);
+        this.assertHistoryCapacity(roomId);
+        const intentHash = stableHash(stableStringify({ actorId: membership.actorId, targetOpId: envelope.targetOpId, roomEpoch: envelope.roomEpoch }));
+        const existing = this.db.prepare('SELECT * FROM operation_receipts WHERE room_id = ? AND op_id = ?').get(roomId, envelope.opId);
+        if (existing) {
+            if (existing.actor_id !== membership.actorId || existing.intent_hash !== intentHash)
+                fail('OP_ID_REUSED', 'Este identificador já foi usado para outra intenção.', 409);
+            return parse(existing.result_json);
+        }
+        const target = this.db.prepare('SELECT * FROM operations WHERE room_id = ? AND op_id = ?').get(roomId, envelope.targetOpId);
+        if (!target || target.actor_id !== membership.actorId)
+            fail('UNDO_TARGET', 'Esta ação não pertence à sua participação.', 403);
+        const resources = parse(target.write_set_json);
+        for (const resource of resources) {
+            const stamp = this.db.prepare('SELECT stamp FROM resource_stamps WHERE room_id = ? AND resource = ?').get(roomId, resource)?.stamp || 0;
+            if (stamp !== target.revision)
+                fail('UNDO_CONFLICT', 'Este aspecto mudou depois da ação e não pode ser desfeito sem sobrescrever outra contribuição.', 409, { resource, expected: target.revision, current: stamp });
+        }
+        leases.validate({ roomId, actorId: membership.actorId, connectionId, proof: envelope.lease, resources: this.leaseResourcesFor(resources) });
+        const project = parse(room.project_json);
+        const inverse = parse(target.inverse_json);
+        const execution = this.applyStoredInverse(project, inverse);
+        const revision = room.revision + 1;
+        const committedAt = iso(this.now());
+        const command = { name: 'history.undo', targetOpId: target.op_id, label: `Desfez: ${commandLabel(parse(target.command_json))}` };
+        const stamped = resources.map(resource => ({ resource, stamp: revision }));
+        const result = { type: 'command.accepted', protocolVersion: 1, roomEpoch: room.epoch, revision, opId: envelope.opId, actorId: membership.actorId, committedAt, label: command.label, effects: execution.effects, stamps: stamped, undoOf: target.op_id };
+        const stateJson = json(execution.nextProject);
+        const transaction = this.db.transaction(() => {
+            this.db.prepare('UPDATE rooms SET revision = ?, project_json = ?, updated_at = ? WHERE id = ?').run(revision, stateJson, committedAt, roomId);
+            this.db.prepare(`INSERT INTO operations(room_id, revision, op_id, actor_id, command_json, effects_json, inverse_json, read_set_json, write_set_json, committed_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(roomId, revision, envelope.opId, membership.actorId, json(command), json(execution.effects), target.command_json, json(resources), json(resources), committedAt);
+            this.db.prepare(`INSERT INTO operation_receipts(room_id, op_id, actor_id, intent_hash, status, result_json, created_at)
+                             VALUES (?, ?, ?, ?, 'accepted', ?, ?)`).run(roomId, envelope.opId, membership.actorId, intentHash, json(result), committedAt);
+            const stamp = this.db.prepare(`INSERT INTO resource_stamps(room_id, resource, stamp, exists_flag) VALUES (?, ?, ?, 1)
+                                           ON CONFLICT(room_id, resource) DO UPDATE SET stamp = excluded.stamp, exists_flag = 1`);
+            for (const resource of resources) stamp.run(roomId, resource, revision);
+            this.db.prepare(`INSERT INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
+                             VALUES (?, ?, ?, 1, ?, ?, ?)`).run(roomId, revision, room.epoch, stateJson, stableHash(stateJson), committedAt);
+            this.pruneSnapshots(roomId);
+        });
+        transaction();
+        return result;
+    }
+
     async enqueue(roomId, task) {
         const previous = this.queues.get(roomId) || Promise.resolve();
         const current = previous.catch(() => undefined).then(task);
@@ -390,6 +549,24 @@ export class RoomService {
             if (this.queues.get(roomId) === current)
                 this.queues.delete(roomId);
         }
+    }
+
+    historyBytes(roomId) {
+        const row = this.db.prepare(`SELECT COALESCE(SUM(length(command_json) + length(effects_json) + length(COALESCE(inverse_json,'')) + length(read_set_json) + length(write_set_json)), 0) AS bytes
+                                     FROM operations WHERE room_id = ?`).get(roomId);
+        return Number(row.bytes) || 0;
+    }
+
+    assertHistoryCapacity(roomId) {
+        if (this.historyBytes(roomId) >= this.maxHistoryBytes)
+            fail('HISTORY_QUOTA', 'A sala atingiu o limite de histórico. Leitura e exportação continuam disponíveis, mas novas escritas estão pausadas.', 507);
+    }
+
+    pruneSnapshots(roomId) {
+        this.db.prepare(`DELETE FROM snapshots
+                         WHERE room_id = ? AND revision != 0 AND revision % 100 != 0
+                           AND revision NOT IN (SELECT revision FROM snapshots WHERE room_id = ? ORDER BY revision DESC LIMIT 3)`)
+            .run(roomId, roomId);
     }
 
     async submitCommand({ roomId, membership, envelope, connectionId, leases }) {
@@ -404,6 +581,7 @@ export class RoomService {
         const room = this.db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL').get(roomId);
         if (!room)
             fail('ROOM_MISSING', 'Sala não encontrada.', 404);
+        this.assertHistoryCapacity(roomId);
         if (envelope.roomEpoch !== room.epoch)
             fail('ROOM_EPOCH_MISMATCH', 'A sala foi recuperada; sincronize novamente antes de editar.', 409);
         if (envelope.baseRevision > room.revision)
@@ -462,8 +640,9 @@ export class RoomService {
             for (const resource of execution.writeSet)
                 stamp.run(roomId, resource, revision);
             this.db.prepare(`INSERT INTO snapshots(room_id, revision, epoch, schema_version, state_json, state_hash, created_at)
-                             VALUES (?, ?, ?, 1, ?, ?, ?)`)
+                             VALUES (?, ?, ?, 1, ?, ?, ?)`) 
                 .run(roomId, revision, room.epoch, stateJson, stableHash(stateJson), committedAt);
+            this.pruneSnapshots(roomId);
         });
         transaction();
         return result;
