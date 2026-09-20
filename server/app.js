@@ -42,6 +42,7 @@ export async function createServer(options = {}) {
     const rooms = new RoomService(db, options.serviceOptions);
     const leases = new LeaseManager(options.leaseOptions);
     const connections = new Map();
+    const presenceTimers = new Map();
 
     await app.register(cookie);
     await app.register(rateLimit, { global: false, max: 60, timeWindow: '1 minute' });
@@ -86,15 +87,41 @@ export async function createServer(options = {}) {
         return connections.get(roomId);
     }
 
-    function send(socket, message) {
-        if (socket.readyState === 1)
-            socket.send(JSON.stringify(message));
+    function send(socket, message, { ephemeral = false } = {}) {
+        if (socket.readyState !== 1)
+            return;
+        if (ephemeral && socket.bufferedAmount > 1024 * 1024)
+            return;
+        if (!ephemeral && socket.bufferedAmount > 32 * 1024 * 1024) {
+            socket.close(1013, 'resync-required');
+            return;
+        }
+        socket.send(JSON.stringify(message));
     }
 
-    function broadcast(roomId, message, predicate = () => true) {
+    function broadcast(roomId, message, predicate = () => true, options = {}) {
         for (const connection of roomConnections(roomId))
             if (predicate(connection))
-                send(connection.socket, message);
+                send(connection.socket, message, options);
+    }
+
+    function schedulePresence(roomId) {
+        if (presenceTimers.has(roomId))
+            return;
+        const timer = setTimeout(() => {
+            presenceTimers.delete(roomId);
+            const consolidated = new Map();
+            for (const connection of roomConnections(roomId)) {
+                if (!connection.presence) continue;
+                const current = consolidated.get(connection.presence.actorId);
+                consolidated.set(connection.presence.actorId, current
+                    ? { ...connection.presence, tabs: current.tabs + 1 }
+                    : { ...connection.presence, tabs: 1 });
+            }
+            broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...consolidated.values()] }, () => true, { ephemeral: true });
+        }, 100);
+        timer.unref?.();
+        presenceTimers.set(roomId, timer);
     }
 
     function closeMatching(roomId, code, reason, predicate = () => true) {
@@ -377,7 +404,7 @@ export async function createServer(options = {}) {
                 }
                 if (message.type === 'presence.update') {
                     connection.presence = { actorId: membership.actorId, displayName: membership.displayName, color: membership.color, selectedIds: message.selectedIds, viewId: message.viewId, projection: message.projection || '2d' };
-                    broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...roomSet].filter(item => item.presence).map(item => item.presence) });
+                    schedulePresence(roomId);
                     return;
                 }
                 if (message.type === 'command.submit') {
@@ -410,13 +437,16 @@ export async function createServer(options = {}) {
         socket.on('close', () => {
             leases.releaseConnection(roomId, connectionId);
             roomSet.delete(connection);
-            broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...roomSet].filter(item => item.presence).map(item => item.presence) });
+            schedulePresence(roomId);
             if (!roomSet.size)
                 connections.delete(roomId);
         });
     });
 
     app.addHook('onClose', async () => {
+        for (const timer of presenceTimers.values())
+            clearTimeout(timer);
+        presenceTimers.clear();
         for (const room of connections.values())
             for (const connection of room)
                 connection.socket.close(1012, 'server.draining');

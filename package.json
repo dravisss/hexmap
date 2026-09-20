@@ -28,7 +28,8 @@
     "server:backup": "node server/admin.js backup",
     "server:restore": "node server/admin.js restore",
     "test:server": "node --test tests/server/*.test.mjs",
-    "test:collaboration-browser": "python3 tests/server/browser_flow.py"
+    "test:collaboration-browser": "python3 tests/server/browser_flow.py",
+    "test:load-collaboration": "node tests/load/collaboration-load.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.2",
