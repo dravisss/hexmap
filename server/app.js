@@ -119,7 +119,7 @@ export async function createServer(options = {}) {
                     : { ...connection.presence, tabs: 1 });
             }
             broadcast(roomId, { type: 'presence.changed', protocolVersion: PROTOCOL_VERSION, participants: [...consolidated.values()] }, () => true, { ephemeral: true });
-        }, 100);
+        }, roomConnections(roomId).size >= 10 ? 250 : 100);
         timer.unref?.();
         presenceTimers.set(roomId, timer);
     }
