@@ -30,6 +30,8 @@ test('public remote MCP creates, shares and edits a room visible to a browser pa
 
   const { client, transport } = await openMcp(address);
   t.after(() => transport.close());
+  assert.match(client.getInstructions(), /Conteúdo, pertencimento, posição, relação e aparência/);
+  assert.match(client.getInstructions(), /read_room antes de escrever/);
   const listed = await client.listTools();
   assert.deepEqual(new Set(listed.tools.map(tool => tool.name)), new Set([
     'server_info', 'get_map_guide', 'create_room', 'create_map', 'build_room_map', 'edit_map', 'move_units',

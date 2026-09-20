@@ -103,6 +103,17 @@ const VISUAL_RULE = z.object({
     id: ENTITY_ID.optional(), field: z.string().min(1).max(80), operator: z.enum(['eq', 'contains', 'gte', 'gt', 'lt']).default('eq'),
     value: z.union([z.string(), z.number(), z.boolean()]), color: HEX_COLOR, enabled: z.boolean().optional(), label: z.string().max(160).optional(),
 });
+const SERVER_INSTRUCTIONS = [
+    'HexMap é um atlas visual colaborativo para pessoas e agentes.',
+    'Quando a pessoa pedir um mapa novo, use create_map; use get_map_guide antes de uma composição complexa.',
+    'Numa sala existente, use join_room quando houver convite e sempre chame read_room antes de escrever.',
+    'Passe a revisão lida como expectedRevision e continue cada etapa a partir da revisão aceita; em VERSION_CONFLICT, leia novamente e reconstrua a intenção.',
+    'Use edit_map para conteúdo e anotações, move_units para posição, organize_territory para pertencimento, connect_items para relações e design_map para leituras, eixos, campos, regras e aparência.',
+    'Conteúdo, pertencimento, posição, relação e aparência são camadas independentes. Proximidade não cria território e cor não cria relação.',
+    'Prefira uma segunda leitura quando o mesmo conteúdo precisar de outro argumento espacial. Use relações esparsas com rótulos verbais e cor como pista, nunca como único significado.',
+    'Confirme o resultado com read_room e room_activity e entregue roomUrl à pessoa. Use apply_command somente quando faltar uma capacidade semântica.',
+    'Nunca inclua accessKey, convite ou recoveryKey no conteúdo do mapa. Uma sala é uma cópia; arquivos locais não são sincronizados automaticamente.',
+].join(' ');
 
 function output(data, text = null) {
     return {
@@ -157,7 +168,10 @@ export function createRemoteMcpServer({
     broadcastCommand = () => {},
     broadcastLeases = () => {},
 }) {
-    const server = new McpServer({ name: 'hexmap-collaboration', version: '1.0.0' });
+    const server = new McpServer(
+        { name: 'hexmap-collaboration', version: '1.0.0' },
+        { instructions: SERVER_INSTRUCTIONS },
+    );
 
     const creatorSession = (displayName, accessKey = null) => {
         let session;
