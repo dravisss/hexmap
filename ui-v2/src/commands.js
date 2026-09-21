@@ -115,6 +115,7 @@ function changedEffects(before, after, command) {
     for (const id of command.ids) {
         readSet.add(resource('note', id, 'existence'));
         readSet.add(resource('view', command.viewId, 'position', id));
+        if (command.autoGroup) readSet.add(resource('note', id, 'membership'));
     }
 
     for (const id of noteIds) {
@@ -165,7 +166,7 @@ function changedEffects(before, after, command) {
     return { effects, readSet: [...readSet].sort(), writeSet: [...writeSet].sort() };
 }
 
-function inverseFor(before, command) {
+function inverseFor(before, command, after = null) {
     const view = before.views.find(item => item.id === command.viewId);
     return {
         name: 'positions.restore',
@@ -174,11 +175,13 @@ function inverseFor(before, command) {
         fields: command.name === 'cells.moveAxes'
             ? Object.fromEntries(command.ids.map(id => [id, clone(getNote(before, id)?.fields || {})]))
             : undefined,
-        memberships: command.autoGroup
-            ? Object.fromEntries(before.notes.map(note => [note.id, before.memberships[note.id] || null]))
+        memberships: command.autoGroup && after
+            ? Object.fromEntries(command.ids.filter(id => (before.memberships[id] || null) !== (after.memberships[id] || null)).map(id => [id, before.memberships[id] || null]))
             : undefined,
-        clusters: command.autoGroup ? clone(before.clusters) : undefined,
-        relations: command.autoGroup ? clone(before.relations) : undefined,
+        // Spatial transfer no longer merges/removes registries. Undo must not
+        // overwrite other participants' unrelated groups or relationships.
+        clusters: undefined,
+        relations: undefined,
         clusterTitleId: command.clusterTitle?.id,
         clusterTitle: command.clusterTitle
             ? clone(view.clusterStyles?.[command.clusterTitle.id]?.title || null)
@@ -320,7 +323,7 @@ export function applyCommand(project, input, context = {}) {
         readSet: changes.readSet,
         writeSet: changes.writeSet,
         leaseResources: command.ids.map(id => resource('note', id)),
-        inverseCandidate: inverseFor(before, command),
+        inverseCandidate: inverseFor(before, command, nextProject),
         diagnostics: [],
         label: commandLabel(command),
         context: {

@@ -1,5 +1,7 @@
 import { activeView, allCells, members, cellPosition, effectiveRelationStyle } from './core.js';
 import { clamp } from './util.js';
+import { territoryLoops, pointInPolygon } from './territory.js';
+import { routeDetour, routeSample, distanceToSegment, SegmentIndex } from './routing-support.js';
 export const HEX = 62;
 export const SQRT3 = Math.sqrt(3);
 export function axialToPixel(q, r) { return { x: HEX * SQRT3 * (q + r / 2), y: HEX * 1.5 * r }; }
@@ -22,31 +24,8 @@ export function roundPath(points, r = 10) { if (points.length < 3)
     const p1 = { x: cur.x + (prev.x - cur.x) * rr / a, y: cur.y + (prev.y - cur.y) * rr / a }, p2 = { x: cur.x + (next.x - cur.x) * rr / b, y: cur.y + (next.y - cur.y) * rr / b };
     d += `${i ? 'L' : 'M'}${p1.x},${p1.y}Q${cur.x},${cur.y} ${p2.x},${p2.y}`;
 } return d + 'Z'; }
-/** Union boundary of the actual axial cells; disconnected pieces stay disconnected. */
-export function membrane(cells) { const key = p => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`; const edges = new Map(); for (const c of cells) {
-    const points = hexPoints(c.px, c.py);
-    for (let i = 0; i < 6; i++) {
-        const a = points[i], b = points[(i + 1) % 6], ka = key(a), kb = key(b);
-        const k = [ka, kb].sort().join('|');
-        if (edges.has(k))
-            edges.delete(k);
-        else
-            edges.set(k, { a, b, ka, kb });
-    }
-} const byStart = new Map(); for (const e of edges.values())
-    byStart.set(e.ka, e); const remaining = new Set(edges.values()), loops = []; while (remaining.size) {
-    const start = remaining.values().next().value;
-    const pts = [];
-    let e = start;
-    let guard = 0;
-    while (e && remaining.has(e) && guard++ < 100000) {
-        pts.push(e.a);
-        remaining.delete(e);
-        e = byStart.get(e.kb);
-    }
-    if (pts.length >= 3)
-        loops.push(pts);
-} return loops.map(poly => { const expanded = poly.map((cur, i) => { const prev = poly[(i + poly.length - 1) % poly.length], next = poly[(i + 1) % poly.length]; const n1 = { x: cur.y - prev.y, y: prev.x - cur.x }, n2 = { x: next.y - cur.y, y: cur.x - next.x }; const a = Math.hypot(n1.x, n1.y), b = Math.hypot(n2.x, n2.y); let nx = n1.x / a + n2.x / b, ny = n1.y / a + n2.y / b; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; return { x: cur.x + nx * 12, y: cur.y + ny * 12 }; }); return { points: expanded, path: roundPath(expanded, 13) }; }); }
+/** Rounded shells stay separate for disconnected components, including holes. */
+export const membrane = territoryLoops;
 export function prepareScene(p, v = activeView(p)) {
     const cells = allCells(p, v).map(c => { const pt = v.grammar === 'axes' ? { x: (c.x - .5) * 1280, y: (.5 - c.y) * 780 } : axialToPixel(c.q, c.r); return { ...c, px: pt.x, py: pt.y, box: { x: pt.x - HEX * .87, y: pt.y - HEX, width: HEX * 1.74, height: HEX * 2 } }; });
     const cellMap = new Map(cells.map(c => [c.id, c]));
@@ -74,7 +53,7 @@ export function prepareScene(p, v = activeView(p)) {
             titles.push(title);
             g.titleBox = box;
         }
-    const points = [...cells.flatMap(c => hexPoints(c.px, c.py)), ...titles.flatMap(t => rectPoints(t.box)), ...annotations.flatMap(a => rectPoints(a.box))];
+    const points = [...cells.flatMap(c => hexPoints(c.px, c.py)), ...groups.flatMap(g => g.loops.flatMap(loop => loop.points)), ...titles.flatMap(t => rectPoints(t.box)), ...annotations.flatMap(a => rectPoints(a.box))];
     if (v.grammar === 'axes')
         points.push({ x: -730, y: -480 }, { x: 730, y: 490 });
     return { cells, cellMap, groups, groupMap, titles, annotations, box: bounds(points, 45), view: v, project: p };
@@ -82,24 +61,30 @@ export function prepareScene(p, v = activeView(p)) {
 function endpoint(scene, ep, towards) { if (ep.type === 'hex') {
     const c = scene.cellMap.get(ep.id);
     return c ? { x: c.px, y: c.py, radius: HEX - 3, ep } : null;
-} const g = scene.groupMap.get(ep.id); if (!g || !g.cells.length)
-    return null; const dx = towards.x - g.center.x, dy = towards.y - g.center.y; let chosen = g.cells[0], best = -Infinity; for (const c of g.cells) {
-    const val = c.px * dx + c.py * dy;
-    if (val > best) {
-        best = val;
-        chosen = c;
-    }
-} return { x: chosen.px, y: chosen.py, radius: HEX + 13, ep }; }
+} const g = scene.groupMap.get(ep.id); if (!g || !g.cells.length) return null;
+    // Cluster edges attach to the actual drawn shell, never a member hexagon.
+    const loops = g.loops.length ? g.loops : territoryLoops(g.cells);
+    const loop = [...loops].sort((a, b) => Math.hypot(a.center.x - towards.x, a.center.y - towards.y) - Math.hypot(b.center.x - towards.x, b.center.y - towards.y))[0];
+    return loop ? { ...loop.center, polygon: loop.outline, radius: 0, ep } : null;
+}
 function epCenter(scene, ep) { const obj = ep.type === 'hex' ? scene.cellMap.get(ep.id) : scene.groupMap.get(ep.id); return obj ? (ep.type === 'hex' ? { x: obj.px, y: obj.py } : obj.center) : null; }
 export function segmentIntersection(a, b, c, d) { const dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y; const den = dx * ey - dy * ex; if (Math.abs(den) < 1e-7)
     return null; const t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, u = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { x: a.x + t * dx, y: a.y + t * dy, t } : null; }
-function anchor(e, t) { const points = hexPoints(e.x, e.y, e.radius); const end = { x: e.x + (t.x - e.x) * 1000, y: e.y + (t.y - e.y) * 1000 }; let nearest = null; for (let i = 0; i < 6; i++) {
-    const a = segmentIntersection(e, end, points[i], points[(i + 1) % 6]);
+function anchor(e, t) { const points = e.polygon || hexPoints(e.x, e.y, e.radius); const end = { x: e.x + (t.x - e.x) * 1000, y: e.y + (t.y - e.y) * 1000 }; let nearest = null; for (let i = 0; i < points.length; i++) {
+    const a = segmentIntersection(e, end, points[i], points[(i + 1) % points.length]);
     if (a && (!nearest || a.t < nearest.t))
         nearest = a;
 } return nearest ? { x: nearest.x, y: nearest.y } : { x: e.x, y: e.y }; }
 export function bezier(a, c1, c2, b, t) { const u = 1 - t; return { x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x, y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y }; }
-function routeCandidate(start, end, bend, advance, manual) { const dx = end.x - start.x, dy = end.y - start.y, len = Math.hypot(dx, dy) || 1, normal = { x: -dy / len, y: dx / len }; const offset = bend * Math.min(len, 620); const mx = (start.x + end.x) / 2, my = (start.y + end.y) / 2; const handle = manual || { x: mx + normal.x * offset, y: my + normal.y * offset }; const c1 = { x: start.x + dx * advance + (handle.x - mx), y: start.y + dy * advance + (handle.y - my) }, c2 = { x: end.x - dx * advance + (handle.x - mx), y: end.y - dy * advance + (handle.y - my) }; const a = anchor(start, c1), b = anchor(end, c2); return { a, b, c1, c2, handle, bend, advance, points: Array.from({ length: 29 }, (_, i) => bezier(a, c1, c2, b, i / 28)), d: `M${a.x},${a.y}C${c1.x},${c1.y} ${c2.x},${c2.y} ${b.x},${b.y}` }; }
+function routeCandidate(start, end, bend, advance, manual) { const dx = end.x - start.x, dy = end.y - start.y, len = Math.hypot(dx, dy) || 1, normal = { x: -dy / len, y: dx / len }; const offset = bend * Math.min(len, 620); const mx = (start.x + end.x) / 2, my = (start.y + end.y) / 2; const handle = manual || { x: mx + normal.x * offset, y: my + normal.y * offset }; const c1 = { x: start.x + dx * advance + (handle.x - mx), y: start.y + dy * advance + (handle.y - my) }, c2 = { x: end.x - dx * advance + (handle.x - mx), y: end.y - dy * advance + (handle.y - my) }; const a = anchor(start, c1), b = anchor(end, c2); return { a, b, c1, c2, handle, bend, advance, points: Array.from({ length: Math.max(25, Math.min(97, Math.ceil(len / 18) + 1)) }, (_, i) => bezier(a, c1, c2, b, i / (Math.max(25, Math.min(97, Math.ceil(len / 18) + 1)) - 1))), d: `M${a.x},${a.y}C${c1.x},${c1.y} ${c2.x},${c2.y} ${b.x},${b.y}` }; }
+export function connectionGuide(scene, from, cursor, to = null) {
+    const destination = to ? epCenter(scene, to) : cursor;
+    if (!destination) return null;
+    const start = endpoint(scene, from, destination);
+    const end = to ? endpoint(scene, to, start || destination) : { ...destination, radius: 0 };
+    if (!start || !end) return null;
+    return routeCandidate(start, end, .12, .35);
+}
 function obstaclesIndex(scene) { const bins = new Map(), size = HEX * 2.4; for (const cell of scene.cells) {
     const x = Math.floor(cell.px / size), y = Math.floor(cell.py / size);
     const key = `${x},${y}`;
@@ -110,8 +95,13 @@ function obstaclesIndex(scene) { const bins = new Map(), size = HEX * 2.4; for (
         for (let dy = -1; dy <= 1; dy++)
             a.push(...bins.get(`${x + dx},${y + dy}`) || []); return a; } }; }
 export function routeRelations(scene, relations = scene.project.relations, cache = new Map()) {
-    const out = [], obs = obstaclesIndex(scene), extra = [...scene.titles.map(t => t.box), ...scene.annotations.map(a => a.box)];
-    for (const rel of relations) {
+    const out = [], obs = obstaclesIndex(scene), segments = new SegmentIndex(), extra = [...scene.titles.map(t => t.box), ...scene.annotations.map(a => a.box)];
+    // Reserve manual routes first; stable IDs make parallel lanes deterministic.
+    const ordered = [...relations].sort((a, b) => {
+        const mode = r => scene.view.relationStyles[r.id]?.routing?.mode || r.routing?.mode || 'auto';
+        return Number(mode(a) === 'auto') - Number(mode(b) === 'auto') || a.id.localeCompare(b.id);
+    });
+    for (const rel of ordered) {
         const style = scene.view.relationStyles[rel.id] || {};
         if (style.hidden)
             continue;
@@ -139,14 +129,13 @@ export function routeRelations(scene, relations = scene.project.relations, cache
             else if (r.routing.mode === 'assisted')
                 candidates = [routeCandidate(start, end, r.routing.bend ?? .25, r.routing.advance ?? .35)];
             else {
-                const len = Math.hypot(end.x - start.x, end.y - start.y), max = len < 170 ? .22 : 1;
-                for (const bend of [0, .16, -.16, .32, -.32, .52, -.52, .78, -.78])
-                    for (const advance of [.32, .52])
-                        candidates.push(routeCandidate(start, end, clamp(bend, -max, max), advance));
+                const len = Math.hypot(end.x - start.x, end.y - start.y), max = len < 170 ? .32 : 1.8;
+                const bends = [...new Set((relations.length > 150 ? [0, .2, -.2, .45, -.45, .8, -.8, 1.3, -1.3] : [0, .12, -.12, .24, -.24, .42, -.42, .66, -.66, .96, -.96, 1.35, -1.35, 1.8, -1.8]).map(b => clamp(b, -max, max)))];
+                for (const bend of bends) for (const advance of [.3, .5]) candidates.push(routeCandidate(start, end, bend, advance));
             }
             let best = Infinity;
             for (const c of candidates) {
-                let cost = Math.abs(c.bend) * 10;
+                let cost = Math.abs(c.bend) * 12 + c.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - c.points[i].x, p.y - c.points[i].y), 0) * .008;
                 let hardCollisions = 0, crossings = 0;
                 const exempt = new Set([r.from.type === 'hex' ? r.from.id : '', r.to.type === 'hex' ? r.to.id : '']);
                 for (let i = 1; i < c.points.length - 1; i++) {
@@ -169,18 +158,25 @@ export function routeRelations(scene, relations = scene.project.relations, cache
                             hardCollisions++;
                         }
                 }
+                // Other territories are obstacles even in empty spaces between
+                // their cells. Own endpoint territories are exempt from this test.
+                for (const g of scene.groups) {
+                    if ((r.from.type === 'cluster' && r.from.id === g.id) || (r.to.type === 'cluster' && r.to.id === g.id) || g.cells.some(cell => exempt.has(cell.id))) continue;
+                    for (let i = 2; i < c.points.length - 2; i += 3) if (inBox(c.points[i], g.box, 45) && g.loops.some(loop => pointInPolygon(c.points[i], loop.outline))) { cost += 350; hardCollisions++; }
+                }
                 const prev = cache.get(r.id);
-                if (prev)
-                    cost += Math.abs(c.bend - prev.bend) * 5;
-                for (const previous of out.slice(-35)) {
-                    if ([r.from.id, r.to.id].some(id => [previous.from.id, previous.to.id].includes(id)))
-                        continue;
-                    for (let i = 2; i < c.points.length; i += 3)
-                        for (let j = 2; j < previous.points.length; j += 3)
-                            if (segmentIntersection(c.points[i - 2], c.points[i], previous.points[j - 2], previous.points[j])) {
-                                cost += 50;
-                                crossings++;
-                            }
+                if (prev) cost += Math.abs(c.bend - prev.bend) * 1.5;
+                for (let i = 3; i < c.points.length - 2; i += 3) {
+                    const a = c.points[i - 3], b = c.points[i], clearances = new Map();
+                    for (const s of segments.query(bounds([a, b], 22))) {
+                        const previous = s.route, shared = [r.from, r.to].some(ep => [previous.from, previous.to].some(other => ep.type === other.type && ep.id === other.id));
+                        if (shared && (i < 6 || i > c.points.length - 6)) continue;
+                        const clearance = distanceToSegment(b, s.a, s.b);
+                        clearances.set(previous.id, Math.min(clearances.get(previous.id) ?? Infinity, clearance));
+                        const cross = segmentIntersection(a, b, s.a, s.b);
+                        if (cross && cross.t > .02 && cross.t < .98) { cost += 90; crossings++; }
+                    }
+                    for (const clearance of clearances.values()) if (clearance < 22) cost += (22 - clearance) * 3;
                 }
                 // Tangents must point out of the source and into the destination.
                 if ((c.c1.x - c.a.x) * (c.a.x - start.x) + (c.c1.y - c.a.y) * (c.a.y - start.y) < 0)
@@ -192,15 +188,31 @@ export function routeRelations(scene, relations = scene.project.relations, cache
                     selected = { ...c, score: cost, hardCollisions, crossings };
                 }
             }
+            if (r.routing.mode === 'auto' && selected.hardCollisions > 0 && relations.length <= 150) {
+                const exempt = new Set([r.from.type === 'hex' ? r.from.id : '', r.to.type === 'hex' ? r.to.id : '']);
+                const blockers = scene.cells.filter(c => !exempt.has(c.id)).map(c => ({ x: c.box.x - 12, y: c.box.y - 12, width: c.box.width + 24, height: c.box.height + 24 }));
+                blockers.push(...extra.map(b => ({ x: b.x - 14, y: b.y - 14, width: b.width + 28, height: b.height + 28 })));
+                for (const g of scene.groups) {
+                    if ((r.from.type === 'cluster' && r.from.id === g.id) || (r.to.type === 'cluster' && r.to.id === g.id) || g.cells.some(c => exempt.has(c.id))) continue;
+                    for (const loop of g.loops) blockers.push(bounds(loop.outline, 8));
+                }
+                // Try the shortest ports first, then the best curved candidate's ports.
+                for (const ports of [{ a: anchor(start, end), b: anchor(end, start) }, selected]) {
+                    const detour = routeDetour(ports.a, ports.b, blockers);
+                    if (detour) { selected = { ...detour, score: detour.points.length, hardCollisions: 0, crossings: 0 }; break; }
+                }
+            }
             cache.set(r.id, { bend: selected.bend });
             let labelBest = null;
-            for (const t of [.5, .36, .64])
-                for (const offset of [-14, 18, -32, 32]) {
-                    const mid = bezier(selected.a, selected.c1, selected.c2, selected.b, t), next = bezier(selected.a, selected.c1, selected.c2, selected.b, t + .01);
+            for (const t of [.5, .36, .64, .23, .77])
+                for (const offset of [-18, 20, -36, 38, -58, 58]) {
+                    const mid = routeSample(selected.points, t), next = routeSample(selected.points, t + .01);
                     const dx = next.x - mid.x, dy = next.y - mid.y, len = Math.hypot(dx, dy) || 1;
                     const pt = { x: mid.x - dy / len * offset, y: mid.y + dx / len * offset };
                     const box = { x: pt.x - (r.label || '').length * 3.7 - 9, y: pt.y - 12, width: (r.label || '').length * 7.4 + 18, height: 24 };
-                    let cost = obs.query(pt).filter(c => overlap(c.box, box, 8)).length * 100 + extra.filter(b => overlap(b, box, 6)).length * 100 + Math.abs(t - .5) * 10 + Math.abs(offset) * .01;
+                    let cost = scene.cells.filter(c => overlap(c.box, box, 10)).length * 150 + extra.filter(b => overlap(b, box, 10)).length * 200 + Math.abs(t - .5) * 10 + Math.abs(offset) * .025;
+                    if (segments.query({ x: box.x - 5, y: box.y - 5, width: box.width + 10, height: box.height + 10 }).length) cost += 60;
+                    if (selected.points.some(point => inBox(point, box, 3))) cost += 80;
                     if (!labelBest || cost < labelBest.cost)
                         labelBest = { ...pt, box, cost };
                 }
@@ -222,6 +234,7 @@ export function routeRelations(scene, relations = scene.project.relations, cache
             extra.push(best.box);
         }
         out.push({ score: 0, hardCollisions: 0, crossings: 0, ...r, ...selected, effective });
+        segments.add(out.at(-1));
     }
     return out;
 }

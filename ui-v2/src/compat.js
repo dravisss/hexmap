@@ -59,7 +59,7 @@ function canonicalView(map, descriptor = null, index = 0) {
     viewport: clone(layout.viewport || { x: 0, y: 0, zoom: 1 }),
     preferences: {
       hulls: layout.showClusterHulls !== false,
-      grid: true, relations: true, labels: true, autoGroup: false,
+      grid: true, relations: true, labels: true, autoGroup: true,
       heightField: layout.heightField || '', semanticZoom: true,
     },
     axes: {

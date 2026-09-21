@@ -1,6 +1,6 @@
-import { Store, emptyProject, activeView, getNote, getCluster, getEntity, relationName, members, allCells, cellPosition, axisPosition, visualFor, createNote, createCluster, createAnnotation, createRelation, deleteEntity, dissolveCluster, detachNote, duplicateView, searchProject, wikilinkDiagnostics, validateProject, assertProject, applyOperation, effectiveRelationStyle, externalImages, imageSource, FIELD_TYPES, GRAMMARS, LIMITS, PALETTE } from './core.js';
+import { Store, emptyProject, activeView, getNote, getCluster, getEntity, relationName, members, membershipTargets, allCells, cellPosition, axisPosition, visualFor, createNote, createCluster, createAnnotation, createRelation, deleteEntity, dissolveCluster, detachNote, duplicateView, searchProject, wikilinkDiagnostics, validateProject, assertProject, applyOperation, effectiveRelationStyle, externalImages, imageSource, FIELD_TYPES, GRAMMARS, LIMITS, PALETTE } from './core.js';
 import { demoProject, templateProject } from './demo.js';
-import { HEX, axialToPixel, pixelToAxial, hexPoints, pointString, prepareScene, routeRelations, bounds, rectPoints } from './geometry.js';
+import { HEX, axialToPixel, pixelToAxial, hexPoints, pointString, prepareScene, routeRelations, connectionGuide, bounds, rectPoints } from './geometry.js';
 import { sceneSVG, svgDefs, exportSVG } from './svg.js';
 import { WebGLSurface, project3D, unproject3D, semanticHeight } from './webgl.js';
 import { CAMERA, CAMERA_PRESETS, setCamera3D, TILE_TOP_RADIUS, heightDomain, relationHeight } from './projection3d.js';
@@ -28,11 +28,12 @@ const check = (name, label, value, help = '') => `<label class="check"><input ty
 const iconButton = (action, title, ico, attrs = '') => btn(action, '', ico, 'icon-btn', `title="${esc(title)}" aria-label="${esc(title)}" ${attrs}`);
 const fileAction = (action, title, description, ico, badge = '', attrs = '') => `<button type="button" class="file-action" data-action="${action}" ${attrs}>${icon(ico, 23)}<span class="file-description"><strong>${esc(title)}</strong><small>${description}</small></span>${badge ? `<span class="badge">${esc(badge)}</span>` : icon('chevron', 15)}</button>`;
 const collaborationAction = (action, title, description, ico, badge = '') => `<button type="button" class="collaboration-action" data-action="${action}">${icon(ico, 22)}<span><strong>${esc(title)}</strong><small>${esc(description)}</small></span>${badge ? `<span class="badge">${esc(badge)}</span>` : icon('chevron', 15)}</button>`;
+const colorPicker = (label, value, name = 'color') => { const current = String(value || PALETTE[0]).toUpperCase(); const preset = PALETTE.some(color => color.toUpperCase() === current); return `<fieldset class="color-picker"><legend>${esc(label)}</legend><div class="color-swatches" role="group" aria-label="${esc(label)} · cores predefinidas">${PALETTE.map((color, index) => `<button type="button" class="color-swatch" data-action="appearance-color" data-color="${color}" aria-pressed="${color.toUpperCase() === current}" aria-label="Cor ${index + 1} · ${color}" title="${color}" style="--swatch:${color}"><span></span></button>`).join('')}</div><label class="custom-color ${preset ? '' : 'is-active'}"><span>Personalizada</span><input type="color" name="${esc(name)}" value="${esc(value || PALETTE[0])}" data-role="own-color"><code>${esc(value || PALETTE[0])}</code></label></fieldset>`; };
 const emptyThumb = () => `<svg width="108" height="104" viewBox="0 0 108 104" aria-hidden="true" fill="none"><path d="m54 7 37 22v44L54 95 17 73V29Z" stroke="currentColor" stroke-width="1"/><path d="m54 18 27.5 16v33L54 83 26.5 67V34Z" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="3 4"/><path d="M54 40v22M43 51h22" stroke="currentColor" stroke-width="1.5"/></svg>`;
 const roomStateLabel = state => ({ connecting: 'Conectando', syncing: 'Sincronizando', reconnecting: 'Reconectando', saving: 'Salvando', archived: 'Arquivada', revoked: 'Acesso encerrado', disconnected: 'Sem conexão' }[state] || 'Indisponível');
 const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || '?';
 export class HexMapApp {
-    constructor() { this.root = $('#app'); this.source = { kind: 'browser', name: '' }; let savedProjection = '2d', sidebarCollapsed = false; try { savedProjection = window.localStorage?.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; sidebarCollapsed = window.localStorage?.getItem('hexmap-sidebar-collapsed') === 'true'; } catch {} this.ui = { tool: 'move', projection: savedProjection, orbit: false, cameraOpen: false, selection: null, selected: [], inspectorOpen: false, tab: 'content', editorMode: 'preview', editing: false, wide: false, connection: null, presentation: false, sidebarTab: 'index', sidebarOpen: false, sidebarCollapsed, indexExpanded: new Set(), pending: null, drag: null, focusGroup: null, inspectorSide: 'right', space: false, modal: null, searchQuery: '', searchIndex: 0, searchLimit: 40 }; this.camera = { x: 0, y: 0, zoom: 1 }; this.routeCache = new Map(); this.graphic = null; this.session = null; this.busy = false; this.lastSize = { w: 0, h: 0 }; this.lastSave = ''; this.pointers = new Map(); this.lastActivation = null; let recovery, legacyProject = null; try {
+    constructor() { this.root = $('#app'); this.source = { kind: 'browser', name: '' }; let savedProjection = '2d', sidebarCollapsed = false; try { savedProjection = window.localStorage?.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; sidebarCollapsed = window.localStorage?.getItem('hexmap-sidebar-collapsed') === 'true'; } catch {} this.ui = { tool: 'move', projection: savedProjection, orbit: false, cameraOpen: false, selection: null, selected: [], inspectorOpen: false, tab: 'content', editorMode: 'preview', editing: false, wide: false, connection: null, connectionScope: 'auto', connectionTarget: null, presentation: false, sidebarTab: 'index', sidebarOpen: false, sidebarCollapsed, indexExpanded: new Set(), pending: null, drag: null, focusGroup: null, inspectorSide: 'right', space: false, modal: null, searchQuery: '', searchIndex: 0, searchLimit: 40 }; this.camera = { x: 0, y: 0, zoom: 1 }; this.routeCache = new Map(); this.graphic = null; this.session = null; this.busy = false; this.lastSize = { w: 0, h: 0 }; this.lastSave = ''; this.pointers = new Map(); this.lastActivation = null; let recovery, legacyProject = null; try {
         this.local = new SessionStorage(window.localStorage);
         recovery = this.local.inspect();
         if (recovery.kind === 'empty') {
@@ -69,7 +70,7 @@ export class HexMapApp {
         this.ui.space = false; }); document.addEventListener('input', e => this.input(e)); document.addEventListener('change', e => this.change(e)); document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'content-form')
         this.applyContent();
     else if (e.target.id === 'search-form')
-        this.openSearchResult(this.ui.searchIndex); }); const surface = $('#surface'); surface.addEventListener('pointerdown', e => this.pointerDown(e)); surface.addEventListener('pointermove', e => { this.pointerMove(e); this.hoverNote(e); }); surface.addEventListener('pointerleave', () => this.hideHover()); surface.addEventListener('focusin',e=>this.hoverNote(e)); surface.addEventListener('focusout',()=>this.hideHover()); surface.addEventListener('pointerup', e => { void this.pointerUp(e); }); surface.addEventListener('pointercancel', () => this.cancelTransient()); surface.addEventListener('wheel', e => { if (e.target.closest('#inspector,button'))
+        this.openSearchResult(this.ui.searchIndex); }); const surface = $('#surface'); surface.addEventListener('pointerdown', e => this.pointerDown(e)); surface.addEventListener('pointermove', e => { this.pointerMove(e); this.hoverNote(e); this.previewConnection(e); }); surface.addEventListener('pointerleave', () => { this.hideHover(); this.ui.connectionTarget = null; this.connectionCursor = null; this.drawTransient(); }); surface.addEventListener('focusin',e=>this.hoverNote(e)); surface.addEventListener('focusout',()=>this.hideHover()); surface.addEventListener('pointerup', e => { void this.pointerUp(e); }); surface.addEventListener('pointercancel', () => this.cancelTransient()); surface.addEventListener('wheel', e => { if (e.target.closest('#inspector,button'))
         return; e.preventDefault(); const rect = surface.getBoundingClientRect(); this.zoom(Math.exp(-e.deltaY * .0014), e.clientX - rect.left, e.clientY - rect.top); }, { passive: false }); surface.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files'))
         e.preventDefault(); }); surface.addEventListener('drop', e => { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.every(f => /\.md$/i.test(f.name)))
         this.importMarkdown(files);
@@ -206,6 +207,8 @@ export class HexMapApp {
         for(const selector of ['.toolbelt','.zoom-controls']){
             const el=$(selector);if(visible(el)){const r=el.getBoundingClientRect();if(r.right>sr.x+left&&r.x<sr.x+right)bottom=Math.min(bottom,r.y-sr.y-14);}
         }
+        const connectionPanel = $('.connection-banner');
+        if (visible(connectionPanel)) top = Math.max(top, connectionPanel.getBoundingClientRect().bottom - sr.y + 16);
         if(is3)for(const selector of ['.camera-controls','.focus-3d-label']){
             const el=$(selector);if(visible(el)){const r=el.getBoundingClientRect();top=Math.max(top,r.bottom-sr.y+14);}
         }
@@ -292,9 +295,10 @@ export class HexMapApp {
         const focusRef=entity?{type:entity.dataset.entity,id:entity.dataset.id}:null;
         surface.dataset.tool=this.ui.presentation?'move':this.ui.tool;
         surface.dataset.projection=this.ui.projection;
+        document.body.classList.toggle('is-connecting', this.ui.tool === 'connect');
         surface.classList.toggle('is-orbiting',this.ui.orbit);
         surface.classList.toggle('is-dragging',Boolean(this.ui.drag?.moved));
-        const scene=this.scene?.project===this.p ? this.scene : prepareScene(this.p); this.scene=scene;
+        const scene=this.scene?.project===this.p && this.scene.view === this.v ? this.scene : prepareScene(this.p); this.scene=scene;
         const {width,height}=this.dimensions(),is3=this.ui.projection==='3d';
         const routeKey=this.p.relations.length>800?JSON.stringify([this.ui.selected,this.ui.selection,this.ui.focusGroup]):'all';
         if(this.routeScene!==scene||this.routeSelection!==routeKey) {
@@ -341,10 +345,12 @@ export class HexMapApp {
         const n=getNote(this.p,g.dataset.id);if(!n)return;
         const el=$('#hover-note'),sr=$('#surface').getBoundingClientRect(),r=g.getBoundingClientRect();
         const x=Number.isFinite(e.clientX)?e.clientX:r.x+r.width/2,y=Number.isFinite(e.clientY)?e.clientY:r.y+r.height/2;
-        el.innerHTML=`<span class="eyebrow">${esc(getCluster(this.p,this.p.memberships[n.id])?.title||'Sem grupo')}</span><strong>${esc(n.title)}</strong>${n.summary?`<p>${esc(n.summary)}</p>`:''}<small>Enter abre · duplo clique lê</small>`;
+        const excerpt = String(n.body || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()!-]/g, ' ').replace(/\s+/g, ' ').trim();
+        const preview = n.summary || excerpt.slice(0, 220);
+        el.innerHTML=`<span class="eyebrow">${esc(getCluster(this.p,this.p.memberships[n.id])?.title||'Sem grupo')}</span><strong>${esc(n.title)}</strong>${preview?`<p>${esc(preview)}</p>`:''}<small>Clique seleciona · duplo clique abre detalhes</small>`;
         el.hidden=false;el.style.left=Math.max(12,Math.min(sr.width-el.offsetWidth-12,x-sr.left+18))+'px';el.style.top=Math.max(12,Math.min(sr.height-el.offsetHeight-12,y-sr.top+15))+'px';
     }
-    renderOverlays() { const v = this.v; const overlays = $('#canvas-overlays'); overlays.innerHTML = `<div class="map-note"><span class="tiny-line"></span>${esc(v.title)}${this.p['x-demo'] ? ' · mapa demonstrativo' : ''}</div>${this.ui.connection ? `<div class="connection-banner" role="status"><div><span class="conn-label">Relação direcional</span><p><strong>${esc(relationName(this.p, this.ui.connection))}</strong> → escolha o destino</p></div>${btn('cancel-connection', 'Cancelar', 'close', 'small')}</div>` : this.ui.tool === 'connect' ? `<div class="connection-banner" role="status"><div><span class="conn-label">Relação explícita</span><p>Escolha uma unidade ou um título de território como <strong>origem</strong>.</p></div>${btn('cancel-connection', 'Sair', 'close', 'small')}</div>` : ''}${this.ui.selected.length > 1 && this.ui.selection?.type !== 'relation' && !this.ui.presentation ? `<div class="selection-bar"><strong>${this.ui.selected.length} unidades selecionadas</strong>${btn('group-selection', 'Formar grupo', 'hex', 'small secondary')}${btn('clear-selection', 'Limpar', 'close', 'small')}</div>` : ''}${this.ui.pending ? `<div class="pending-banner ${this.targetConflict()?'is-conflict':''}" role="region" aria-live="polite" aria-label="Confirmação de operação em 3D"><div class="eyebrow">Prévia segura · nada foi alterado</div><h3>${esc(this.ui.pending.title || 'Confirmar movimento')}</h3><p>${esc(this.targetConflict() || this.ui.pending.description || 'A origem permanece preservada até você confirmar o destino.')}</p><div class="actions">${btn('cancel-pending', 'Cancelar · Esc', '', 'secondary')}${btn('confirm-pending', 'Confirmar', 'check', 'primary', `id="confirm-pending" ${this.targetConflict()?'disabled aria-disabled="true"':''}`)}</div></div>` : ''}${this.ui.drag?.moved ? `<div class="drag-hint" role="status">${esc(this.dragDescription())}</div>` : ''}${!this.p.notes.length && !this.p.annotations.length ? `<div class="empty-state"><div class="empty-content"><div class="empty-symbol">${emptyThumb()}</div><div class="eyebrow" style="margin-bottom:15px">Uma primeira unidade, muitas possibilidades</div><h2>${this.ui.tool === 'create' ? 'Escolha um lugar<br>para começar.' : 'O próximo mapa<br>começa aqui.'}</h2><p>${this.ui.tool === 'create' ? 'Clique em qualquer espaço vazio do papel. Depois, dê um título e desenvolva sua primeira nota.' : 'Uma ideia, um trecho de pesquisa, uma nota de campo. Dê a ela um lugar e descubra as relações.'}</p>${this.ui.tool === 'create' ? btn('tool', 'Voltar a mover', 'move', 'secondary', 'data-tool="move"') : btn('empty-create', 'Criar a primeira unidade', 'plus', 'primary')}<div class="fine-print">${btn('import-markdown', 'Ou traga seus arquivos Markdown', '', 'text-btn')}</div></div></div>` : ''}${v.grammar === 'axes' ? `<div class="group-key" role="group" aria-label="Chave editorial de grupos">${this.p.clusters.map(c => `<button data-action="entity" data-type="cluster" data-id="${esc(c.id)}"><i style="background:${c.color}"></i>${esc(c.title)}</button>`).join('')}</div>` : ''}${this.ui.projection === '3d' && this.ui.focusGroup ? `<div class="focus-3d-label" aria-label="Território em foco">${icon('eye', 13)}<span class="focus-name">${esc(getCluster(this.p, this.ui.focusGroup)?.title)}</span> ${btn('clear-focus', 'Ver tudo', '', 'small')}</div>` : ''}${this.ui.projection === '3d' && v.preferences.heightField ? `<div class="height-key"><strong>Altura = ${esc(this.p.fieldDefs.find(f => f.key === v.preferences.heightField)?.label || v.preferences.heightField)}</strong>Escala: ${heightDomain(this.scene).min} a ${heightDomain(this.scene).max}. Sem valor: espessura básica uniforme.</div>` : ''}`; }
+    renderOverlays() { const v = this.v; const overlays = $('#canvas-overlays'); overlays.innerHTML = `<div class="map-note"><span class="tiny-line"></span>${esc(v.title)}${this.p['x-demo'] ? ' · mapa demonstrativo' : ''}</div>${this.connectionBanner()}${this.ui.selected.length > 1 && this.ui.selection?.type !== 'relation' && !this.ui.presentation ? `<div class="selection-bar"><strong>${this.ui.selected.length} unidades selecionadas</strong>${btn('group-selection', 'Formar grupo', 'hex', 'small secondary')}${btn('clear-selection', 'Limpar', 'close', 'small')}</div>` : ''}${this.ui.pending ? `<div class="pending-banner ${this.targetConflict()?'is-conflict':''}" role="region" aria-live="polite" aria-label="Confirmação de operação em 3D"><div class="eyebrow">Prévia segura · nada foi alterado</div><h3>${esc(this.ui.pending.title || 'Confirmar movimento')}</h3><p>${esc(this.targetConflict() || this.ui.pending.description || 'A origem permanece preservada até você confirmar o destino.')}</p><div class="actions">${btn('cancel-pending', 'Cancelar · Esc', '', 'secondary')}${btn('confirm-pending', 'Confirmar', 'check', 'primary', `id="confirm-pending" ${this.targetConflict()?'disabled aria-disabled="true"':''}`)}</div></div>` : ''}${this.ui.drag?.moved ? `<div class="drag-hint" role="status">${esc(this.dragDescription())}</div>` : ''}${!this.p.notes.length && !this.p.annotations.length ? `<div class="empty-state"><div class="empty-content"><div class="empty-symbol">${emptyThumb()}</div><div class="eyebrow" style="margin-bottom:15px">Uma primeira unidade, muitas possibilidades</div><h2>${this.ui.tool === 'create' ? 'Escolha um lugar<br>para começar.' : 'O próximo mapa<br>começa aqui.'}</h2><p>${this.ui.tool === 'create' ? 'Clique em qualquer espaço vazio do papel. Depois, dê um título e desenvolva sua primeira nota.' : 'Uma ideia, um trecho de pesquisa, uma nota de campo. Dê a ela um lugar e descubra as relações.'}</p>${this.ui.tool === 'create' ? btn('tool', 'Voltar a mover', 'move', 'secondary', 'data-tool="move"') : btn('empty-create', 'Criar a primeira unidade', 'plus', 'primary')}<div class="fine-print">${btn('import-markdown', 'Ou traga seus arquivos Markdown', '', 'text-btn')}</div></div></div>` : ''}${v.grammar === 'axes' ? `<div class="group-key" role="group" aria-label="Chave editorial de grupos">${this.p.clusters.map(c => `<button data-action="entity" data-type="cluster" data-id="${esc(c.id)}"><i style="background:${c.color}"></i>${esc(c.title)}</button>`).join('')}</div>` : ''}${this.ui.projection === '3d' && this.ui.focusGroup ? `<div class="focus-3d-label" aria-label="Território em foco">${icon('eye', 13)}<span class="focus-name">${esc(getCluster(this.p, this.ui.focusGroup)?.title)}</span> ${btn('clear-focus', 'Ver tudo', '', 'small')}</div>` : ''}${this.ui.projection === '3d' && v.preferences.heightField ? `<div class="height-key"><strong>Altura = ${esc(this.p.fieldDefs.find(f => f.key === v.preferences.heightField)?.label || v.preferences.heightField)}</strong>Escala: ${heightDomain(this.scene).min} a ${heightDomain(this.scene).max}. Sem valor: espessura básica uniforme.</div>` : ''}`; }
     fallback2D(message) { if (this.ui.projection !== '3d')
         return; this.cancelTransient(false); this.graphic?.dispose(); this.graphic = null;const lostCanvas=$('#gl-canvas');if(lostCanvas?.getContext('webgl')?.isContextLost())lostCanvas.replaceWith(lostCanvas.cloneNode(false)); this.ui.projection = '2d'; try { localStorage.setItem('hexmap-view-mode', '2d'); } catch {} this.ui.orbit=false; this.ui.cameraOpen=false; this.ui.focusGroup = null; this.renderMapbar(); this.renderMap(); this.fit(); this.toast(message, 'error', 7500); }
     setProjection(mode) { if(mode==='3d'&&matchMedia('(forced-colors: active)').matches){this.toast('Em alto contraste, usamos a leitura 2D completa para preservar os contornos e textos.');return;} if (mode === this.ui.projection)
@@ -358,7 +364,7 @@ export class HexMapApp {
         this.fit(); this.announce(`Projeção ${mode.toUpperCase()}. Conteúdo e histórico preservados.`); }
     setTool(tool) { if (this.ui.presentation)
         return; if (!TOOLS[tool])
-        return; this.stashInspectorDraft({ announce: this.editingDirty }); if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; this.renderInspector(); } this.cancelTransient(false); this.ui.connection = null; this.ui.tool = tool; this.ui.orbit=false; this.renderTools(); this.renderMap(); this.renderStatus(); this.announce(`${TOOLS[tool].label}. ${tool === 'connect' ? 'Selecione a origem e depois o destino.' : tool === 'create' ? 'Clique em um lugar vazio.' : ''}`); }
+        return; this.stashInspectorDraft({ announce: this.editingDirty }); if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; this.renderInspector(); } this.cancelTransient(false); this.ui.connection = null; this.ui.connectionTarget = null; this.connectionCursor = null; this.ui.tool = tool; this.ui.orbit=false; this.renderTools(); this.renderMap(); this.renderStatus(); this.announce(`${TOOLS[tool].label}. ${tool === 'connect' ? 'Selecione a origem e depois o destino.' : tool === 'create' ? 'Clique em um lugar vazio.' : ''}`); }
     cancelTransient(notify = true) { const had = Boolean(this.ui.pending || this.ui.drag?.moved); const heldRoomLease = Boolean(this.ui.pending?.drag?.roomLease || this.ui.drag?.roomLease); this.ui.pending = null; this.ui.drag = null; this.ui.pinch = null; this.pointers.clear(); if (heldRoomLease && this.room)
         void this.room.endEdit(); if ($('#surface'))
         $('#surface').classList.remove('is-dragging'); if ($('#transient-layer'))
@@ -368,7 +374,7 @@ export class HexMapApp {
     targetConflict(d=this.ui.pending?.drag||this.ui.drag) {
         if(!d||d.kind!=='cells'||this.v.grammar==='axes'||!d.delta)return '';
         const moving=new Set(d.ids),occupied=new Map(this.scene.cells.filter(c=>!moving.has(c.id)).map(c=>[`${c.q},${c.r}`,c]));
-        for(const id of moving){const c=this.scene.cellMap.get(id);if(!c)continue;const collision=occupied.get(`${c.q+d.delta.q},${c.r+d.delta.r}`);if(collision)return `Destino ocupado por “${collision.title}”. Cancele e escolha uma posição vazia.`;}
+        for(const id of moving){const c=this.scene.cellMap.get(id);if(!c)continue;const collision=occupied.get(`${c.q+d.delta.q},${c.r+d.delta.r}`);if(collision)return `Destino ocupado por “${collision.title}”. Escolha uma posição vazia; a origem foi preservada.`;}
         return '';
     }
     dragDescription() { const d = this.ui.drag; if (!d)
@@ -378,7 +384,7 @@ export class HexMapApp {
         return `Largura da anotação: ${Math.round(d.newWidth || d.width)} px`; if (d.kind === 'annotation')
         return 'Posicionando texto livre. Escape cancela.'; if (d.kind === 'title')
         return 'Posição editorial do título. Escape cancela.'; if (this.v.grammar === 'axes')
-        return `X ${Math.round((d.axes?.x ?? 0) * 100)}% · Y ${Math.round((d.axes?.y ?? 0) * 100)}%${this.ui.projection === '3d' ? ' · prévia sem alterações' : ''}`; return `${d.ids?.length || 1} unidade(s) · deslocamento q ${d.delta?.q || 0}, r ${d.delta?.r || 0}${this.ui.projection === '3d' ? ' · confirmação ao soltar' : ''}`; }
+        return `X ${Math.round((d.axes?.x ?? 0) * 100)}% · Y ${Math.round((d.axes?.y ?? 0) * 100)}%${this.ui.projection === '3d' ? ' · prévia sem alterações' : ''}`; return `${d.ids?.length || 1} unidade(s) · deslocamento q ${d.delta?.q || 0}, r ${d.delta?.r || 0} · solte para mover${this.membershipHint(d)}`; }
     pointerDown(e) { if (e.button !== 0 && e.button !== 1)
         return; if (e.target.closest('button,input,textarea,select,.empty-content,.pending-banner,.connection-banner,.selection-bar'))
         return; if (this.ui.pending) {
@@ -413,7 +419,7 @@ export class HexMapApp {
             data.entityType = type;
             if (type === 'hex') {
                 kind = 'cells';
-                ids = this.ui.selected.includes(id) ? [...this.ui.selected] : [id];
+                ids = this.ui.selection?.type === 'hex' && this.ui.selected.includes(id) ? [...this.ui.selected] : [id];
             }
             else if (type === 'cluster') {
                 if (e.altKey && entity.classList.contains('cluster-heading')) {
@@ -553,7 +559,7 @@ export class HexMapApp {
                     viewId: this.v.id,
                     ids: d.ids,
                     delta: d.delta || { q: 0, r: 0 },
-                    autoGroup: this.v.preferences.autoGroup,
+                    autoGroup: d.entityType !== 'cluster' && this.v.preferences.autoGroup,
                     ...(titleDelta ? { clusterTitle: { id: d.id, delta: titleDelta } } : {}),
                 }, label);
             }
@@ -577,15 +583,16 @@ export class HexMapApp {
         }
         if (!apply)
             return;
-        if (this.ui.projection === '3d') {
-            this.ui.pending = { title: label, description: d.kind === 'cells' ? `${d.ids.length} unidade(s). Confira a origem e o destino desenhados antes de confirmar.` : 'O ajuste só será gravado após sua confirmação.', ids: d.ids, drag: d, apply: () => { d.kind === 'cells' ? apply() : this.mutate(label, apply); after?.(); } };
-            this.renderMap();
-            $(this.targetConflict()?'[data-action=cancel-pending]':'#confirm-pending')?.focus({ preventScroll: true });
-        }
-        else {
-            d.kind === 'cells' ? apply() : this.mutate(label, apply);
-            after?.();
-            this.renderMap();
+        const conflict = this.targetConflict(d);
+        if (conflict) { if (d.roomLease) await this.room.endEdit(); this.renderMap(); this.toast(conflict, 'info'); return; }
+        this.stashInspectorDraft({ announce: this.editingDirty });
+        this.ui.inspectorOpen = false; this.ui.editing = false;
+        try {
+            const result = d.kind === 'cells' ? await apply() : this.mutate(label, p => { apply(p); return true; });
+            if (result !== null) after?.();
+        } finally {
+            if (d.roomLease && this.room) await this.room.endEdit();
+            this.renderInspector(); this.renderMap();
         }
     }
     drawTransient() {
@@ -594,6 +601,25 @@ export class HexMapApp {
             return;
         const d = this.ui.drag?.moved ? this.ui.drag : this.ui.pending?.drag;
         let html = '';
+        for (const el of $$('.is-connection-target, .is-drop-target', $('#map-svg'))) el.classList.remove('is-connection-target', 'is-drop-target');
+        if (this.ui.tool === 'connect' && this.ui.connectionTarget) {
+            const ep = this.ui.connectionTarget;
+            const selector = ep.type === 'cluster' ? `[data-cluster="${CSS.escape(ep.id)}"]` : `[data-entity="hex"][data-id="${CSS.escape(ep.id)}"]`;
+            $(selector, $('#map-svg'))?.classList.add('is-connection-target');
+        }
+        if (d?.kind === 'cells') {
+            this.membershipHint(d);
+            for (const group of new Set(Object.values(d.membershipTargets || {}).filter(Boolean))) $(`[data-cluster="${CSS.escape(group)}"]`, $('#map-svg'))?.classList.add('is-drop-target');
+        }
+        if (this.ui.connection && this.connectionCursor && this.ui.tool === 'connect') {
+            const from = this.ui.connection, to = this.ui.connectionTarget;
+            const guide = connectionGuide(this.scene, from, this.connectionCursor, to);
+            if (guide) {
+                const height = ep => ep?.type === 'hex' ? semanticHeight(this.scene, this.scene.cellMap.get(ep.id)) : 2.4;
+                const points = guide.points.map((p, i) => this.ui.projection === '3d' ? project3D(p, height(from) + (height(to) - height(from)) * i / (guide.points.length - 1) + .8) : p);
+                html += `<path class="connection-trace" d="${points.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ')}" fill="none" stroke="#327FCE" stroke-width="1.8" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/><circle cx="${points[0].x}" cy="${points[0].y}" r="4" fill="#FFFDF8" stroke="#327FCE"/><circle cx="${points.at(-1).x}" cy="${points.at(-1).y}" r="5" fill="#327FCE"/>`;
+            }
+        }
         const proj = p => this.ui.projection === '3d' ? project3D(p) : p;
         for (const preview of this.remoteDrags) {
             if (preview.viewId !== this.v.id)
@@ -679,13 +705,14 @@ export class HexMapApp {
             this.mutate(tool === 'create' ? 'Criar unidade' : 'Criar texto livre', p => {
                 if (tool === 'create') {
                     created = createNote(p, { title: 'Nova unidade', q: pos.q, r: pos.r, x: clamp(.5 + point.x / 1280, 0, 1), y: clamp(.5 - point.y / 780, 0, 1) });
+                    if (activeView(p).preferences.autoGroup && activeView(p).grammar !== 'axes') { const group = membershipTargets(p, [created.id])[created.id]; if (group) p.memberships[created.id] = group; }
                 }
                 else
                     created = createAnnotation(p, { title: 'Nota à margem', body: '', x: point.x, y: point.y });
             });
             if (created) {
                 this.ui.tool = 'move';
-                this.select(tool === 'create' ? 'hex' : 'annotation', created.id);
+                this.select(tool === 'create' ? 'hex' : 'annotation', created.id, { inspect: true });
                 this.ui.editing = true;
                 this.ui.editorMode = 'edit';
                 this.renderTools();
@@ -693,21 +720,56 @@ export class HexMapApp {
                 requestAnimationFrame(() => $('#content-title')?.focus());
             }
         };
-        if (this.ui.projection === '3d') {
-            this.ui.pending = { title: tool === 'create' ? 'Criar unidade neste lugar' : 'Inserir anotação', description: 'Confira o ponto escolhido. Nada será criado antes da confirmação.', newPosition: this.v.grammar === 'axes' ? point : pos, apply };
-            this.renderMap();
-            $('#confirm-pending')?.focus();
+        apply();
+    }
+    resolveConnectionEndpoint(ep) {
+        if (!ep || !['hex', 'cluster'].includes(ep.type)) return null;
+        if (this.ui.connectionScope === 'cluster' && ep.type === 'hex') {
+            const id = this.p.memberships[ep.id]; return id ? { type: 'cluster', id } : null;
         }
-        else
-            apply();
+        if (this.ui.connectionScope === 'hex' && ep.type !== 'hex') return null;
+        return { type: ep.type, id: ep.id };
+    }
+    connectionBanner() {
+        if (this.ui.tool !== 'connect') return '';
+        const from = this.ui.connection, target = this.ui.connectionTarget;
+        const label = ep => `${ep.type === 'cluster' ? 'Território' : 'Hexágono'} · ${relationName(this.p, ep)}`;
+        return `<div class="connection-banner" role="region" aria-label="Criar conexões"><div class="connection-top"><strong>Conectar</strong><div class="connection-scopes" role="group" aria-label="Alvos da conexão">${[['hex', 'Hexágonos'], ['cluster', 'Territórios'], ['auto', 'Misto']].map(([scope, name]) => btn('connection-scope', name, '', 'small', `data-scope="${scope}" aria-pressed="${this.ui.connectionScope === scope}"`)).join('')}</div>${btn('cancel-connection', 'Sair', 'close', 'small')}</div><p class="connection-instruction">${from ? `<strong>${esc(label(from))}</strong> <span aria-hidden="true">→</span> ${target ? esc(label(target)) : 'Escolha o destino'}` : this.ui.connectionScope === 'cluster' ? 'Clique no título, na membrana ou em uma unidade do território de origem.' : this.ui.connectionScope === 'hex' ? 'Clique no hexágono de origem e depois no destino.' : 'Título ou membrana conecta o território; unidade conecta só o hexágono.'}</p><small>Esc cancela · a ferramenta continua ativa após conectar</small></div>`;
+    }
+    previewConnection(e) {
+        if (this.ui.tool !== 'connect' || this.ui.drag?.moved || this.ui.presentation) return;
+        const entity = e.target.closest?.('[data-entity]');
+        const ep = this.resolveConnectionEndpoint(entity ? { type: entity.dataset.entity, id: entity.dataset.id } : null);
+        const target = ep && !(ep.type === this.ui.connection?.type && ep.id === this.ui.connection?.id) ? ep : null;
+        const changed = target?.id !== this.ui.connectionTarget?.id || target?.type !== this.ui.connectionTarget?.type;
+        this.ui.connectionTarget = target; this.connectionCursor = this.worldAt(e.clientX, e.clientY);
+        if (changed) this.renderOverlays();
+        if (!this.connectionFrame) this.connectionFrame = requestAnimationFrame(() => { this.connectionFrame = null; this.drawTransient(); });
+    }
+    membershipHint(d) {
+        if (!d || d.kind !== 'cells' || d.entityType === 'cluster' || !d.delta || !this.v.preferences.autoGroup || this.v.grammar === 'axes') return '';
+        const signature = `${d.delta.q},${d.delta.r}`;
+        if (d.membershipProject !== this.p || d.membershipSignature !== signature) {
+            const positions = { ...this.v.positions };
+            for (const id of d.ids) { const pos = positions[id]; positions[id] = { ...pos, q: pos.q + d.delta.q, r: pos.r + d.delta.r }; }
+            d.membershipTargets = membershipTargets(this.p, d.ids, this.v, positions);
+            d.membershipProject = this.p; d.membershipSignature = signature;
+        }
+        const changed = Object.entries(d.membershipTargets).filter(([id, group]) => (this.p.memberships[id] || null) !== group);
+        if (!changed.length) return '';
+        const groups = [...new Set(changed.map(([, group]) => group))];
+        return groups.length === 1 ? ` · ${groups[0] ? 'entrar em ' + (getCluster(this.p, groups[0])?.title || 'território') : 'sair do território'}` : ' · atualizar pertencimentos';
     }
     connectClick(ep) {
-        if (!['hex', 'cluster'].includes(ep.type)) {
+        ep = this.resolveConnectionEndpoint(ep);
+        if (!ep) {
             this.toast('Conexões ligam unidades ou grupos. Escolha um desses itens.');
             return;
         }
         if (!this.ui.connection) {
+            this.stashInspectorDraft(); this.ui.inspectorOpen = false;
             this.ui.connection = { ...ep };
+            this.ui.connectionTarget = null;
             this.ui.selection = ep;
             this.ui.selected = ep.type === 'hex' ? [ep.id] : [];
             this.ui.editing = false;
@@ -728,22 +790,16 @@ export class HexMapApp {
             let relation;
             this.mutate('Criar relação', p => relation = createRelation(p, from, to, style));
             if (relation) {
-                this.ui.connection = null;
+                this.ui.connection = null; this.ui.connectionTarget = null; this.connectionCursor = null;
                 this.select('relation', relation.id);
                 this.ui.tool = 'connect';
                 this.renderTools();
                 this.renderMap();
                 this.renderStatus();
-                this.toast(`${relationName(this.p, from)} → ${relationName(this.p, to)}. Relação criada; escolha a próxima origem ou pressione Esc para sair.`, 'success');
+                this.announce(`${relationName(this.p, from)} → ${relationName(this.p, to)}. Relação criada; escolha a próxima origem ou pressione Esc para sair.`);
             }
         };
-        if (this.ui.projection === '3d') {
-            this.ui.pending = { title: 'Confirmar relação', description: `${relationName(this.p, from)} → ${relationName(this.p, to)}. ${style === 'edge' ? 'Borda compartilhada.' : 'Relação livre.'}`, apply };
-            this.renderMap();
-            $('#confirm-pending')?.focus();
-        }
-        else
-            apply();
+        apply();
     }
     select(type, id, { shift = false, focus = false, inspect = false } = {}) {
         if (!getEntity(this.p, type, id))
@@ -784,7 +840,7 @@ export class HexMapApp {
         }
         else
             this.ui.selected = [];
-        this.ui.inspectorOpen = Boolean(inspect && this.ui.selection && this.ui.selected.length < 2);
+        this.ui.inspectorOpen = Boolean(inspect && this.ui.selection && !(type === 'hex' && this.ui.selected.length > 1));
         this.ui.inspectorSide = 'right';
         this.ui.editing = this.ui.inspectorOpen && this.formDrafts.has(`${this.v.id}:${type}:${id}:content:content-form`);
         this.renderSidebar();
@@ -834,7 +890,7 @@ export class HexMapApp {
         if (!tabs.some(t => t[0] === this.ui.tab) && s.type !== 'relation')
             this.ui.tab = 'content';
         const readOnly = this.ui.presentation || Boolean(this.room && (this.room.role === 'reader' || this.roomState?.state === 'archived'));
-        el.innerHTML = `<div class="inspector-header"><div class="entity-label">${LABELS[s.type]}</div>${s.type !== 'relation' ? iconButton('read-focus', 'Leitura em foco', 'book') : ''}${iconButton('inspector-wide', this.ui.wide ? 'Reduzir painel' : 'Ampliar painel', 'expand')}${iconButton('close-inspector', 'Fechar painel (Esc)', 'close')}</div>${tabs.length ? `<div class="inspector-tabs" role="tablist" aria-label="Áreas do item">${tabs.map(([key, label]) => `<button role="tab" id="inspector-tab-${key}" aria-controls="inspector-content" data-action="inspector-tab" data-tab="${key}" aria-selected="${this.ui.tab === key}">${label}</button>`).join('')}</div>` : ''}<div class="inspector-scroll" id="inspector-content" ${tabs.length ? `role="tabpanel" aria-labelledby="inspector-tab-${this.ui.tab}"` : ''}>${s.type === 'relation' ? this.relationInspector(item) : this.ui.tab === 'content' ? (this.ui.editing && !readOnly ? this.contentEditor(item, s.type) : this.contentInspection(item, s.type)) : this.ui.tab === 'fields' ? this.fieldsInspector(item, readOnly) : this.ui.tab === 'appearance' ? this.appearanceInspector(item, s.type, readOnly) : this.relationsInspector(item, s.type)}</div><div class="inspector-footer">${readOnly ? `<span class="note-source">SOMENTE LEITURA</span>${btn('read-focus', 'Ler documento', 'book', 'small')}` : this.ui.editing && this.ui.tab === 'content' ? `${btn('cancel-edit', 'Cancelar', '', 'small secondary')}${btn('apply-content', 'Aplicar ao mapa', 'check', 'primary small')}` : this.ui.tab === 'fields' ? `<span class="note-source">CAMPOS DO CONTEÚDO</span>${btn('apply-fields', 'Salvar campos', 'check', 'primary small')}` : this.ui.tab === 'appearance' ? `${btn('reset-appearance', 'Restaurar padrão', '', 'small quiet')}${btn('apply-appearance', 'Aplicar aparência', 'check', 'primary small')}` : s.type === 'relation' ? `${btn('delete-selected', 'Excluir', 'trash', 'small quiet')}${btn('apply-relation', 'Aplicar relação', 'check', 'primary small')}` : `<span class="note-source">${s.type === 'annotation' ? 'ANOTAÇÃO DO MAPA' : 'MARKDOWN CANÔNICO'}</span><div>${btn('edit-content', 'Editar', 'edit', 'small secondary')}${btn('entity-menu', 'Mais', 'dots', 'small', 'aria-label="Mais ações sobre este item"')}</div>`}</div>`;
+        el.innerHTML = `<div class="inspector-header"><div class="entity-label">${LABELS[s.type]}</div>${s.type !== 'relation' ? iconButton('read-focus', 'Leitura em foco', 'book') : ''}${iconButton('inspector-wide', this.ui.wide ? 'Reduzir painel' : 'Ampliar painel', 'expand')}${iconButton('close-inspector', 'Fechar painel (Esc)', 'close')}</div>${tabs.length ? `<div class="inspector-tabs" role="tablist" aria-label="Áreas do item">${tabs.map(([key, label]) => `<button role="tab" id="inspector-tab-${key}" aria-controls="inspector-content" data-action="inspector-tab" data-tab="${key}" aria-selected="${this.ui.tab === key}">${label}</button>`).join('')}</div>` : ''}<div class="inspector-scroll" id="inspector-content" ${tabs.length ? `role="tabpanel" aria-labelledby="inspector-tab-${this.ui.tab}"` : ''}>${s.type === 'relation' ? this.relationInspector(item) : this.ui.tab === 'content' ? (this.ui.editing && !readOnly ? this.contentEditor(item, s.type) : this.contentInspection(item, s.type)) : this.ui.tab === 'fields' ? this.fieldsInspector(item, readOnly) : this.ui.tab === 'appearance' ? this.appearanceInspector(item, s.type, readOnly) : this.relationsInspector(item, s.type)}</div><div class="inspector-footer">${readOnly ? `<span class="note-source">SOMENTE LEITURA</span>${btn('read-focus', 'Ler documento', 'book', 'small')}` : this.ui.editing && this.ui.tab === 'content' ? `${btn('cancel-edit', 'Cancelar', '', 'small secondary')}${btn('apply-content', 'Aplicar ao mapa', 'check', 'primary small')}` : this.ui.tab === 'fields' ? `<span class="note-source">CAMPOS DO CONTEÚDO</span>${btn('apply-fields', 'Salvar campos', 'check', 'primary small')}` : this.ui.tab === 'appearance' ? `${btn('reset-appearance', s.type === 'cluster' ? 'Repor título automático' : s.type === 'annotation' ? 'Restaurar estilo' : 'Remover personalização', '', 'small quiet')}${btn('apply-appearance', 'Aplicar aparência', 'check', 'primary small')}` : s.type === 'relation' ? `${btn('delete-selected', 'Excluir', 'trash', 'small quiet')}${btn('apply-relation', 'Aplicar relação', 'check', 'primary small')}` : `<span class="note-source">${s.type === 'annotation' ? 'ANOTAÇÃO DO MAPA' : 'MARKDOWN CANÔNICO'}</span><div>${btn('edit-content', 'Editar', 'edit', 'small secondary')}${btn('entity-menu', 'Mais', 'dots', 'small', 'aria-label="Mais ações sobre este item"')}</div>`}</div>`;
         const restored = this.restoreInspectorDraft();
         if (restored) el.dataset.draft = 'true'; else delete el.dataset.draft;
         if (this.ui.editing && this.ui.editorMode === 'split')
@@ -952,25 +1008,25 @@ export class HexMapApp {
     }
     appearanceInspector(item, type, readonly) { if (readonly)
         return '<p class="fine-print">A aparência faz parte desta leitura. Saia da apresentação para editá-la.</p>'; if (type === 'annotation')
-        return `<form id="appearance-form" class="field-stack" data-dirty="false">${field('Largura no mapa', 'width', item.width, 'number', 'min="80" max="2000"')}${field('Tamanho do texto', 'size', item.size, 'number', 'min="12" max="100"')}<label><span>Alinhamento</span><select name="align">${[['left', 'À esquerda'], ['center', 'Centralizado'], ['right', 'À direita']].map(([v, l]) => option(v, l, item.align)).join('')}</select></label><label><span>Variação editorial</span><select name="variant">${[['editorial', 'Chamada editorial'], ['note', 'Nota de caderno'], ['title', 'Título solto']].map(([v, l]) => option(v, l, item.variant)).join('')}</select></label><p class="fine-print">Arraste a anotação para mudar de lugar. O pequeno quadrado na borda permite ajustar sua largura.</p></form>`; if (type === 'cluster') {
+        return `<form id="appearance-form" class="field-stack" data-dirty="false">${field('Largura no mapa', 'width', item.width, 'number', 'min="80" max="2000"')}${field('Tamanho do texto', 'size', item.size, 'number', 'min="12" max="100"')}<label><span>Alinhamento</span><select name="align">${[['left', 'À esquerda'], ['center', 'Centralizado'], ['right', 'À direita']].map(([v, l]) => option(v, l, item.align)).join('')}</select></label><label><span>Variação editorial</span><select name="variant">${[['editorial', 'Chamada editorial'], ['note', 'Nota de caderno'], ['title', 'Título solto']].map(([v, l]) => option(v, l, item.variant)).join('')}</select></label><p class="fine-print">Arraste a anotação para mudar de lugar. O pequeno quadrado na borda permite ajustar sua largura. O estilo acompanha o projeto; a posição pertence à leitura atual.</p></form>`; if (type === 'cluster') {
         const title = this.v.clusterStyles[item.id]?.title;
-        const automatic = this.scene?.titles.find(t => t.id === item.id)?.box;
-        return `<form id="appearance-form" class="field-stack" data-dirty="false">${field('Cor do território', 'color', item.color, 'color')}${check('autoTitle', 'Posicionar título automaticamente', !title, 'A posição acima é preferida. Outras posições só são escolhidas para evitar colisões.')}<div class="field-row">${field('Posição X do título', 'titleX', Math.round(title?.x ?? automatic?.x ?? 0), 'number')}${field('Posição Y do título', 'titleY', Math.round(title?.y ?? automatic?.y ?? 0), 'number')}</div><p class="fine-print">Alt + arraste no título ajusta apenas o título. Arrastar normalmente move todo o território. A membrana visível é uma preferência da leitura, não o agrupamento em si.</p></form>`;
-    } const style = visualFor(this.p, item), own = this.v.cellStyles[item.id] || {}, src = imageSource(style.image, this.p); return `<form id="appearance-form" class="field-stack" data-dirty="false"><label><span>Composição da unidade</span><select name="mode">${[['text', 'Somente texto'], ['media-text', 'Imagem ou ícone com texto'], ['background', 'Imagem de fundo com texto'], ['image', 'Somente imagem']].map(([v, l]) => option(v, l, style.mode)).join('')}</select></label>${check('ownColor', 'Usar uma cor própria', Boolean(own.color), 'Sem cor própria, a unidade segue regras visuais ou a cor do grupo.')}${field('Cor própria', 'color', style.color, 'color')}${field('Ícone textual opcional', 'icon', style.icon || '', 'text', 'maxlength="4" placeholder="Ex.: ◎, ↗, §"')}${field('Imagem: referência ou caminho local', 'image', style.image || '', 'text', 'placeholder="assets/imagem.png ou https://…"')}<div>${btn('upload-image', 'Incorporar imagem local', 'image', 'secondary small')}<small class="help-text">PNG, JPEG, WebP ou GIF · até 8 MiB. O arquivo acompanha esta cópia do projeto.</small></div>${src ? `<div class="appearance-preview"><img src="${esc(src)}" alt="Prévia da imagem incorporada"></div>` : safeHttp(style.image) ? '<div class="notice info"><strong>Referência externa</strong>Esta URL foi preservada. O HexMap não carrega a imagem e não faz requisições à rede.</div>' : ''}${field('Texto alternativo da imagem', 'alt', style.alt || item.title)}<p class="fine-print">A aparência pertence à leitura atual. O Markdown não é duplicado nem alterado por esta escolha.</p></form>`; }
+        const renderedTitle = this.scene?.titles.find(t => t.id === item.id);
+        return `<form id="appearance-form" class="field-stack" data-dirty="false">${colorPicker('Cor do território', item.color)}${check('autoTitle', 'Posicionar título automaticamente', !title, 'A posição acima é preferida. Outras posições só são escolhidas para evitar colisões.')}<div class="field-row">${field('Posição X do título', 'titleX', Math.round(title?.x ?? renderedTitle?.x ?? 0), 'number')}${field('Posição Y do título', 'titleY', Math.round(title ? title.y + 32 : renderedTitle?.y ?? 0), 'number')}</div><p class="fine-print">A cor identifica este território em todas as leituras. As coordenadas correspondem ao ponto onde o título é desenhado; a posição pertence somente à leitura atual. Alt + arraste no título ajusta apenas o título.</p></form>`;
+    } const style = visualFor(this.p, item), own = this.v.cellStyles[item.id] || {}, src = imageSource(style.image, this.p); return `<form id="appearance-form" class="field-stack" data-dirty="false"><label><span>Composição da unidade</span><select name="mode">${[['text', 'Somente texto'], ['media-text', 'Imagem ou ícone com texto'], ['background', 'Imagem de fundo com texto'], ['image', 'Somente imagem']].map(([v, l]) => option(v, l, style.mode)).join('')}</select></label>${check('ownColor', 'Usar uma cor própria', Boolean(own.color), 'Sem cor própria, a unidade segue regras visuais ou a cor do grupo.')}${colorPicker('Cor da unidade', style.color)}<small class="help-text">Escolher qualquer uma das 12 cores ou uma cor personalizada ativa automaticamente a cor própria.</small>${field('Ícone textual opcional', 'icon', style.icon || '', 'text', 'maxlength="4" placeholder="Ex.: ◎, ↗, §"')}${field('Imagem: referência ou caminho local', 'image', style.image || '', 'text', 'placeholder="assets/imagem.png ou https://…"')}<div>${btn('upload-image', 'Incorporar imagem local', 'image', 'secondary small')}<small class="help-text">PNG, JPEG, WebP ou GIF · até 8 MiB. Modos “fundo” e “somente imagem” exigem uma imagem incorporada ou local válida.</small></div>${src ? `<div class="appearance-preview"><img src="${esc(src)}" alt="Prévia da imagem incorporada"></div>` : safeHttp(style.image) ? '<div class="notice info"><strong>Referência externa</strong>Esta URL é preservada como referência, mas não vira mídia visível. Incorpore a imagem para exibi-la no mapa.</div>' : ''}${field('Texto alternativo da imagem', 'alt', style.alt || item.title)}<p class="fine-print">A aparência pertence à leitura atual. O Markdown não é duplicado nem alterado por esta escolha.</p></form>`; }
     applyAppearance() { const s = this.ui.selection, form = $('#appearance-form'); if (!s || !form)
-        return; const f = new FormData(form); this.clearInspectorDraft(form); this.mutate('Editar aparência', p => { const item = getEntity(p, s.type, s.id), v = activeView(p); if (s.type === 'annotation') {
-        item.width = Number(f.get('width'));
-        item.size = Number(f.get('size'));
+        return; const f = new FormData(form); if (s.type === 'hex') { const mode = String(f.get('mode') || 'text'), image = String(f.get('image') || '').trim(); if (['background', 'image'].includes(mode) && !imageSource(image, this.p)) return this.toast('Esse modo precisa de uma imagem incorporada ou de um caminho local válido.', 'info', 6000); } if (s.type === 'cluster' && !f.has('autoTitle') && (![Number(f.get('titleX')), Number(f.get('titleY'))].every(Number.isFinite))) return this.toast('Informe posições X e Y válidas para o título.', 'error'); this.clearInspectorDraft(form); this.mutate('Editar aparência', p => { const item = getEntity(p, s.type, s.id), v = activeView(p); if (s.type === 'annotation') {
+        item.width = clamp(Number(f.get('width')), 80, 2000);
+        item.size = clamp(Number(f.get('size')), 12, 100);
         item.align = f.get('align');
         item.variant = f.get('variant');
     }
     else if (s.type === 'cluster') {
         item.color = f.get('color');
-        v.clusterStyles[s.id] = { ...(v.clusterStyles[s.id] || {}), title: f.has('autoTitle') ? null : { x: Number(f.get('titleX')), y: Number(f.get('titleY')) } };
+        v.clusterStyles[s.id] = { ...(v.clusterStyles[s.id] || {}), title: f.has('autoTitle') ? null : { x: Number(f.get('titleX')), y: Number(f.get('titleY')) - 32 } };
     }
     else {
-        v.cellStyles[s.id] = { ...(v.cellStyles[s.id] || {}), mode: f.get('mode'), color: f.has('ownColor') ? f.get('color') : '', icon: f.get('icon'), image: String(f.get('image') || '').trim(), alt: String(f.get('alt') || '') };
-    } }); }
+        v.cellStyles[s.id] = { ...(v.cellStyles[s.id] || {}), mode: f.get('mode'), color: f.has('ownColor') ? f.get('color') : '', icon: String(f.get('icon') || '').trim(), image: String(f.get('image') || '').trim(), alt: String(f.get('alt') || '').trim() };
+    } }); this.toast('Aparência aplicada.', 'success'); }
     relationsInspector(item, type) { const rels = this.p.relations.filter(r => [r.from, r.to].some(ep => ep.type === type && ep.id === item.id)); const card = r => `<button class="rel-card" data-action="entity" data-type="relation" data-id="${esc(r.id)}"><span class="label">${r.from.type === type && r.from.id === item.id ? 'Saída' : 'Entrada'}${r.label ? ' · ' + esc(r.label) : ''}</span><span class="endpoints"><span>${esc(relationName(this.p, r.from))}</span>${icon('arrow', 15)}<span>${esc(relationName(this.p, r.to))}</span></span><small>${effectiveRelationStyle(this.p, r) === 'edge' ? 'Borda compartilhada' : 'Relação livre'} · ${r.from.type === 'cluster' ? 'grupo' : 'unidade'} → ${r.to.type === 'cluster' ? 'grupo' : 'unidade'}</small></button>`; let below = ''; if (type === 'hex') {
         const pos = cellPosition(this.p, item.id);
         const neighbors = this.p.notes.filter(n => n.id !== item.id && adjacent(pos, cellPosition(this.p, n.id)));
@@ -978,12 +1034,12 @@ export class HexMapApp {
     }
     else
         below = `<div class="mini-section"><h3>Pertencem a este território</h3><div class="member-grid">${members(this.p, item.id).map(n => btn('entity', esc(n.title), '', '', `data-type="hex" data-id="${esc(n.id)}"`)).join('') || '<p class="fine-print">Grupo sem unidades.</p>'}</div></div>`; return `<p class="relationship-caption">Direção, origem e destino são independentes da cor, do grupo e da posição.</p>${rels.map(card).join('') || '<p class="inspect-summary">Nenhuma relação explícita ainda.</p>'}${this.ui.presentation ? '' : btn('connect-from', 'Conectar a partir daqui', 'connect', 'secondary small')}${below}`; }
-    relationInspector(r) { const v = this.v, style = v.relationStyles[r.id]?.routing || {}, routing = { ...r.routing, ...style }, effective = effectiveRelationStyle(this.p, r), adj = r.from.type === 'hex' && r.to.type === 'hex' && adjacent(cellPosition(this.p, r.from.id), cellPosition(this.p, r.to.id)) && v.grammar !== 'axes'; return `<div class="relation-endpoints"><button data-action="entity" data-type="${r.from.type}" data-id="${esc(r.from.id)}"><small>ORIGEM · ${r.from.type === 'hex' ? 'UNIDADE' : 'GRUPO'}</small><strong>${esc(relationName(this.p, r.from))}</strong></button>${icon('arrow', 19)}<button data-action="entity" data-type="${r.to.type}" data-id="${esc(r.to.id)}"><small>DESTINO · ${r.to.type === 'hex' ? 'UNIDADE' : 'GRUPO'}</small><strong>${esc(relationName(this.p, r.to))}</strong></button></div>${this.ui.presentation ? `<p class="inspect-summary">${esc(r.label || 'Relação sem rótulo')}</p><p class="fine-print">${effective === 'edge' ? 'Ocupa a borda compartilhada.' : 'Conexão direcional livre.'}</p>` : `<form id="relation-form" class="field-stack" data-dirty="false">${field('Rótulo da relação', 'label', r.label || '')}<label><span>Como apresentar</span><select name="style">${option('curve', 'Curva livre', r.style)}<option value="edge" ${r.style === 'edge' ? 'selected' : ''} ${!adj && r.style !== 'edge' ? 'disabled' : ''}>Borda compartilhada${!adj ? ' · células afastadas' : ''}</option></select></label>${effective === 'edge' ? '<div class="notice info"><strong>Uma borda, duas unidades</strong>Esta ligação ocupa a borda compartilhada. Afastar as células a transforma visualmente em uma relação livre. Controles de curva não se aplicam aqui.</div>' : `${r.style === 'edge' ? '<div class="notice">As unidades deixaram de ser vizinhas. A ligação foi preservada como curva; a intenção de borda reaparece se voltarem a se tocar.</div>' : ''}<label><span>Traçado</span><select name="routingMode">${[['auto', 'Automático · procura um corredor legível'], ['assisted', 'Assistido · ajustar curvatura e avanço'], ['manual', 'Manual · arrastar o ponto de controle']].map(([k, l]) => option(k, l, routing.mode)).join('')}</select></label><label><span>Curvatura lateral <output id="bend-output">${Number(routing.bend ?? .25).toFixed(2)}</output></span><input name="bend" type="range" min="-1.2" max="1.2" step=".02" value="${routing.bend ?? .25}"></label><label><span>Avanço do ponto de controle <output id="advance-output">${Number(routing.advance ?? .35).toFixed(2)}</output></span><input name="advance" type="range" min=".12" max=".75" step=".01" value="${routing.advance ?? .35}"></label><p class="fine-print">Arraste o pequeno quadrado azul no mapa para entrar no modo manual. A curvatura troca o lado; o avanço regula o ângulo de saída e chegada.</p><div class="pill-row">${btn('flip-route', 'Inverter lado', '', 'secondary small')}${btn('auto-route', 'Restaurar automático', '', 'secondary small')}</div>`}<div class="mini-section">${btn('reverse-relation', 'Inverter direção', 'refresh', 'secondary small')}<small class="help-text">A origem torna-se destino. Isso altera o sentido da relação.</small></div></form>`}`; }
+    relationInspector(r) { const v = this.v, style = v.relationStyles[r.id]?.routing || {}, routing = { ...r.routing, ...style }, effective = effectiveRelationStyle(this.p, r), adj = r.from.type === 'hex' && r.to.type === 'hex' && adjacent(cellPosition(this.p, r.from.id), cellPosition(this.p, r.to.id)) && v.grammar !== 'axes'; return `<div class="relation-endpoints"><button data-action="entity" data-type="${r.from.type}" data-id="${esc(r.from.id)}"><small>ORIGEM · ${r.from.type === 'hex' ? 'UNIDADE' : 'GRUPO'}</small><strong>${esc(relationName(this.p, r.from))}</strong></button>${icon('arrow', 19)}<button data-action="entity" data-type="${r.to.type}" data-id="${esc(r.to.id)}"><small>DESTINO · ${r.to.type === 'hex' ? 'UNIDADE' : 'GRUPO'}</small><strong>${esc(relationName(this.p, r.to))}</strong></button></div>${this.ui.presentation ? `<p class="inspect-summary">${esc(r.label || 'Relação sem rótulo')}</p><p class="fine-print">${effective === 'edge' ? 'Ocupa a borda compartilhada.' : 'Conexão direcional livre.'}</p>` : `<form id="relation-form" class="field-stack" data-dirty="false">${field('Rótulo da relação', 'label', r.label || '')}<label><span>Como apresentar</span><select name="style">${option('curve', 'Curva livre', r.style)}<option value="edge" ${r.style === 'edge' ? 'selected' : ''} ${!adj && r.style !== 'edge' ? 'disabled' : ''}>Borda compartilhada${!adj ? ' · células afastadas' : ''}</option></select></label>${effective === 'edge' ? '<div class="notice info"><strong>Uma borda, duas unidades</strong>Esta ligação ocupa a borda compartilhada. Afastar as células a transforma visualmente em uma relação livre. Controles de curva não se aplicam aqui.</div>' : `${r.style === 'edge' ? '<div class="notice">As unidades deixaram de ser vizinhas. A ligação foi preservada como curva; a intenção de borda reaparece se voltarem a se tocar.</div>' : ''}<label><span>Traçado</span><select name="routingMode">${[['auto', 'Automático · procura um corredor legível'], ['assisted', 'Assistido · ajustar curvatura e avanço'], ['manual', 'Manual · arrastar o ponto de controle']].map(([k, l]) => option(k, l, routing.mode)).join('')}</select></label><label><span>Curvatura lateral <output id="bend-output">${Number(routing.bend ?? .25).toFixed(2)}</output></span><input name="bend" type="range" min="-1.2" max="1.2" step=".02" value="${routing.bend ?? .25}" ${routing.mode === 'auto' ? 'disabled' : ''}></label><label><span>Avanço do ponto de controle <output id="advance-output">${Number(routing.advance ?? .35).toFixed(2)}</output></span><input name="advance" type="range" min=".12" max=".75" step=".01" value="${routing.advance ?? .35}" ${routing.mode === 'auto' ? 'disabled' : ''}></label><p class="fine-print">Arraste o pequeno quadrado azul no mapa para entrar no modo manual. A curvatura troca o lado; o avanço regula o ângulo de saída e chegada.</p><div class="pill-row">${btn('flip-route', 'Inverter lado', '', 'secondary small')}${btn('auto-route', 'Restaurar automático', '', 'secondary small')}</div>`}<div class="mini-section">${btn('reverse-relation', 'Inverter direção', 'refresh', 'secondary small')}<small class="help-text">A origem torna-se destino. Isso altera o sentido da relação.</small></div></form>`}`; }
     applyRelation() { const r = this.selectedEntity, form = $('#relation-form'); if (!r || !form)
         return; const f = new FormData(form); this.clearInspectorDraft(form); this.mutate('Editar relação', p => { const item = getEntity(p, 'relation', r.id); item.label = f.get('label') || ''; item.style = f.get('style'); if (f.has('routingMode')) {
-        const v = activeView(p), old = v.relationStyles[r.id]?.routing || item.routing;
-        v.relationStyles[r.id] = { ...(v.relationStyles[r.id] || {}), routing: { ...old, mode: f.get('routingMode'), bend: Number(f.get('bend')), advance: Number(f.get('advance')) } };
-    } }); }
+        const v = activeView(p), old = v.relationStyles[r.id]?.routing || item.routing, mode = f.get('routingMode');
+        v.relationStyles[r.id] = { ...(v.relationStyles[r.id] || {}), routing: { ...old, mode, bend: mode === 'auto' ? old.bend ?? .25 : Number(f.get('bend')), advance: mode === 'auto' ? old.advance ?? .35 : Number(f.get('advance')) } };
+    } }); this.toast('Relação atualizada.', 'success'); }
     dialog(title, body, { kind = 'general', footer = '', eyebrow = 'HexMap Studio', className = '' } = {}) { const el = $('#modal'); this.cancelTransient(false); if (!el.open)
         this.modalOpener = document.activeElement; this.ui.modal = kind; el.className = className; el.setAttribute('aria-label', title); el.innerHTML = `<div class="dialog-shell"><header class="dialog-header"><div>${eyebrow ? `<div class="eyebrow">${esc(eyebrow)}</div>` : ''}<h2>${esc(title)}</h2></div>${iconButton('close-dialog', 'Fechar janela (Esc)', 'close')}</header><div class="dialog-body">${body}</div>${footer ? `<footer class="dialog-footer">${footer}</footer>` : ''}</div>`; if (!el.open)
         el.showModal(); document.body.classList.add('modal-open'); requestAnimationFrame(() => { const target = $('[autofocus]', el) || $('input:not([type=hidden]),button', el); target?.focus(); }); }
@@ -1041,7 +1097,7 @@ export class HexMapApp {
         this.fail(e);
     } }
     openSessionConflict() { this.dialog('Duas abas, dois rascunhos', `<p class="dialog-intro">A gravação foi pausada. Faça backup de ambos antes de escolher qual versão deve ocupar este navegador.</p>${fileAction('session-backup-other', 'Baixar o rascunho da outra aba', 'Preserva exatamente os bytes recebidos.', 'download')}${fileAction('export-backup', 'Baixar este mapa', 'Uma cópia independente da outra aba.', 'download')}`, { kind: 'session-conflict', footer: `${btn('session-use-other', 'Restaurar a outra versão', '', 'secondary')}${btn('session-keep', 'Manter este mapa', '', 'primary')}` }); }
-    openHelp() { this.dialog('Um mapa, quatro camadas', `<p class="dialog-intro">Organize ideias sem confundir o texto, o pertencimento, a posição e as relações.</p><div class="principles">${[['01', 'Conteúdo', 'Uma nota Markdown é a fonte do texto. As leituras compartilham a mesma nota.'], ['02', 'Pertencimento', 'Um território expressa uma decisão conceitual. Não depende de uma membrana visível.'], ['03', 'Proximidade', 'As coordenadas determinam quais hexágonos se tocam. Encostar não agrupa por padrão.'], ['04', 'Relação', 'Uma seta tem origem, destino e sentido. Ela pode ligar unidades e territórios.']].map(([n, t, b]) => `<section><span class="eyebrow">${n}</span><h3>${t}</h3><p>${b}</p></section>`).join('')}</div><h3 class="section-title">Seu teclado também é uma ferramenta</h3><div class="keyboard-grid">${[['M', 'Mover'], ['C', 'Conectar'], ['H', 'Preparar hexágono'], ['T', 'Preparar texto livre'], ['F', 'Enquadrar o mapa'], ['⌘ / Ctrl K', 'Buscar em todo o projeto'], ['⌘ / Ctrl Z', 'Desfazer'], ['⌘ / Ctrl ⇧ Z', 'Refazer'], ['⌘ / Ctrl S', 'Salvar / exportar'], ['Shift + clique', 'Selecionar várias unidades'], ['G', 'Agrupar a seleção'], ['Alt + setas', 'Mover a seleção um passo'], ['Enter', 'Abrir detalhes do item ou criar no centro'], ['Setas no canvas', 'Navegar entre unidades'], ['Alt + arrastar título', 'Ajustar o título do território'], ['Esc', 'Cancelar ou voltar']].map(([k, t]) => `<div><kbd>${k}</kbd><span>${t}</span></div>`).join('')}</div><div class="notice info"><strong>Em 3D, mover é primeiro uma prévia.</strong> Confira a origem e o destino antes de confirmar. Escape, perda de foco e troca de ferramenta cancelam a prévia, sem alterar o mapa.</div><p class="fine-print">Clique seleciona sem abrir painéis; duplo clique abre detalhes. Arraste o fundo para navegar e use a roda ou dois dedos para aproximar. Em telas pequenas, o 3D enquadra um território de cada vez. O modo 2D mantém todas as operações disponíveis.</p>`, { kind: 'help', eyebrow: 'Guia de trabalho', footer: btn('close-dialog', 'Voltar ao mapa', 'arrow', 'primary') }); }
+    openHelp() { this.dialog('Um mapa, quatro camadas', `<p class="dialog-intro">Organize ideias sem confundir o texto, o pertencimento, a posição e as relações.</p><div class="principles">${[['01', 'Conteúdo', 'Uma nota Markdown é a fonte do texto. As leituras compartilham a mesma nota.'], ['02', 'Pertencimento', 'Um território expressa uma decisão conceitual. Não depende de uma membrana visível.'], ['03', 'Proximidade', 'As coordenadas determinam quais hexágonos se tocam. Encostar não agrupa por padrão.'], ['04', 'Relação', 'Uma seta tem origem, destino e sentido. Ela pode ligar unidades e territórios.']].map(([n, t, b]) => `<section><span class="eyebrow">${n}</span><h3>${t}</h3><p>${b}</p></section>`).join('')}</div><h3 class="section-title">Seu teclado também é uma ferramenta</h3><div class="keyboard-grid">${[['M', 'Mover'], ['C', 'Conectar'], ['H', 'Preparar hexágono'], ['T', 'Preparar texto livre'], ['F', 'Enquadrar o mapa'], ['⌘ / Ctrl K', 'Buscar em todo o projeto'], ['⌘ / Ctrl Z', 'Desfazer'], ['⌘ / Ctrl ⇧ Z', 'Refazer'], ['⌘ / Ctrl S', 'Salvar / exportar'], ['Shift + clique', 'Selecionar várias unidades'], ['G', 'Agrupar a seleção'], ['Alt + setas', 'Mover a seleção um passo'], ['Enter', 'Abrir detalhes do item ou criar no centro'], ['Setas no canvas', 'Navegar entre unidades'], ['Alt + arrastar título', 'Ajustar o título do território'], ['Esc', 'Cancelar ou voltar']].map(([k, t]) => `<div><kbd>${k}</kbd><span>${t}</span></div>`).join('')}</div><div class="notice info"><strong>Soltar conclui o movimento, em 2D e 3D.</strong> Esc cancela enquanto você arrasta. Um único Desfazer restaura posição e pertencimento. Lugares ocupados são rejeitados sem alterar a origem.</div><p class="fine-print">Na ferramenta Conectar, escolha Hexágonos, Territórios ou Misto. Conexões de território se prendem à membrana, não a uma unidade interna. O pertencimento acompanha o movimento por padrão em novos mapas; desative em “Ajustar esta leitura” para fixar os grupos.</p><p class="fine-print">Clique seleciona sem abrir painéis; duplo clique abre detalhes. Arraste o fundo para navegar e use a roda ou dois dedos para aproximar. Em telas pequenas, o 3D enquadra um território de cada vez. O modo 2D mantém todas as operações disponíveis.</p>`, { kind: 'help', eyebrow: 'Guia de trabalho', footer: btn('close-dialog', 'Voltar ao mapa', 'arrow', 'primary') }); }
     openAudit() { const diagnostics = [...validateProject(this.p), ...wikilinkDiagnostics(this.p), ...(this.session?.conflicts || []), ...(this.ui.lastDiagnostics || [])]; const ext = externalImages(this.p); this.dialog('Integridade e referências', `<div class="diagnostic-stats">${[['Unidades', this.p.notes.length], ['Grupos', this.p.clusters.length], ['Relações', this.p.relations.length], ['Leituras', this.p.views.length]].map(([k, v]) => `<div class="diagnostic-stat"><strong>${v}</strong><span>${k}</span></div>`).join('')}</div><div class="notice ${diagnostics.some(d => d.severity === 'error') ? 'danger' : 'info'}"><strong>${diagnostics.some(d => d.severity === 'error') ? 'Há pendências para resolver.' : 'O contrato atual é válido.'}</strong> A validação verifica versões, IDs, destinos, coordenadas, campos estruturais e caminhos. Não substitui a revisão do conteúdo.</div>${diagnostics.length ? `<div class="diagnostic-list">${diagnostics.map(d => `<article class="diagnostic-item"><strong>${esc(d.code)}</strong><p>${esc(d.message)}</p>${d.path ? `<code>${esc(d.path)}</code>` : ''}</article>`).join('')}</div>` : '<p class="fine-print">Nenhum destino ausente ou ambíguo nos wikilinks encontrados.</p>'}<h3 class="section-title">Wikilinks</h3><p class="fine-print">Transformar [[referências]] em relações é uma decisão explícita. Destinos ausentes ou ambíguos são preservados como texto e registrados acima.</p>${this.ui.presentation ? '' : btn('convert-wikilinks', 'Criar relações para destinos inequívocos', 'connect', 'secondary')}<h3 class="section-title">Imagens externas · ${ext.length}</h3><p class="fine-print">Não são baixadas pelo editor, pela importação nem pela publicação. Incorpore uma imagem local para levá-la junto com o projeto.</p>${ext.map(url => `<div class="inspect-path">${esc(url)}</div>`).join('')}<h3 class="section-title">Limites explícitos</h3><p class="fine-print">5.000 notas · 1.000 grupos · 20.000 relações · 2.000 anotações · 40 leituras. Até 2 MiB por nota, 8 MiB por imagem e 64 MiB de conteúdo descompactado por arquivo importado.</p>`, { kind: 'audit', eyebrow: 'Diagnóstico do projeto', footer: `${btn('export-audit', 'Exportar diagnóstico', 'download', 'secondary')}${btn('close-dialog', 'Fechar', '', 'primary')}` }); }
     openProject(tab = 'files') { const folders = typeof window.showDirectoryPicker === 'function'; const sourceNames = { browser: 'Rascunho no navegador', folder: 'Pasta local conectada', bundle: 'Arquivo do projeto aberto', legacy: 'JSON legado importado' }; let body = `<div class="dialog-tabs" role="tablist" aria-label="Projeto"><button data-action="project-tab" data-tab="files" role="tab" aria-selected="${tab === 'files'}">Arquivos</button><button data-action="project-tab" data-tab="meta" role="tab" aria-selected="${tab === 'meta'}">Identidade</button><button data-action="project-tab" data-tab="views" role="tab" aria-selected="${tab === 'views'}">Leituras</button><button data-action="project-tab" data-tab="data" role="tab" aria-selected="${tab === 'data'}">Campos e regras</button></div>`; let footer = ''; if (tab === 'files') {
         body += `<div class="source-card"><div class="eyebrow">Forma de trabalhar</div><h3>${sourceNames[this.source.kind]}</h3><p>${this.source.kind === 'folder' ? `Markdown e arquivos visuais em ${esc(this.source.name)}. Salvar grava nessa pasta; o rascunho continua sendo uma cópia de recuperação.` : this.source.kind === 'bundle' ? 'Você abriu uma cópia editável. As próximas alterações não mudam o original; salve uma nova cópia para mantê-las.' : this.source.kind === 'legacy' ? 'Esta importação é uma cópia no formato atual. Preserve o JSON original e salve uma nova cópia para continuar trabalhando.' : 'Este rascunho só está disponível neste navegador. Salve uma cópia do projeto ou conecte uma pasta para manter seus arquivos.'}</p></div><div class="file-actions">${fileAction('save', 'Salvar projeto', this.source.kind === 'folder' ? 'Gravar Markdown, leituras e manifest, com verificação de conflitos.' : 'Baixar uma cópia editável e preservar o rascunho local.', 'save')}${fileAction('new-project', 'Começar outro mapa', 'Mapa vazio, sistema, jornada, biblioteca ou demonstração.', 'plus')}${fileAction('open-folder', 'Abrir uma pasta editável', folders ? 'Usar notas Markdown e gravar alterações na pasta local.' : 'Este navegador não oferece escrita em diretórios.', 'folder', folders ? 'LOCAL' : 'ALTERNATIVA')}${fileAction('import-folder-copy', 'Importar pasta como cópia', 'Compatível com mais navegadores; a pasta original não será modificada.', 'folder', 'LOCAL')}${this.session ? fileAction('reload-folder', 'Reler a pasta', 'Disponível somente quando o mapa estiver salvo.', 'refresh') + fileAction('disconnect-folder', 'Desconectar pasta', 'O mapa permanece no navegador. Nenhum arquivo é apagado.', 'lock') : fileAction('connect-folder', 'Conectar este mapa a uma pasta', folders ? 'Escolha uma pasta vazia para gravar os arquivos deste mapa.' : 'Sem acesso a diretórios: uma cópia do projeto preserva a mesma estrutura de arquivos.', 'folder')}${fileAction('import-project', 'Abrir arquivo do projeto', 'Validar o arquivo completo antes de substituir este espaço de trabalho.', 'download')}${fileAction('import-markdown', 'Adicionar notas Markdown', 'As notas são adicionadas ao mapa atual, sem frontmatter obrigatório.', 'book')}${fileAction('export-backup', 'Fazer uma cópia de segurança', 'Notas, imagens e leituras em um arquivo editável e completo.', 'shield')}</div>`;
@@ -1394,16 +1450,16 @@ export class HexMapApp {
         }
         catch (error) { this.fail(error); }
     }
-    openViewSettings() { const v = this.v, p = v.preferences; const numeric = this.p.fieldDefs.filter(f => f.type === 'number'); const axis = (key, label) => { const a = v.axes[key]; return `<fieldset><legend>${label}</legend>${field('Nome do eixo', `${key}Label`, a.label)}<div class="field-row">${field('Extremo inicial', `${key}Low`, a.low)}${field('Extremo final', `${key}High`, a.high)}</div><div class="field-row">${field('Valor mínimo', `${key}Min`, a.min, 'number', 'step="any"')}${field('Valor máximo', `${key}Max`, a.max, 'number', 'step="any"')}</div><label><span>Campo numérico associado</span><select name="${key}Field">${option('', 'Somente posição normalizada', a.field)}${numeric.map(f => option(f.key, f.label, a.field)).join('')}</select></label><small class="help-text">Com um campo associado, arrastar a unidade atualiza seu valor. Sem campo, apenas a posição desta leitura muda.</small></fieldset>`; }; this.dialog('Ajustar esta leitura', `<form id="view-form" class="field-stack"><p class="fine-print">Estas escolhas pertencem à leitura “${esc(v.title)}”, não ao conteúdo das notas.</p><div class="field-row"><div>${check('hulls', 'Membranas dos territórios', p.hulls, 'Nos eixos, os grupos aparecem pela chave editorial, sem envolver pontos dispersos.')}${check('grid', 'Grade axial discreta', p.grid)}${check('relations', 'Relações explícitas', p.relations)}</div><div>${check('labels', 'Títulos das unidades', p.labels)}${check('semanticZoom', 'Zoom semântico', p.semanticZoom, 'Reduz detalhes e relações secundárias em mapas grandes. Títulos continuam visíveis; a fonte se ajusta à peça.')}</div></div><div class="notice">${check('autoGroup', 'Agrupar automaticamente ao encostar', p.autoGroup, 'Desligado por padrão. Se ativado, mover células pode dividir, dissolver ou recombinar grupos. As relações externas são remapeadas.')}</div>${v.grammar === 'axes' ? axis('x', 'Eixo horizontal · X') + axis('y', 'Eixo vertical · Y') : ''}<label><span>Altura em 3D</span><select name="heightField">${option('', 'Espessura uniforme · nenhuma variável de altura', p.heightField)}${numeric.map(f => option(f.key, f.label, p.heightField)).join('')}</select></label><small class="help-text">Altura só representa um campo explícito e legendado. A projeção 3D não altera as coordenadas nem os textos.</small>${check('saveViewport', 'Guardar este enquadramento na leitura', false)}</form>`, { kind: 'view-settings', eyebrow: 'Preferências da leitura', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('save-view-settings', 'Aplicar leitura', 'check', 'primary')}` }); }
-    saveViewSettings() { const f = new FormData($('#view-form')); const prefs = {}; for (const k of ['hulls', 'grid', 'relations', 'labels', 'semanticZoom', 'autoGroup'])
+    openViewSettings() { const v = this.v, p = v.preferences; const numeric = this.p.fieldDefs.filter(f => f.type === 'number'); const axis = (key, label) => { const a = v.axes[key]; return `<fieldset><legend>${label}</legend>${field('Nome do eixo', `${key}Label`, a.label)}<div class="field-row">${field('Extremo inicial', `${key}Low`, a.low)}${field('Extremo final', `${key}High`, a.high)}</div><div class="field-row">${field('Valor mínimo', `${key}Min`, a.min, 'number', 'step="any"')}${field('Valor máximo', `${key}Max`, a.max, 'number', 'step="any"')}</div><label><span>Campo numérico associado</span><select name="${key}Field">${option('', 'Somente posição normalizada', a.field)}${numeric.map(f => option(f.key, f.label, a.field)).join('')}</select></label><small class="help-text">Com um campo associado, arrastar a unidade atualiza seu valor. Sem campo, apenas a posição desta leitura muda.</small></fieldset>`; }; this.dialog('Ajustar esta leitura', `<form id="view-form" class="field-stack"><p class="fine-print">Estas escolhas pertencem à leitura “${esc(v.title)}”, não ao conteúdo das notas.</p><div class="field-row"><div>${check('hulls', 'Membranas dos territórios', p.hulls, 'Nos eixos, os grupos aparecem pela chave editorial, sem envolver pontos dispersos.')}${check('grid', 'Grade axial discreta · 2D', p.grid)}${check('relations', 'Relações explícitas', p.relations)}</div><div>${check('labels', 'Títulos das unidades', p.labels)}${check('semanticZoom', 'Zoom semântico', p.semanticZoom, 'Reduz detalhes e relações secundárias em mapas grandes. Títulos continuam visíveis; a fonte se ajusta à peça.')}</div></div><div class="notice">${check('autoGroup', 'Entrar e sair de territórios ao mover', p.autoGroup, 'Ativado em novos mapas. Soltar dentro da membrana ou encostado a um território inclui a unidade; levar para fora a desvincula. Arrastar o território inteiro preserva seus membros. Desmarque para fixar os pertencimentos.')}</div>${v.grammar === 'axes' ? axis('x', 'Eixo horizontal · X') + axis('y', 'Eixo vertical · Y') : ''}<label><span>Altura em 3D</span><select name="heightField">${option('', 'Espessura uniforme · nenhuma variável de altura', p.heightField)}${numeric.map(f => option(f.key, f.label, p.heightField)).join('')}</select></label><small class="help-text">Altura só representa um campo explícito e legendado. A projeção 3D não altera as coordenadas nem os textos.</small>${check('saveViewport', 'Guardar este enquadramento na leitura', false)}</form>`, { kind: 'view-settings', eyebrow: 'Preferências da leitura', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('save-view-settings', 'Aplicar leitura', 'check', 'primary')}` }); }
+    saveViewSettings() { const f = new FormData($('#view-form')); const prefs = {}, saveViewport = f.has('saveViewport'), viewport = clone(this.camera); for (const k of ['hulls', 'grid', 'relations', 'labels', 'semanticZoom', 'autoGroup'])
         prefs[k] = f.has(k); prefs.heightField = f.get('heightField'); if (this.v.grammar === 'axes') {
         for (const key of ['x', 'y'])
             if (!Number.isFinite(Number(f.get(`${key}Min`))) || Number(f.get(`${key}Max`)) <= Number(f.get(`${key}Min`)))
                 return this.toast('Cada valor máximo precisa ser maior que o mínimo.', 'error');
     } this.closeDialog(); this.mutate('Ajustar leitura', p => { const v = activeView(p); Object.assign(v.preferences, prefs); if (v.grammar === 'axes')
         for (const key of ['x', 'y'])
-            v.axes[key] = { label: f.get(`${key}Label`) || key.toUpperCase(), low: f.get(`${key}Low`), high: f.get(`${key}High`), min: Number(f.get(`${key}Min`)), max: Number(f.get(`${key}Max`)), field: f.get(`${key}Field`) }; if (f.has('saveViewport'))
-        v.viewport = clone(this.camera); }); this.fit(); }
+            v.axes[key] = { label: f.get(`${key}Label`) || key.toUpperCase(), low: f.get(`${key}Low`), high: f.get(`${key}High`), min: Number(f.get(`${key}Min`)), max: Number(f.get(`${key}Max`)), field: f.get(`${key}Field`) }; if (saveViewport)
+        v.viewport = viewport; }); this.renderMap(); this.renderCameraControls(); this.toast(saveViewport ? 'Leitura aplicada e enquadramento preservado.' : 'Leitura aplicada.', 'success'); }
     openNewView(id = null) { const v = id ? this.p.views.find(v => v.id === id) : null; this.dialog(v ? 'Renomear esta leitura' : 'Outra leitura, as mesmas notas', `<p class="dialog-intro">${v ? 'O nome ajuda a reconhecer a intenção desta leitura.' : 'Começamos com uma cópia das posições e da aparência atuais, sem duplicar nenhuma nota.'}</p><form id="new-view-form">${field('Nome da leitura', 'title', v?.title || 'Outra perspectiva', 'text', 'autofocus required maxlength="120"')}<input type="hidden" name="id" value="${esc(id || '')}"></form>`, { kind: 'new-view', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('save-new-view', v ? 'Renomear' : 'Criar leitura', 'check', 'primary')}` }); }
     openFields() { this.dialog('O contexto tem suas próprias palavras', `<p class="dialog-intro">Um vocabulário compartilhado de propriedades, sem apagar o que veio das suas notas.</p><div class="registry-list">${this.p.fieldDefs.map(d => `<div class="registry-row"><div><strong>${esc(d.label)}</strong><small>${esc(d.key)} · ${esc(FIELD_TYPES[d.type] || d.type)}</small></div>${iconButton('edit-field', 'Editar campo', 'edit', `data-key="${esc(d.key)}"`)}${iconButton('delete-field', 'Remover definição sem apagar valores', 'trash', `data-key="${esc(d.key)}"`)}</div>`).join('') || '<p class="fine-print">Ainda não há campos cadastrados.</p>'}</div><div class="notice">Remover uma definição não apaga valores existentes. Eles continuam preservados como propriedades não cadastradas do frontmatter.</div>`, { kind: 'fields', eyebrow: 'Campos compartilhados', footer: btn('new-field', 'Criar campo', 'plus', 'primary') }); }
     openField(key = null) { const d = this.p.fieldDefs.find(d => d.key === key); const types = { text: 'Texto curto', longtext: 'Texto longo', markdown: 'Markdown', number: 'Número', date: 'Data', boolean: 'Sim / não', select: 'Seleção', multiselect: 'Seleção múltipla', url: 'URL', color: 'Cor', image: 'Imagem / URL' }; this.dialog(d ? 'Editar definição' : 'Criar um campo compartilhado', `<form id="field-definition-form" class="field-stack">${field('Nome legível', 'label', d?.label || '', 'text', 'required autofocus')}${field('Chave no frontmatter', 'key', d?.key || '', 'text', `pattern="[a-zA-Z][a-zA-Z0-9_-]*" required ${d ? 'readonly' : ''}`)}<label><span>Tipo do valor</span><select name="type">${Object.entries(types).map(([key, label]) => option(key, label, d?.type || 'text')).join('')}</select></label>${textarea('Opções de seleção · uma por linha', 'options', (d?.options || []).join('\n'), 'rows="4"')}<small class="help-text">As opções são usadas em seleção e seleção múltipla. Alterar a definição nunca converte nem descarta silenciosamente valores existentes.</small></form>`, { kind: 'new-field', eyebrow: 'Propriedade do conteúdo', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('save-field', 'Salvar definição', 'check', 'primary')}` }); }
@@ -1549,7 +1605,8 @@ export class HexMapApp {
             throw new HexmapError('IMAGE_TYPE', 'Use PNG, JPEG, GIF ou WebP válido. SVG e HTML não são incorporados como imagens.');
         const id = this.ui.selection.id, ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[mime], path = `assets/${uid('img')}.${ext}`;
         const form = $('#appearance-form'), f = form ? new FormData(form) : null;
-        this.mutate('Incorporar imagem local', p => { p.assets[path] = { mime, data: bytesToBase64(bytes) }; const v = activeView(p); v.cellStyles[id] = { ...(v.cellStyles[id] || {}), image: path, mode: f?.get('mode') === 'text' ? 'media-text' : f?.get('mode') || 'media-text', alt: f?.get('alt') || file.name }; });
+        if (form) this.clearInspectorDraft(form);
+        this.mutate('Incorporar imagem local', p => { p.assets[path] = { mime, data: bytesToBase64(bytes) }; const v = activeView(p), previous = v.cellStyles[id] || {}; v.cellStyles[id] = { ...previous, image: path, mode: f?.get('mode') === 'text' ? 'media-text' : f?.get('mode') || previous.mode || 'media-text', color: f ? (f.has('ownColor') ? f.get('color') : '') : previous.color || '', icon: f ? String(f.get('icon') || '').trim() : previous.icon || '', alt: f?.get('alt') || previous.alt || file.name }; });
         this.toast('Imagem incorporada ao projeto. Ela será incluída quando você salvar uma cópia.', 'success');
     }
     catch (e) {
@@ -1808,6 +1865,7 @@ export class HexMapApp {
                     const inInspector = b.closest('#inspector') !== null;
                     const inSidebar = b.closest('#sidebar') !== null;
                     const inspect = inInspector || (!e.shiftKey && this.isRepeatActivation(inSidebar ? 'sidebar' : 'control', b.dataset.type, b.dataset.id));
+                    if (this.ui.tool === 'connect' && !this.ui.presentation) return this.connectClick({ type: b.dataset.type, id: b.dataset.id });
                     this.ui.sidebarOpen = false;
                     return this.select(b.dataset.type, b.dataset.id, { shift: e.shiftKey, focus: inSidebar, inspect });
                 }
@@ -1880,7 +1938,12 @@ export class HexMapApp {
                 case 'view-settings': return this.openViewSettings();
                 case 'save-view-settings': return this.saveViewSettings();
                 case 'presentation': return this.togglePresentation();
+                case 'connection-scope':
+                    this.ui.connectionScope = ['hex', 'cluster', 'auto'].includes(b.dataset.scope) ? b.dataset.scope : 'auto';
+                    this.ui.connection = null; this.ui.connectionTarget = null; this.connectionCursor = null;
+                    this.renderMap(); this.renderStatus(); return;
                 case 'cancel-connection':
+                    this.ui.connectionTarget = null; this.connectionCursor = null;
                     this.cancelTransient();
                     this.ui.connection = null;
                     this.ui.tool = 'move';
@@ -1956,15 +2019,28 @@ export class HexMapApp {
                     this.select(b.dataset.type, b.dataset.id, { inspect: true });
                     return this.startContentEditing(b.dataset.type, b.dataset.id);
                 case 'apply-fields': return this.applyFields();
+                case 'appearance-color': {
+                    const form = b.closest('#appearance-form');
+                    const input = form?.elements.namedItem('color');
+                    if (!form || !input) return;
+                    input.value = b.dataset.color;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    form.querySelectorAll('[data-action="appearance-color"]').forEach(button => button.setAttribute('aria-pressed', String(button === b)));
+                    form.querySelector('.custom-color')?.classList.remove('is-active');
+                    const code = form.querySelector('.custom-color code'); if (code) code.textContent = b.dataset.color.toUpperCase();
+                    return;
+                }
                 case 'apply-appearance': return this.applyAppearance();
                 case 'reset-appearance': {
                     const s = this.ui.selection;
+                    this.clearInspectorDraft();
                     this.mutate('Restaurar aparência', p => { if (s.type === 'hex')
                         delete activeView(p).cellStyles[s.id];
                     else if (s.type === 'cluster')
                         delete activeView(p).clusterStyles[s.id];
                     else
                         Object.assign(getEntity(p, 'annotation', s.id), { size: 19, width: 260, align: 'left', variant: 'editorial' }); });
+                    this.toast(s.type === 'cluster' ? 'Título devolvido ao posicionamento automático.' : 'Personalização restaurada.', 'success');
                     return;
                 }
                 case 'entity-menu': return this.openEntityMenu();
@@ -1978,6 +2054,7 @@ export class HexMapApp {
                 case 'dissolve-selected': return this.deleteSelected();
                 case 'upload-image': return $('#image-input').click();
                 case 'connect-from':
+                    this.ui.connectionScope = this.ui.selection?.type === 'cluster' ? 'cluster' : 'hex';
                     this.setTool('connect');
                     this.connectClick({ ...this.ui.selection });
                     return;
@@ -2221,6 +2298,7 @@ export class HexMapApp {
         return;
     } const form = el.closest('#inspector form'); if (form) {
         form.dataset.dirty = 'true';
+        if (form.id === 'appearance-form') { const own = form.elements.namedItem('ownColor'), mode = form.elements.namedItem('mode'); if (el.name === 'color') { if (own) own.checked = true; const value = String(el.value || '').toUpperCase(); form.querySelectorAll('[data-action="appearance-color"]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.color.toUpperCase() === value))); const preset = PALETTE.some(color => color.toUpperCase() === value); form.querySelector('.custom-color')?.classList.toggle('is-active', !preset); const code = form.querySelector('.custom-color code'); if (code) code.textContent = value; } if (this.ui.selection?.type === 'hex' && ['icon', 'image'].includes(el.name) && String(el.value || '').trim() && mode?.value === 'text') mode.value = 'media-text'; }
         if (this.room && form.id === 'content-form')
             this.saveRoomDraftSoon();
         if (el.id === 'content-body')
@@ -2232,9 +2310,7 @@ export class HexMapApp {
     } if (this.ui.modal === 'new-field' && el.name === 'label' && $('#field-definition-form [name=key]')?.value === '')
         $('#field-definition-form [name=key]').placeholder = fold(el.value).replace(/[^a-z0-9]+/g, '_'); }
     change(e) { const form = e.target.closest('#inspector form'); if (form)
-        form.dataset.dirty = 'true'; if (form?.id === 'relation-form' && e.target.name === 'style') {
-        this.applyRelation();
-    } if (form?.id === 'relation-form' && e.target.name === 'routingMode') {
+        form.dataset.dirty = 'true'; if (form?.id === 'relation-form' && e.target.name === 'routingMode') {
         const select = e.target;
         const mode = select.value;
         for (const input of $$('input[type=range]', form))
@@ -2277,6 +2353,7 @@ export class HexMapApp {
                 this.renderMap();
                 return;
             }
+            if (this.ui.tool === 'connect') { this.setTool('move'); return; }
             if(this.ui.cameraOpen){this.ui.cameraOpen=false;this.renderCameraControls();$('#scene-controls [data-action=camera-toggle]')?.focus();return;}
             if(this.ui.orbit){this.ui.orbit=false;this.renderMap();return;}
             if (this.ui.sidebarOpen) {
@@ -2391,18 +2468,14 @@ export class HexMapApp {
                 return;
             const direction = { ArrowLeft: { q: -1, r: 0, x: -1, y: 0 }, ArrowRight: { q: 1, r: 0, x: 1, y: 0 }, ArrowUp: { q: 0, r: -1, x: 0, y: 1 }, ArrowDown: { q: 0, r: 1, x: 0, y: -1 } }[e.key];
             if (e.altKey && !this.ui.presentation) {
-                const ids = this.ui.selected.includes(id) ? this.ui.selected : [id];
+                const ids = this.ui.selection?.type === 'hex' && this.ui.selected.includes(id) ? this.ui.selected : [id];
                 const command = this.v.grammar === 'axes'
                     ? { name: 'cells.moveAxes', viewId: this.v.id, ids, delta: { x: direction.x * .025, y: direction.y * .025 } }
                     : { name: 'cells.move', viewId: this.v.id, ids, delta: direction, autoGroup: this.v.preferences.autoGroup };
                 const apply = () => this.executeCommand(command, 'Mover pelo teclado');
-                if (this.ui.projection === '3d') {
-                    this.ui.pending = { kind: 'cells', title: 'Mover pelo teclado', ids, delta: direction, drag: { kind: 'cells', ids, delta: direction, startWorld: { x: 0, y: 0 }, currentWorld: { x: direction.x * 32, y: -direction.y * 19.5 } }, apply, description: `Mover ${ids.length} unidade(s) um passo. Confirme para aplicar.` };
-                    this.renderMap();
-                    $(this.targetConflict()?'#canvas-overlays [data-action=cancel-pending]':'#canvas-overlays [data-action=confirm-pending]')?.focus();
-                }
-                else
-                    apply();
+                this.stashInspectorDraft(); this.ui.inspectorOpen = false; this.ui.editing = false;
+                this.ui.selection = { type: 'hex', id }; this.ui.selected = [...ids];
+                apply(); this.renderInspector();
                 return;
             }
             const scene = this.scene || prepareScene(this.p), a = scene.cells.find(c => c.id === id);
@@ -2427,7 +2500,7 @@ export class HexMapApp {
 }
 const app = new HexMapApp().init();
 // A single, documented automation surface. Publications do not contain this API.
-const automationApi = Object.freeze({ version: PUBLIC_VERSION, inspect: () => v2ToCanonical(app.p), validate: () => validateProject(app.p), search: q => searchProject(app.p, q), exportJSON: () => exportJSON(app.p), exportBundle: () => exportBundle(app.p), publish: () => publishHTML(app.p), setMap: map => { if (app.room) throw new HexmapError('ROOM_REPLACE', 'Substituir a sala inteira pela automação não é permitido. Use operações explícitas.'); app.replaceProject(canonicalToV2(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return v2ToCanonical(app.p); }, audit: () => ({ diagnostics: [...validateProject(app.p), ...wikilinkDiagnostics(app.p)], externalImages: externalImages(app.p) }), getState: () => ({ selection: clone(app.ui.selection), selected: [...app.ui.selected], inspectorOpen: app.ui.inspectorOpen, projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: clone(app.source), camera:{...app.camera}, camera3D:{...CAMERA}, graphics:app.graphic?{...app.graphic.info,frames:app.graphic.frameCount}:null, orbit:app.ui.orbit }), compose: operations => { if (app.ui.presentation)
+const automationApi = Object.freeze({ version: PUBLIC_VERSION, inspect: () => v2ToCanonical(app.p), validate: () => validateProject(app.p), search: q => searchProject(app.p, q), exportJSON: () => exportJSON(app.p), exportBundle: () => exportBundle(app.p), publish: () => publishHTML(app.p), setMap: map => { if (app.room) throw new HexmapError('ROOM_REPLACE', 'Substituir a sala inteira pela automação não é permitido. Use operações explícitas.'); app.replaceProject(canonicalToV2(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return v2ToCanonical(app.p); }, audit: () => ({ diagnostics: [...validateProject(app.p), ...wikilinkDiagnostics(app.p)], externalImages: externalImages(app.p) }), getState: () => ({ tool: app.ui.tool, connection: clone(app.ui.connection), connectionScope: app.ui.connectionScope, autoGroup: app.v.preferences.autoGroup, selection: clone(app.ui.selection), selected: [...app.ui.selected], inspectorOpen: app.ui.inspectorOpen, projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: clone(app.source), camera:{...app.camera}, camera3D:{...CAMERA}, graphics:app.graphic?{...app.graphic.info,frames:app.graphic.frameCount}:null, orbit:app.ui.orbit }), compose: operations => { if (app.ui.presentation)
             throw new HexmapError('READ_ONLY', 'A apresentação é somente leitura.'); if (app.editingDirty)
             throw new HexmapError('DRAFT_PENDING', 'Aplique ou cancele o formulário.'); return app.mutate('Operações de automação', p => operations.map(op => applyOperation(p, op))); } });
 Object.defineProperty(window, 'hexmap', { value: automationApi, writable: false });

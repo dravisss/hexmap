@@ -37,7 +37,7 @@ class MeshBuilder {
     }
     tile(cell,height,{selected=false,preview=false,invalid=false,simple=false}={}) {
         const x=cell.px,y=cell.py,base=preview?mix(invalid?rgb('#B76A48'):BLUE,IVORY,.40):rgb(cell.appearance.color);
-        const top=mix(base,IVORY,.66),side=mix(base,IVORY,.28),binding=mix(base,INK,.20);
+        const top=base,side=mix(base,INK,.16),binding=mix(base,INK,.32);
         if(simple&&!selected&&!preview){
             this.ring(x,y,TILE_RADIUS,1,TILE_RADIUS,height-1.5,side,2);
             this.ring(x,y,TILE_RADIUS,height-1.5,TILE_TOP_RADIUS,height,top,0);
@@ -45,10 +45,10 @@ class MeshBuilder {
         }
         this.ring(x,y,TILE_RADIUS-2,1,TILE_RADIUS,2.4,binding,2);
         this.ring(x,y,TILE_RADIUS,2.4,TILE_RADIUS,4.1,binding,2);
-        this.ring(x,y,TILE_RADIUS,4.1,TILE_RADIUS-.3,4.7,mix(base,IVORY,.20),2);
+        this.ring(x,y,TILE_RADIUS,4.1,TILE_RADIUS-.3,4.7,mix(base,IVORY,.08),2);
         this.ring(x,y,TILE_RADIUS-.3,4.7,TILE_RADIUS-.3,height-2.5,side,2);
         this.ring(x,y,TILE_RADIUS-.3,height-2.5,TILE_RADIUS-.9,height-1.2,mix(base,IVORY,.49),0);
-        this.ring(x,y,TILE_RADIUS-.9,height-1.2,TILE_TOP_RADIUS,height,top,0);
+        this.ring(x,y,TILE_RADIUS-.9,height-1.2,TILE_TOP_RADIUS,height,mix(base,IVORY,.06),0);
         this.cap(x,y,TILE_TOP_RADIUS,height,top,0);
         // A satin inset and a fine printed perimeter: physical edges, not glow.
         this.ring(x,y,TILE_TOP_RADIUS-.15,height+.035,TILE_TOP_RADIUS-.72,height+.035,mix(base,IVORY,.84));
@@ -160,8 +160,8 @@ export class WebGLSurface {
             for(const g of scene.groups) {
                 const tint=mix(rgb(g.color),OAT,.89);
                 for(const c of g.cells)floor.cap(c.px,c.py,HEX+5,.05,tint,1);
-                for(const loop of g.loops)for(let i=0;i<loop.points.length;i++){
-                    const p=loop.points[i],q=loop.points[(i+1)%loop.points.length];
+                for(const loop of g.loops)for(let i=0;i<loop.outline.length;i++){
+                    const p=loop.outline[i],q=loop.outline[(i+1)%loop.outline.length];
                     floor.line([p.x,p.y,.18],[q.x,q.y,.18],.38,mix(rgb(g.color),OAT,.32),1);
                 }
             }
@@ -196,7 +196,7 @@ export class WebGLSurface {
             const gl=this.gl,u=this.uniforms,dpr=Math.min(window.devicePixelRatio||1,1.75);
             if(this.canvas.width!==Math.round(width*dpr)||this.canvas.height!==Math.round(height*dpr)) {this.canvas.width=Math.round(width*dpr);this.canvas.height=Math.round(height*dpr);this.canvas.style.width=width+'px';this.canvas.style.height=height+'px';}
             const lod=scene.cells.length>500&&camera.zoom<.4?0:2;options={...options,lod};this.info.detail=lod===0?'simplified unselected tiles':'full';
-            const key=JSON.stringify([lod,selectedIds,options.selection,options.connection,options.focusGroup,options.transient?.kind,options.transient?.ids,options.transient?.delta,options.invalid,scene.view.grammar==='axes'?options.transient?.currentWorld:null,options.routes?.map(r=>[r.id,r.bend,r.effective])]);
+            const key=JSON.stringify([scene.view.id,lod,selectedIds,options.selection,options.connection,options.focusGroup,options.transient?.kind,options.transient?.ids,options.transient?.delta,options.invalid,scene.view.grammar==='axes'?options.transient?.currentWorld:null,options.routes?.map(r=>[r.id,r.bend,r.effective])]);
             if(this.source!==scene.project||key!==this.meshKey){this.rebuild(scene,options.routes||[],selectedIds,options);this.source=scene.project;this.meshKey=key;}
             gl.useProgram(this.program);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);gl.uniformMatrix4fv(u.lightMatrix,false,this.light);gl.uniform1f(u.shadowTexel,1/this.shadowSize);
             this.info.drawCalls=0;

@@ -6,8 +6,10 @@ import { fitTitle, measureLabel } from './label-fit.js';
 import { editorial3D } from './editorial3d.js';
 import { esc, safeColor, safeHttp } from './util.js';
 import { renderMarkdown } from './markdown.js';
-export const svgDefs = () => `<defs><pattern id="grid-dots" width="${HEX * 1.732}" height="${HEX * 1.5}" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="1" fill="#B9AD9A" opacity=".38"/></pattern><filter id="paper-shadow" x="-20%" y="-15%" width="140%" height="145%"><feDropShadow dx="0" dy="2.3" stdDeviation="1.7" flood-color="#554431" flood-opacity=".10"/></filter><marker id="arrow-ink" viewBox="0 0 10 10" refX="8.3" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#6C665D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="arrow-blue" viewBox="0 0 10 10" refX="8.3" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#327FCE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`;
+import { smoothClosedPath } from './territory.js';
+export const svgDefs = () => `<defs><pattern id="grid-dots" width="${HEX * 1.732}" height="${HEX * 1.5}" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="1" fill="#B9AD9A" opacity=".38"/></pattern><pattern id="cluster-grain" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><line x1="0" y1="0" x2="0" y2="12" stroke="#4B4139" stroke-opacity=".045" stroke-width="1"/></pattern><filter id="paper-shadow" x="-20%" y="-15%" width="140%" height="145%"><feDropShadow dx="0" dy="2.3" stdDeviation="1.7" flood-color="#554431" flood-opacity=".10"/></filter><marker id="arrow-ink" viewBox="0 0 10 10" refX="8.3" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#6C665D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="arrow-blue" viewBox="0 0 10 10" refX="8.3" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#327FCE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`;
 const entityAttrs = (type, id, label, selected = false) => `data-entity="${type}" data-id="${esc(id)}" role="button" tabindex="0" aria-label="${esc(label)}" aria-pressed="${selected}"`;
+const contrastText = color => { const values = [1, 3, 5].map(index => parseInt(String(color).slice(index, index + 2), 16) / 255).map(value => value <= .03928 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); const luminance = .2126 * values[0] + .7152 * values[1] + .0722 * values[2]; const dark = (luminance + .05) / .05, light = 1.05 / (luminance + .05); return dark >= light ? '#2E2B29' : '#FFFDF8'; };
 function routePath(r, project) { if (!project)
     return r.d; const a = project(r.a), b = project(r.b); if (r.effective === 'edge')
     return `M${a.x},${a.y}L${b.x},${b.y}`; const c1 = project(r.c1), c2 = project(r.c2); return `M${a.x},${a.y}C${c1.x},${c1.y} ${c2.x},${c2.y} ${b.x},${b.y}`; }
@@ -48,8 +50,16 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         for (const g of scene.groups) {
             const relevant = !focusGroup || focusGroup === g.id;
             for (const loop of g.loops) {
-                const d = is3 ? roundPath(loop.points.map(p => proj(p)), 8) : loop.path;
-                html += `<path d="${d}" fill="${is3 ? 'transparent' : g.color}" fill-opacity="${is3 ? '1' : '.07'}" stroke="${groupSelected === g.id ? '#327FCE' : g.color}" stroke-opacity="${is3 ? '0' : relevant ? '.5' : '.13'}" stroke-width="${groupSelected === g.id ? 2.5 : 1.1}" class="territory-membrane" ${interactive && relevant ? `data-entity="cluster" data-id="${esc(g.id)}"` : ''}/>`;
+                const d = is3 ? smoothClosedPath(loop.points.map(p => proj(p))) : loop.path;
+                const selected = groupSelected === g.id, origin = connection?.type === 'cluster' && connection.id === g.id;
+                const projectPath = points => smoothClosedPath(is3 ? points.map(p => proj(p)) : points);
+                html += `<g class="cluster-membrane-group ${selected ? 'is-selected' : ''} ${origin ? 'is-connection-origin' : ''}" data-cluster="${esc(g.id)}">`;
+                html += `<path d="${d}" class="cluster-underlay" fill="none" stroke="${g.color}" stroke-opacity="${relevant ? '.035' : '.012'}" stroke-width="8" pointer-events="none"/>`;
+                if (!is3) html += `<path d="${d}" class="cluster-fill" fill="${g.color}" fill-opacity="${relevant ? '.038' : '.012'}" pointer-events="none"/><path d="${d}" class="cluster-grain" fill="url(#cluster-grain)" opacity="${relevant ? '.17' : '.05'}" pointer-events="none"/>`;
+                html += `<path d="${projectPath(loop.inner)}" class="cluster-topoline" fill="none" stroke="${g.color}" stroke-opacity="${relevant ? '.28' : '.08'}" stroke-width=".65" vector-effect="non-scaling-stroke" pointer-events="none"/><path d="${projectPath(loop.outer)}" class="cluster-topoline outer" fill="none" stroke="${g.color}" stroke-opacity="${relevant ? '.24' : '.07'}" stroke-width=".55" stroke-dasharray="1 4" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+                html += `<path d="${d}" class="territory-membrane cluster-contour" fill="none" stroke="${selected || origin ? '#327FCE' : g.color}" stroke-opacity="${relevant ? '.82' : '.22'}" stroke-width="${selected || origin ? 2 : 1.15}" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+                if (interactive && relevant) html += `<path d="${d}" class="cluster-hit" fill="transparent" stroke="transparent" stroke-width="18" data-entity="cluster" data-id="${esc(g.id)}"/>`;
+                html += `</g>`;
             }
         }
     if (v.preferences.relations)
@@ -58,7 +68,12 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
             const sel = selection?.type === 'relation' && selection.id === r.id;
             const route3 = is3 ? r.points.map((pt,i) => { const a=project3D(pt,relationHeight(scene,r,i/(r.points.length-1||1))); return `${i?'L':'M'}${a.x},${a.y}`; }).join(' ') : r.d;
             const attrs = interactive ? entityAttrs('relation', r.id, `${relationName(p, r.from)} → ${relationName(p, r.to)}${r.label ? ': ' + r.label : ''}`, sel) : '';
-            html += `<g ${attrs} class="relation ${sel ? 'is-selected' : ''}" data-kind="${r.effective}"><title>${esc(relationName(p, r.from))} → ${esc(relationName(p, r.to))}${r.label ? ' · ' + esc(r.label) : ''}</title><path class="relation-hit" d="${route3}" fill="none" stroke="transparent" stroke-width="18"/><path class="relation-line" opacity="${is3 ? 0 : 1}" d="${route3}" fill="none" stroke="${sel ? '#327FCE' : '#847C70'}" stroke-width="${r.effective === 'edge' ? (sel ? 6 : 4) : (sel ? 2.8 : 1.5)}" stroke-linecap="round" ${r.effective !== 'edge' ? `marker-end="url(#arrow-${sel ? 'blue' : 'ink'})"` : ''}/>`;
+            const territoryLink = r.from.type === 'cluster' || r.to.type === 'cluster';
+            html += `<g ${attrs} class="relation ${sel ? 'is-selected' : ''} ${territoryLink ? 'territory-relation' : ''}" data-kind="${r.effective}" data-from-type="${r.from.type}" data-to-type="${r.to.type}"><title>${r.from.type === 'cluster' ? 'Território: ' : 'Hexágono: '}${esc(relationName(p, r.from))} → ${r.to.type === 'cluster' ? 'território: ' : 'hexágono: '}${esc(relationName(p, r.to))}${r.label ? ' · ' + esc(r.label) : ''}</title><path class="relation-hit" d="${route3}" fill="none" stroke="transparent" stroke-width="18" vector-effect="non-scaling-stroke"/>${!is3 && r.effective !== 'edge' ? `<path class="relation-underlay" d="${route3}" fill="none" stroke="#F4EFE5" stroke-width="4.5" stroke-opacity=".92" vector-effect="non-scaling-stroke" pointer-events="none"/>` : ''}<path class="relation-line" opacity="${is3 ? 0 : 1}" d="${route3}" fill="none" stroke="${sel ? '#327FCE' : '#736B60'}" stroke-width="${r.effective === 'edge' ? (sel ? 5 : 3) : (sel ? 2 : territoryLink ? 1.45 : 1.2)}" stroke-linecap="round" vector-effect="non-scaling-stroke" ${r.effective !== 'edge' ? `marker-end="url(#arrow-${sel ? 'blue' : 'ink'})"` : ''}/>`;
+            if (r.effective !== 'edge') {
+                const port = is3 ? project3D(r.a, relationHeight(scene, r, 0)) : r.a;
+                html += `<circle class="relation-port" cx="${port.x}" cy="${port.y}" r="${territoryLink ? 4.5 : 3.2}" fill="#FFFDF8" stroke="${sel ? '#327FCE' : '#736B60'}" stroke-width="1.2" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+            }
             if (r.direction && !is3) {
                 const a = proj(r.direction.a), b = proj(r.direction.b);
                 html += `<path d="M${a.x},${a.y}L${b.x},${b.y}" stroke="${sel ? '#327FCE' : '#625D54'}" stroke-width="2" marker-end="url(#arrow-${sel ? 'blue' : 'ink'})"/>`;
@@ -66,7 +81,7 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
             if (r.label) {
                 const l = is3 ? editorial.labels.get(r.id) : proj(r.labelPoint);
                 const width = l.width || measureLabel(r.label,12) + 20;
-                html += `<rect x="${l.x - width / 2}" y="${l.y - 13}" width="${width}" height="25" rx="8" fill="#F4EFE5" fill-opacity=".96"/><text class="relation-label" x="${l.x}" y="${l.y + 4}" text-anchor="middle">${esc(r.label)}</text>`;
+                html += `<rect x="${l.x - width / 2}" y="${l.y - 13}" width="${width}" height="25" rx="5" fill="#FFFDF8" fill-opacity=".98" stroke="#D8CDBD" stroke-width=".65"/><text class="relation-label" x="${l.x}" y="${l.y + 4}" text-anchor="middle">${esc(r.label)}</text>`;
             }
             html += '</g>';
             if (sel && r.effective === 'curve' && interactive) {
@@ -95,7 +110,7 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         const attrs = interactive && relevant ? entityAttrs('hex', c.id, `${c.title}. ${c.clusterId ? scene.groupMap.get(c.clusterId)?.title : 'Sem grupo'}. ${c.summary}${lockLabel}`, selected) : `data-read="${esc(c.id)}"`;
         html += `<g ${attrs} class="hex-unit ${selected ? 'is-selected' : ''} ${conn ? 'is-origin' : ''} ${lock ? 'is-locked' : ''}" opacity="${opacity}" data-q="${c.q}" data-r="${c.r}"><title>${esc(c.title)}${c.summary ? ' — ' + esc(c.summary) : ''}${lock ? ` · Em edição por ${esc(lock.displayName)}` : ''}</title>`;
         if (!is3)
-            html += `<polygon class="hex-paper" points="${pointString(coords)}" fill="#FFFDF8" stroke="${selected || conn ? '#327FCE' : c.appearance.color}" stroke-width="${selected || conn ? 2.8 : 1.2}" filter="url(#paper-shadow)"/><polygon points="${pointString(coords)}" fill="${c.appearance.color}" fill-opacity=".145" pointer-events="none"/>`;
+            html += `<polygon class="hex-paper" points="${pointString(coords)}" fill="${c.appearance.color}" stroke="${selected || conn ? '#327FCE' : c.appearance.color}" stroke-width="${selected || conn ? 2.8 : 1.2}" filter="url(#paper-shadow)"/>`;
         else {
             const silhouette=convexHull([...coords,...hexPoints(c.px,c.py,TILE_RADIUS).map(a=>project3D(a,0))]);
             html+=`<polygon class="webgl-volume-hit" points="${pointString(silhouette)}" fill="transparent"/>`;
@@ -104,6 +119,7 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         if (lock)
             html += `<polygon class="lease-outline" points="${pointString(coords)}" style="--collaborator:${lockColor}" pointer-events="none"/>`;
         const style = c.appearance;
+        const textColor = contrastText(style.color);
         const src = imageSource(style.image, p);
         const clipId = `clip-${esc(c.id)}`;
         const relative = coords.map(a => ({x:a.x-point.x,y:a.y-point.y}));
@@ -118,11 +134,11 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         }
         if (v.preferences.labels && !(src && style.mode === 'image')) {
             if (media && src) html += `<image href="${esc(src)}" class="hex-media" x="${point.x-fit.mediaBox.size/2}" y="${point.y+fit.mediaBox.y-fit.mediaBox.size/2}" width="${fit.mediaBox.size}" height="${fit.mediaBox.size}" preserveAspectRatio="xMidYMid meet" pointer-events="none"/>`;
-            else if (media && style.icon) {const fs=Math.min(fit.mediaBox.size*.9,fit.mediaBox.size*fit.mediaBox.size*.9/Math.max(.01,measureLabel(style.icon,fit.mediaBox.size*.9)));html += `<text class="hex-icon" x="${point.x}" y="${point.y+fit.mediaBox.y+fs*.30}" text-anchor="middle" font-size="${fs}" font-family="Georgia,serif" pointer-events="none">${esc(style.icon)}</text>`;}
-            html += `<text class="hex-title" data-font-size="${fit.fontSize}" style="font-size:${fit.fontSize}px;letter-spacing:0" x="${point.x}" y="${point.y+fit.baseline}" text-anchor="middle" pointer-events="none">${fit.lines.map((line,i)=>`<tspan x="${point.x}" dy="${i?fit.lineHeight:0}" textLength="${Math.max(.000001,Math.min(fit.width,measureLabel(line,fit.fontSize)))}" lengthAdjust="spacingAndGlyphs">${esc(line)}</tspan>`).join('')}</text>`;
+            else if (media && style.icon) {const fs=Math.min(fit.mediaBox.size*.9,fit.mediaBox.size*fit.mediaBox.size*.9/Math.max(.01,measureLabel(style.icon,fit.mediaBox.size*.9)));html += `<text class="hex-icon" x="${point.x}" y="${point.y+fit.mediaBox.y+fs*.30}" text-anchor="middle" font-size="${fs}" font-family="Georgia,serif" fill="${textColor}" pointer-events="none">${esc(style.icon)}</text>`;}
+            html += `<text class="hex-title" data-font-size="${fit.fontSize}" style="font-size:${fit.fontSize}px;letter-spacing:0" x="${point.x}" y="${point.y+fit.baseline}" text-anchor="middle" fill="${textColor}" pointer-events="none">${fit.lines.map((line,i)=>`<tspan x="${point.x}" dy="${i?fit.lineHeight:0}" textLength="${Math.max(.000001,Math.min(fit.width,measureLabel(line,fit.fontSize)))}" lengthAdjust="spacingAndGlyphs">${esc(line)}</tspan>`).join('')}</text>`;
             if (c.body && !media && fit.lines.length < 4) {
                 const low=Math.max(...relative.map(p=>p.y))*.78;
-                html += `<path d="M${point.x-5},${point.y+low}h10M${point.x-3},${point.y+low+2.6}h6" stroke="${selected?'#327FCE':c.appearance.color}" stroke-width="1.1" stroke-linecap="round" pointer-events="none"/>`;
+                html += `<path d="M${point.x-5},${point.y+low}h10M${point.x-3},${point.y+low+2.6}h6" stroke="${selected?'#327FCE':textColor}" stroke-width="1.1" stroke-linecap="round" pointer-events="none"/>`;
             }
             if (safeHttp(style.image)) html += `<text x="${point.x+fit.width/2-4}" y="${point.y+fit.y}" class="network-symbol" aria-hidden="true">↗</text>`;
         }

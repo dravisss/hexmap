@@ -1,11 +1,12 @@
 import { clone, uid, hash, slug, fold, finite, clamp, safePath, safeHttp, safeColor, adjacent, dirs, stableStringify, HexmapError } from './util.js';
+import { axialPoint, pointInPolygon, territoryLoops } from './territory.js';
 export const FORMAT = 'hexmap-studio';
 export const VERSION = 1;
 export const LIMITS = Object.freeze({ notes: 5000, clusters: 1000, relations: 20000, annotations: 2000, views: 40, noteBytes: 2 * 1024 * 1024, imageBytes: 8 * 1024 * 1024, bundleBytes: 64 * 1024 * 1024, files: 12000, history: 80 });
-export const PALETTE = ['#C99068', '#AAB9C9', '#9BA184', '#B7A97D', '#A79DAE', '#9BB4B1'];
+export const PALETTE = ['#DF7E6B', '#E08C55', '#D4AA4F', '#9EAD62', '#6FA67E', '#58A29A', '#5C9FB8', '#7A96C8', '#9E8ACC', '#C58AB1', '#D58B99', '#A59A8C'];
 export const FIELD_TYPES = { text: 'Texto curto', longtext: 'Texto longo', markdown: 'Markdown', number: 'Número', date: 'Data', boolean: 'Sim / não', select: 'Seleção', multiselect: 'Seleção múltipla', url: 'URL', color: 'Cor', image: 'Imagem / URL' };
 export const GRAMMARS = { territories: 'Territórios', mosaic: 'Mosaico', axes: 'Eixos X/Y' };
-export const newView = (title = 'Leitura principal', grammar = 'territories') => ({ id: uid('v'), title, grammar, positions: {}, cellStyles: {}, clusterStyles: {}, relationStyles: {}, annotationPositions: {}, viewport: { x: 0, y: 0, zoom: 1 }, preferences: { hulls: true, grid: true, relations: true, labels: true, autoGroup: false, heightField: '', semanticZoom: true }, axes: { x: { label: 'Autonomia', min: 0, max: 100, low: 'Menor', high: 'Maior', field: '' }, y: { label: 'Capacidade de coordenação', min: 0, max: 100, low: 'Menor', high: 'Maior', field: '' } } });
+export const newView = (title = 'Leitura principal', grammar = 'territories') => ({ id: uid('v'), title, grammar, positions: {}, cellStyles: {}, clusterStyles: {}, relationStyles: {}, annotationPositions: {}, viewport: { x: 0, y: 0, zoom: 1 }, preferences: { hulls: true, grid: true, relations: true, labels: true, autoGroup: true, heightField: '', semanticZoom: true }, axes: { x: { label: 'Autonomia', min: 0, max: 100, low: 'Menor', high: 'Maior', field: '' }, y: { label: 'Capacidade de coordenação', min: 0, max: 100, low: 'Menor', high: 'Maior', field: '' } } });
 export function emptyProject(title = 'Mapa sem título', grammar = 'territories') { const view = newView('Primeira leitura', grammar); return { format: FORMAT, version: VERSION, meta: { id: uid('p'), title, description: '', author: '', license: '', origin: '', date: new Date().toISOString().slice(0, 10) }, notes: [], clusters: [], memberships: {}, relations: [], annotations: [], fieldDefs: [], visualRules: [], views: [view], activeView: view.id, assets: {}, detachedPaths: [] }; }
 export const activeView = p => p.views.find(v => v.id === p.activeView) || p.views[0];
 export const getNote = (p, id) => p.notes.find(n => n.id === id);
@@ -364,6 +365,35 @@ export function createRelation(p, from, to, style = 'curve', label = '') { if (f
     throw new HexmapError('SAME_ENDPOINT', 'Escolha outro destino para a relação.'); if (!getEntity(p, from.type, from.id) || !getEntity(p, to.type, to.id))
     throw new HexmapError('ENDPOINT', 'Origem ou destino inexistente.'); if (style === 'edge' && (from.type !== 'hex' || to.type !== 'hex' || !adjacent(cellPosition(p, from.id), cellPosition(p, to.id))))
     throw new HexmapError('NOT_ADJACENT', 'Uma relação de borda exige duas células vizinhas.'); const r = { id: uid('r'), from: clone(from), to: clone(to), style, label, routing: { mode: 'auto', bend: .25, advance: .35 } }; p.relations.push(r); return r; }
+/** Resolve only the moved units. Never merge stationary territories or rewrite
+ * relations just because one unit happens to touch both groups. */
+export function membershipTargets(p, ids, view = activeView(p), positions = view.positions) {
+    const moving = new Set(ids), groups = new Map(), totals = new Map();
+    for (const n of p.notes) {
+        const group = p.memberships[n.id]; if (!group) continue;
+        totals.set(group, (totals.get(group) || 0) + 1);
+        if (!moving.has(n.id)) { if (!groups.has(group)) groups.set(group, []); groups.get(group).push({ id: n.id, ...view.positions[n.id] }); }
+    }
+    const outlines = new Map([...groups].map(([id, cells]) => [id, territoryLoops(cells)]));
+    const targets = {};
+    for (const id of ids) {
+        const pos = positions[id], previous = p.memberships[id] || null;
+        if (!pos) continue;
+        // A multiselection containing a whole territory travels as a territory.
+        if (ids.length > 1 && previous && !groups.has(previous) && totals.get(previous) > 1) { targets[id] = previous; continue; }
+        const point = axialPoint(pos.q, pos.r), candidates = [];
+        for (const [group, cells] of groups) {
+            const neighbors = cells.filter(c => adjacent(pos, c)).length;
+            const contains = outlines.get(group).some(loop => pointInPolygon(point, loop.outline));
+            if (!contains && !neighbors) continue;
+            const distance = Math.min(...cells.map(c => { const p = axialPoint(c.q, c.r); return Math.hypot(point.x - p.x, point.y - p.y); }));
+            candidates.push({ group, score: (contains ? 100 : 0) + neighbors * 10 + (previous === group ? 2 : 0) - distance / 1000 });
+        }
+        candidates.sort((a, b) => b.score - a.score || a.group.localeCompare(b.group));
+        targets[id] = candidates[0]?.group || null;
+    }
+    return targets;
+}
 export function moveCells(p, ids, delta, { viewId = p.activeView, autoGroup } = {}) { const v = p.views.find(v => v.id === viewId); const selected = new Set(ids); if (!v)
     throw new HexmapError('VIEW_MISSING', 'Leitura inexistente.'); const next = {}; const taken = new Set(p.notes.filter(n => !selected.has(n.id)).map(n => `${v.positions[n.id].q},${v.positions[n.id].r}`)); for (const id of ids) {
     const pos = v.positions[id];
@@ -373,8 +403,13 @@ export function moveCells(p, ids, delta, { viewId = p.activeView, autoGroup } = 
     if (!Number.isInteger(q) || !Number.isInteger(r) || taken.has(`${q},${r}`))
         throw new HexmapError('OCCUPIED', 'Este lugar já está ocupado. Nenhuma célula foi movida.');
     next[id] = { ...pos, q, r };
-} Object.assign(v.positions, next); const shouldAuto = autoGroup ?? v.preferences.autoGroup; if (shouldAuto && v.grammar !== 'axes')
-    reconcileClusters(p, v); }
+} const shouldAuto = autoGroup ?? v.preferences.autoGroup;
+    const targets = shouldAuto && v.grammar !== 'axes' && (delta.q || delta.r) ? membershipTargets(p, ids, v, { ...v.positions, ...next }) : null;
+    Object.assign(v.positions, next);
+    if (targets) for (const [id, group] of Object.entries(targets)) {
+        if (group) p.memberships[id] = group; else delete p.memberships[id];
+    }
+}
 export function moveOnAxes(p, id, x, y, view = activeView(p)) { const n = getNote(p, id); if (!n)
     throw new HexmapError('NOTE_MISSING', 'Unidade inexistente.'); const pos = view.positions[id]; for (const [key, value] of Object.entries({ x: clamp(x, 0, 1), y: clamp(y, 0, 1) })) {
     pos[key] = value;
