@@ -1,511 +1,64 @@
-# HexMap Studio 0.10
+# HexMap Studio
 
-**Versão atual: 0.10.2 · beta pública · MIT**
+HexMap é um editor local-first de mapas hexagonais. O conteúdo permanece em
+Markdown, YAML e JSON portáteis; colaboração hospedada e MCP são extensões
+opcionais do mesmo modelo.
 
-Editor autocontido de mapas hexagonais para **organizar, decompor, recombinar, relacionar e aprofundar informação** numa única superfície de trabalho.
+O editor público está em [hexmap.org-agents.work](https://hexmap.org-agents.work).
+O serviço expõe o MCP remoto em `https://hexmap.org-agents.work/mcp`.
 
-A série 0.10 mantém a superfície simples — um atlas, unidades, territórios e relações — e transforma o editor num workspace local-first baseado em Markdown, YAML e arquivos portáteis:
+## Estrutura
 
-- routing automático consciente de obstáculos;
-- ajuste manual e assistido de curvas;
-- títulos editoriais de clusters;
-- Markdown e leitura em tela inteira;
-- campos customizados e tags;
-- imagens dentro dos hexágonos;
-- layout livre e eixos X/Y;
-- texto livre no canvas;
-- importação e exportação JSON completa;
-- projetos locais em pastas com Markdown e frontmatter YAML;
-- busca por título, conteúdo, tags e campos;
-- pacote instalável, CLI headless, JSON Schemas, cinco Agent Skills, MCP stdio local e MCP remoto colaborativo.
+```text
+apps/           interfaces web: editor e landing
+collaboration/  serviço Fastify, WebSocket, SQLite e MCP remoto
+local/hexmap/   CLI, MCP stdio e servidor estático local
+shared/         schemas e contratos públicos
+agents/         skills e harnesses para agentes
+tooling/         build, validação e empacotamento
+ops/             unidades systemd e operação do serviço
+docs/            produto, uso, operação e referência
+tests/           testes automatizados
+artifacts/       saída gerada localmente (não versionada)
+```
 
-O produto local não exige banco, conta, cloud ou backend remoto. O conteúdo
-continua em arquivos que podem ser versionados e lidos sem o HexMap. Quem quiser
-colaborar pode publicar uma cópia independente no serviço opcional em
-`https://hexmap.org-agents.work`.
+Os únicos HTMLs distribuíveis são gerados em `artifacts/web/`:
 
-## Usar agora — sem instalar
+- `editor.html` — editor independente;
+- `landing.html` — página inicial;
+- `hexmap-source.zip` — fonte do release servida em `/hexmap-source.zip`.
 
-A instância pública mantida pelo projeto está disponível em:
+Não edite `artifacts/` manualmente. As fontes são `apps/studio/` e
+`apps/landing/`.
 
-- **Editor hospedado:** [hexmap.org-agents.work](https://hexmap.org-agents.work)
-- **Criar uma sala:** [hexmap.org-agents.work/salas/nova](https://hexmap.org-agents.work/salas/nova)
-- **MCP para agentes:** `https://hexmap.org-agents.work/mcp`
+## Desenvolvimento
 
-Qualquer pessoa pode abrir o editor, informar seu nome e criar uma sala sem
-código de ativação. É possível começar um mapa no navegador ou publicar uma
-cópia de uma pasta Markdown, bundle ou JSON local. Depois, use **Convidar** para
-dar acesso de leitura ou edição a outras pessoas e agentes.
-
-A versão hospedada é opcional. Criar uma sala copia o projeto confirmado para o
-servidor; não conecta nem sincroniza automaticamente a pasta original. Guarde a
-chave de recuperação e trate convites de edição como segredos revogáveis.
-
-Veja o guia de uso em [`docs/HOSTED-SERVICE.md`](docs/HOSTED-SERVICE.md), a
-integração de agentes em [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md) e o índice
-completo da documentação em [`docs/README.md`](docs/README.md).
-
-## Instalação rápida
-
-### PyPI
+Requer Node 22+ e Python 3.10+.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate       # Windows: .venv\Scripts\activate
-python -m pip install hexmap-studio==0.10.2
-hexmap doctor --json
+npm ci
+npm run build:web
+npm test
+PYTHONPATH=local python3 -m unittest tests/test_platform.py tests/test_release_security.py -v
+npm run test:server
 ```
 
-### Fonte / GitHub
-
-Clone uma tag ou SHA do repositório e execute `python -m pip install .`. Para
-um uso sem Python, baixe o `hexmap-studio-0.10.2-standalone.zip`, confirme o
-SHA-256 em `SHA256SUMS.txt` e abra `preview-inline.html`.
-
-O procedimento completo, incluindo clean install e rebuild reproduzível, está
-em [`docs/INSTALLATION.md`](docs/INSTALLATION.md) e [`docs/RELEASE.md`](docs/RELEASE.md).
-
-## Abrir
-
-### Versão autocontida
-
-Abra diretamente:
-
-```text
-preview-inline.html
-```
-
-Não depende de CDN nem de servidor.
-
-### Servidor local
+Para abrir os arquivos gerados localmente:
 
 ```bash
-cd HexMap
-python3 server.py
+npm run serve
+# http://127.0.0.1:8123
 ```
 
-Depois acesse:
-
-```text
-http://127.0.0.1:8123
-```
-
-No macOS, também é possível abrir `start.command`.
-
-## Interface principal
-
-Há uma única interface de mapa e quatro ferramentas:
-
-```text
-Mover · Conectar · Hexágono · Texto
-```
-
-Não existem modos conceituais separados de “cartografia”, “biblioteca” ou “fluxos”. O mapa continua sendo uma única superfície. Conteúdo profundo, relações e templates aparecem progressivamente conforme a necessidade.
-
-### Mover
-
-- arrasta um hexágono com snap na grade axial;
-- separar uma célula pode decompor o cluster;
-- encostar células pode formar ou recombinar clusters;
-- arrastar o título ou o contorno move o cluster inteiro;
-- `Shift + clique` produz seleção múltipla;
-- uma seleção pode ser compactada num novo cluster.
-
-### Conectar
-
-- selecione o cluster de origem e o cluster de destino;
-- a relação recebe uma curva automática;
-- clicar na seta abre o editor de conteúdo e roteamento;
-- arrastar o handle altera a curva manualmente.
-
-### Hexágono
-
-- clique no canvas para criar uma nova unidade de informação;
-- edite título, resumo, Markdown, tags, campos e aparência no drawer.
-
-### Texto
-
-- clique em qualquer área vazia do canvas;
-- escreva uma anotação em Markdown;
-- arraste e redimensione a anotação;
-- use como título, hipótese, explicação, legenda ou callout.
-
-## Routing automático das setas
-
-O router não escolhe apenas um arco arbitrário. Para cada relação, ele:
-
-1. encontra pontos de saída e entrada nas bordas dos clusters;
-2. gera candidatos dos dois lados da relação;
-3. varia curvatura lateral e avanço angular;
-4. penaliza trajetórias que entram no cluster de origem pelo lado errado;
-5. penaliza trajetórias que chegam ao destino pelo exterior incorreto;
-6. evita hulls, títulos e outras rotas;
-7. prefere corredores externos quando duas opções são equivalentes;
-8. seleciona a curva de menor custo.
-
-Modos disponíveis:
-
-```text
-AUTO       recalcula sem intervenção
-ASSISTIDO  preserva a preferência editorial do usuário
-MANUAL     preserva o controle salvo
-```
-
-No drawer da relação há dois sliders:
-
-- **curvatura lateral**;
-- **ângulo / avanço do controle**.
-
-Também é possível:
-
-- arrastar o handle diretamente no canvas;
-- inverter o lado da curva;
-- recalcular automaticamente.
-
-Mais detalhes em `ROUTING.md`.
-
-## Títulos editoriais de clusters
-
-Os pequenos cards da V8 foram substituídos por labels editoriais:
-
-```text
-CLUSTER
-Organização do trabalho
-10 hexágonos
-```
-
-O sistema testa posições em torno do hull e procura uma área que não cubra células, títulos ou relações. O título continua arrastável; offsets manuais são persistidos no JSON.
-
-## Drawer de conhecimento
-
-O drawer possui três escalas:
-
-```text
-PEEK   inspeção rápida
-WIDE   edição confortável
-FOCUS  leitura em tela inteira
-```
-
-### Conteúdo
-
-- título;
-- resumo;
-- corpo Markdown;
-- editor, preview e modo dividido;
-- leitura editorial em tela cheia.
-
-O renderer Markdown suporta:
-
-- headings;
-- listas;
-- blockquotes;
-- links HTTP/HTTPS;
-- code blocks;
-- bold, italic e strikethrough.
-
-HTML bruto é escapado antes da interpretação.
-
-### Campos
-
-O mapa mantém um registry compartilhado de propriedades. Tipos disponíveis:
-
-```text
-texto curto
-texto longo
-Markdown
-número
-data
-boolean
-select
-multi-select
-URL
-cor
-imagem
-```
-
-### Aparência
-
-Um hexágono pode usar:
-
-```text
-TEXT   somente texto
-ICON   imagem/ícone + texto
-COVER  imagem de fundo + texto
-IMAGE  somente imagem
-```
-
-Imagens podem vir de URL, arquivo local ou data URI. Uploads são incorporados ao JSON como data URI, permitindo exportação autocontida.
-
-### Relações
-
-No drawer de hexágono aparecem cluster, coordenadas, vizinhança e operações de decomposição. No drawer de cluster aparecem composição, entradas, saídas e ações de desmontagem ou conexão.
-
-## Modos de leitura
-
-### Territórios
-
-- hexágonos usam coordenadas axiais `q/r`;
-- pertencimento a clusters é semântico e não depende de encostar fisicamente;
-- contornos podem ser mostrados ou ocultados sem apagar os clusters;
-- posição, viewport e offsets editoriais são salvos.
-
-### Mosaico
-
-- hexágonos podem formar um tiling contínuo, inclusive entre clusters diferentes;
-- a ferramenta Conectar cria caminhos por borda entre vizinhos;
-- curvas continuam disponíveis para relações não adjacentes ou entre clusters;
-- proximidade visual nunca muda o pertencimento por conta própria.
-
-### Eixos X/Y
-
-O usuário define:
-
-- nome e domínio do eixo X;
-- nome e domínio do eixo Y.
-
-Cada hexágono possui `axisPosition.x/y` normalizado entre 0 e 1. Arrastar no canvas atualiza simultaneamente:
-
-- a posição visual;
-- os valores semânticos dos campos `time` e `energy`, quando presentes.
-
-Os clusters não desenham hulls gigantes atravessando o gráfico. As cores de cluster permanecem nas células e uma chave editorial aparece acima dos eixos.
-
-## Campos, tags, cores e agrupamento
-
-Em **Configuração do mapa → Estilo** é possível:
-
-- colorir por campo customizado;
-- colorir pela primeira tag;
-- alterar as cores geradas;
-- formar clusters a partir de um campo;
-- formar clusters a partir da primeira tag.
-
-O agrupamento por campo reorganiza a composição, mas o JSON continua contendo o conteúdo completo de cada hexágono.
-
-## Persistência e JSON
-
-### Workspace local-first
-
-O HexMap pode abrir uma pasta comum como projeto. Cada unidade é projetada a partir de um arquivo Markdown comum; frontmatter YAML enriquece a nota, mas não é obrigatório. Layout e relações ficam separados em `.hexmap/map.json`.
-
-Wikilinks podem ser importados opcionalmente como relações entre hexágonos. Um
-mesmo corpus pode ter várias **leituras**: cada uma guarda somente posições,
-relações e aparência em `.hexmap/views/`, sem copiar o conteúdo Markdown.
-
-```text
-Meu Projeto/
-├── hexmap.yaml
-├── notas/*.md
-├── assets/
-└── .hexmap/map.json
-```
-
-Use **Projeto → Abrir pasta** para ler e gravar diretamente em browsers compatíveis. **Importar bundle** e **Exportar bundle** oferecem o mesmo contrato sem exigir permissão de diretório. Veja `WORKSPACE.md` e `examples/workspace/`.
-
-O modo local não usa banco de dados, login ou servidor remoto. O serviço
-colaborativo opcional recebe somente uma cópia confirmada; nunca observa nem
-sincroniza a pasta original. O JSON completo anterior continua disponível para
-automação e compatibilidade.
-
-### Sessão e JSON legado
-
-A aplicação salva localmente no navegador quando `localStorage` está disponível.
-
-O botão de exportação produz um JSON com:
-
-- metadata do mapa;
-- viewport;
-- layout;
-- definições de campos;
-- regras de estilo;
-- conteúdo Markdown;
-- tags e valores customizados;
-- modo visual e imagens;
-- coordenadas de todos os hexágonos;
-- clusters e offsets de títulos;
-- relações e configuração de routing;
-- textos livres no canvas.
-
-O contrato está em:
-
-```text
-schemas/hexmap.schema.json
-```
-
-Exemplos válidos:
-
-```text
-examples/organizational-system.json
-examples/minimal-map.json
-examples/axes-map.json
-```
-
-## CLI
-
-```bash
-python3 hexmap_cli.py --help
-```
-
-Comandos:
-
-```bash
-hexmap init
-hexmap validate
-hexmap normalize
-hexmap audit
-hexmap layout
-hexmap route
-```
-
-Exemplos:
-
-```bash
-python3 hexmap_cli.py validate examples/minimal-map.json
-
-python3 hexmap_cli.py audit examples/organizational-system.json
-
-python3 hexmap_cli.py layout examples/minimal-map.json \
-  --template free -o /tmp/map-laid-out.json
-
-python3 hexmap_cli.py layout examples/axes-map.json \
-  --template axes --x-field time --y-field energy \
-  -o /tmp/axes.json
-
-python3 hexmap_cli.py route examples/minimal-map.json \
-  -o /tmp/routes-auto.json
-```
-
-## Operação por LLMs
-
-Cinco skills cobrem o sistema de ponta a ponta:
-
-```text
-skills/build-hexmap
-skills/compose-hexmap
-skills/audit-hexmap
-skills/orchestrate-hexmap
-skills/collaborate-hexmap
-```
-
-### `build-hexmap`
-
-Transforma material do usuário em entidades, clusters, relações, campos, tags, Markdown e anotações.
-
-### `compose-hexmap`
-
-Aplica honeycombs, layout livre ou por eixos, imagens, cores, títulos editoriais e routing.
-
-### `audit-hexmap`
-
-Valida schema, roda auditoria estrutural, renderiza em Chromium, critica o resultado e repete o ciclo de refinamento.
-
-### `orchestrate-hexmap`
-
-Escolhe entre fluxo local, hospedado ou híbrido e executa o ciclo completo. No
-modo local entrega workspace Markdown, render, screenshots, QA e bundle; no
-modo hospedado coordena o MCP; no híbrido publica uma cópia validada sem
-prometer sincronização bidirecional.
-
-### `collaborate-hexmap`
-
-Cria ou entra em salas, lê revisões e permite que pessoas e agentes editem o
-mesmo mapa pelo MCP remoto em `https://hexmap.org-agents.work/mcp`. O agente pode
-criar e editar conteúdo, mover unidades, formar territórios, conectar itens,
-criar leituras por eixos ou mosaico e aplicar campos, regras visuais e estilos
-sem reproduzir o schema interno do projeto.
-
-O fluxo público completo está em [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md).
-
-Clientes MCP recebem do próprio servidor instruções sobre a sequência segura,
-as cinco camadas do mapa e qual ferramenta usar. Para um mapa novo, basta pedir
-ao agente que use o HexMap e entregue o `roomUrl`; para colaborar numa sala
-existente, gere um convite de edição na interface e envie o link ao agente.
-
-Leia `LLM_INTEGRATION.md` para o fluxo completo.
-
-## Mapa do repositório
-
-Leia [`ARCHITECTURE.md`](ARCHITECTURE.md) para o fluxo completo e as fontes de
-verdade. A divisão principal é:
-
-```text
-HexMap/
-├── ui-v2/              fonte da interface atual
-├── server/             colaboração opcional e MCP remoto
-├── schemas/            contrato JSON público
-├── contracts/          compatibilidade, protocolo e limites
-├── skills/             cinco fluxos portáteis para agentes
-├── tests/              núcleo, servidor, browser e carga
-├── deploy/             operação do serviço hospedado
-├── docs/               guias por audiência
-├── *.py                plataforma, CLI e MCP local
-└── index.html           build autocontido gerado de ui-v2/src/
-```
-
-Os diretórios principais possuem READMEs locais. O editor atual vive em
-`ui-v2/` e é incorporado nos HTMLs distribuíveis pelo build.
-
-## Atalhos
-
-| Atalho | Ação |
-|---|---|
-| `V` | Mover |
-| `C` | Conectar |
-| `H` | Novo hexágono |
-| `T` | Texto livre |
-| `0` | Ajustar mapa |
-| `Esc` | Limpar seleção / cancelar |
-| `Ctrl/Cmd + Z` | Desfazer |
-| `Ctrl/Cmd + Shift + Z` | Refazer |
-| `Delete` | Excluir seleção compatível |
-
-## Validação
-
-```bash
-npm run smoke
-python3 validate_package.py
-```
-
-Para obrigar o validador a refazer o browser smoke internamente:
-
-```bash
-HEXMAP_RUN_BROWSER=1 python3 validate_package.py
-```
-
-O validador executa ou verifica:
-
-- sintaxe JavaScript;
-- testes unitários;
-- compilação Python;
-- JSON Schema e auditoria dos exemplos;
-- validação das cinco skills;
-- build inline;
-- relatório fresco do smoke test no Chromium;
-- verificação das evidências visuais.
-
-## Limites atuais
-
-- desktop-first;
-- relações direcionadas conectam unidades ou territórios; bordas exigem duas unidades adjacentes;
-- o router é um solver por candidatos quadráticos, não um pathfinder multi-segmento completo;
-- agrupamento por campo é aplicado como transformação, não sincronização contínua;
-- imagens incorporadas aumentam o tamanho do JSON;
-- colaboração remota é opcional, usa uma cópia explícita e não combina edições offline da mesma pasta;
-- a instância pública é um serviço de melhor esforço em uma única VPS, sem promessa de alta disponibilidade;
-- acessibilidade por teclado ainda não cobre todas as operações espaciais;
-- mapas com milhares de células exigirão virtualização ou renderer acelerado.
-
-## Compatibilidade, privacidade e segurança
-
-Chromium 120+, Firefox 121+ e Safari 17+ são a matriz suportada para a série
-10.1. A seleção de pasta depende das permissões e APIs do navegador; bundles
-JSON permanecem o fallback portátil. Consulte
-[`docs/BROWSER-COMPATIBILITY.md`](docs/BROWSER-COMPATIBILITY.md).
-
-Os dados ficam locais por padrão: não há telemetria, login ou sincronização
-obrigatória. Salas públicas são cópias explícitas hospedadas. O modelo de ameaças, limites de entrada, headers do servidor e
-reporte responsável estão em [`docs/PRIVACY.md`](docs/PRIVACY.md) e
-[`SECURITY.md`](SECURITY.md).
-
-Para contribuir, leia [`CONTRIBUTING.md`](CONTRIBUTING.md). Mudanças públicas
-e incompatibilidades são registradas em [`CHANGELOG.md`](CHANGELOG.md).
+O servidor local abre a landing em `/` e o editor em `/app`. Para empacotar o
+projeto, use `npm run release:build`; para validar o resultado, use
+`npm run release:check`.
+
+## Documentação
+
+- [Arquitetura](ARCHITECTURE.md)
+- [Guia de contribuição](CONTRIBUTING.md)
+- [Documentação](docs/README.md)
+- [Operação da colaboração](docs/COLLABORATION-RUNBOOK.md)
+- [Instalação local](docs/INSTALLATION.md)
+- [Integração de agentes](docs/REMOTE-MCP.md)

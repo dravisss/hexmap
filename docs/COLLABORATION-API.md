@@ -17,7 +17,7 @@ Abrir o editor como `file://` continua plenamente suportado para trabalho local,
 - Presença, prévia de arraste, câmera, projeção e leitura corrente são efêmeras ou locais.
 - O pacote exportado é fixado numa revisão e volta a ser uma cópia local independente.
 
-Os JSON Schemas versionados estão em `contracts/protocol/`. Propriedades adicionais são rejeitadas. O catálogo de efeitos persistentes está fechado em `ui-v2/src/commands.js`.
+Os JSON Schemas versionados estão em `shared/contracts/protocol/`. Propriedades adicionais são rejeitadas. O catálogo de efeitos persistentes está fechado em `apps/studio/src/commands.js`.
 
 ## HTTP
 

@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { createExample, EXAMPLES, setReading, addGuidedExample } from '../landing/content.js';
-import { namespaceSVG, prepareLandingSVG } from '../landing/markup.js';
-import { assertProject, Store, activeView, moveCells } from '../ui-v2/src/core.js';
-import { exportJSON, importJSON, exportBundle, importBundle, unzipFiles } from '../ui-v2/src/files.js';
-import { SESSION_KEY, SessionStorage } from '../ui-v2/src/persistence.js';
-import { saveLandingHandoff, readLandingHandoff, landingDraftId, landingScopedStorage } from '../ui-v2/src/landing-handoff.js';
-import { pageCsp, hostedLanding } from '../server/pages.js';
-import { createServer } from '../server/app.js';
+import { createExample, EXAMPLES, setReading, addGuidedExample } from '../apps/landing/content.js';
+import { namespaceSVG, prepareLandingSVG } from '../apps/landing/markup.js';
+import { assertProject, Store, activeView, moveCells } from '../apps/studio/src/core.js';
+import { exportJSON, importJSON, exportBundle, importBundle, unzipFiles } from '../apps/studio/src/files.js';
+import { SESSION_KEY, SessionStorage } from '../apps/studio/src/persistence.js';
+import { saveLandingHandoff, readLandingHandoff, landingDraftId, landingScopedStorage } from '../apps/studio/src/landing-handoff.js';
+import { pageCsp, hostedLanding } from '../collaboration/pages.js';
+import { createServer } from '../collaboration/app.js';
 
 const memory=()=>{const map=new Map();return {map,getItem:key=>map.get(key)||null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};};
 const id='demo-0123456789abcdef';
@@ -88,7 +88,7 @@ test('inline SVG snapshots cannot leak IDs or global styles',()=>{
 });
 
 test('landing build includes content, offline fallbacks and hashable scripts',()=>{
-  const html=fs.readFileSync(new URL('../landing.html',import.meta.url),'utf8');
+  const html=fs.readFileSync(new URL('../artifacts/web/landing.html',import.meta.url),'utf8');
   assert.ok(Buffer.byteLength(html)<1.5*1024*1024);
   assert.match(html,/Pense com/);assert.match(html,/Exemplo guiado/);assert.match(html,/Ravi Resck/);
   assert.match(html,/<noscript>/);
@@ -100,8 +100,8 @@ test('landing build includes content, offline fallbacks and hashable scripts',()
 });
 
 test('public source download includes the landing and excludes private runtime data',async()=>{
-  const files=await unzipFiles(new Uint8Array(fs.readFileSync(new URL('../hexmap-source.zip',import.meta.url))));
-  assert.ok(files.has('LICENSE'));assert.ok(files.has('landing/main.js'));assert.ok(files.has('ui-v2/src/core.js'));assert.ok(files.has('server/app.js'));
+  const files=await unzipFiles(new Uint8Array(fs.readFileSync(new URL('../artifacts/web/hexmap-source.zip',import.meta.url))));
+  assert.ok(files.has('LICENSE'));assert.ok(files.has('apps/landing/main.js'));assert.ok(files.has('apps/studio/src/core.js'));assert.ok(files.has('collaboration/app.js'));
   for(const name of files.keys())assert.doesNotMatch(name,/(?:^|\/)(?:\.git|\.runtime|node_modules)(?:\/|$)|\.sqlite$|\.env$/);
 });
 

@@ -1,6 +1,6 @@
 # Requisitos de hardening da plataforma (handoff para E–F)
 
-`hexmap_platform.py` é propriedade da task E–F. Este documento preserva o
+`local/hexmap/platform.py` é propriedade da task E–F. Este documento preserva o
 contrato de segurança que a camada compartilhada deve implementar sem tornar o
 runtime pesado.
 
@@ -50,4 +50,4 @@ Adicionar testes Python reais para:
    aplicado, e preserva URLs sem fazer requisições de rede.
 
 Os códigos acima devem aparecer no envelope CLI/MCP e manter compatibilidade
-com os códigos documentados em `contracts/ERRORS.md`.
+com os códigos documentados em `shared/contracts/ERRORS.md`.

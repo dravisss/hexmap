@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyCommand, applyEffects, applySimpleMovement, mutationEffects, prepareCommand } from '../ui-v2/src/commands.js';
-import { createCluster, createNote, createRelation, duplicateView, emptyProject } from '../ui-v2/src/core.js';
-import { prepareScene } from '../ui-v2/src/geometry.js';
-import { editorial3D } from '../ui-v2/src/editorial3d.js';
+import { applyCommand, applyEffects, applySimpleMovement, mutationEffects, prepareCommand } from '../apps/studio/src/commands.js';
+import { createCluster, createNote, createRelation, duplicateView, emptyProject } from '../apps/studio/src/core.js';
+import { prepareScene } from '../apps/studio/src/geometry.js';
+import { editorial3D } from '../apps/studio/src/editorial3d.js';
 
 function projectWithTwoViews() {
   const project = emptyProject('Movimento colaborativo');

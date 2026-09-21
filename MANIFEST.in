@@ -1,14 +1,15 @@
-include LICENSE README.md SECURITY.md CONTRIBUTING.md CODE_OF_CONDUCT.md CHANGELOG.md VALIDATION.md
-include ARCHITECTURE.md LLM_INTEGRATION.md ROUTING.md UNIVERSAL-AGENT-PLATFORM.md WORKSPACE.md
-include pyproject.toml package.json
-recursive-include schemas *.json
-recursive-include skills *.md *.py
-recursive-include examples *.json *.md *.yaml
-recursive-include contracts *.md
-recursive-include harnesses *.json *.yaml *.md
+include LICENSE README.md SECURITY.md CONTRIBUTING.md CODE_OF_CONDUCT.md CHANGELOG.md ARCHITECTURE.md
+include pyproject.toml package.json package-lock.json
+recursive-include apps *.js *.mjs *.cjs *.html *.css *.md *.json
+recursive-include collaboration *.js *.mjs *.md
+recursive-include local *.py *.json *.md *.yaml
+recursive-include shared *.json *.md
+recursive-include agents *.md *.py *.json *.yaml
+recursive-include tooling *.py *.mjs *.md
+recursive-include ops *.service *.timer *.conf *.sh *.mjs *.md
 recursive-include docs *.md
-include hexmap_export.py
-recursive-include migrations *.py *.json *.md *.yaml
+recursive-include examples *.json *.md *.yaml
+recursive-include assets *.svg *.png *.jpg *.jpeg *.webp *.woff *.woff2
 prune tests
 exclude .DS_Store
 global-exclude __pycache__

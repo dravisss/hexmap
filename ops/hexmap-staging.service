@@ -1,0 +1,25 @@
+[Unit]
+Description=HexMap collaboration service (staging)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hexmap
+Group=hexmap
+WorkingDirectory=/opt/hexmap/staging-current
+EnvironmentFile=/etc/hexmap/hexmap-staging.env
+ExecStart=/opt/node-v24.21.0/bin/node ops/serve-collaboration.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/hexmap
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -46,19 +46,19 @@ Não execute `pip install` de um branch móvel em produção.
 
 ## Download local
 
-O arquivo `preview-inline.html` pode ser aberto diretamente. Para a distribuição
-standalone, extraia `hexmap-studio-0.10.2-standalone.zip` e abra `index.html`
-ou `preview-inline.html`. O ZIP não executa código de instalação e não requer
+O arquivo `editor.html` pode ser aberto diretamente. Para a distribuição
+standalone, extraia `hexmap-studio-0.10.2-standalone.zip` e abra `editor.html`.
+O ZIP não executa código de instalação e não requer
 Python.
 
 ## Servidor local
 
 ```bash
-python -m server
+PYTHONPATH=local python -m hexmap.static_server
 # http://127.0.0.1:8123
 ```
 
-O servidor só escuta loopback por padrão. Consulte `python server.py --help`
+O servidor só escuta loopback por padrão. Consulte `python -m hexmap.static_server --help`
 antes de escolher outro host; expor a porta exige `--allow-network` e uma
 camada de autenticação/rede controlada pelo operador.
 
@@ -68,8 +68,8 @@ Para construir os três artefatos (wheel, sdist e standalone) e o manifesto:
 
 ```bash
 python -m pip install build
-python scripts/build_release.py --output-dir /tmp/hexmap-dist
-python scripts/check_release.py --dist /tmp/hexmap-dist
+python tooling/build_release.py --output-dir /tmp/hexmap-dist
+python tooling/check_release.py --dist /tmp/hexmap-dist
 ```
 
 `SHA256SUMS.txt` é ordenado e calculado sobre os bytes finais. A construção

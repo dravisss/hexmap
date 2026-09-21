@@ -4,11 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hexmap_cli import initial_map
-from hexmap_export import ExportError, export_visual, publish_project, render_svg
-from hexmap_mcp import dispatch
-from hexmap_platform import HexMapError, audit_map, export_bundle, import_bundle, init_workspace, load_workspace, normalize_relations, render_project, save_workspace, scalable_compose, select_view
-from migrations.registry import migrate_map
+from hexmap.cli import initial_map
+from hexmap.export import ExportError, export_visual, publish_project, render_svg
+from hexmap.mcp import dispatch
+from hexmap.platform import HexMapError, audit_map, export_bundle, import_bundle, init_workspace, load_workspace, normalize_relations, render_project, save_workspace, scalable_compose, select_view
+from hexmap.migrations.registry import migrate_map
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -3,8 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 
-import { assertProject, createNote, createRelation, duplicateView, emptyProject } from '../../ui-v2/src/core.js';
-import { applyCommand, applyEffects } from '../../ui-v2/src/commands.js';
+import { assertProject, createNote, createRelation, duplicateView, emptyProject } from '../../apps/studio/src/core.js';
+import { applyCommand, applyEffects } from '../../apps/studio/src/commands.js';
 
 const origin = String(process.env.HEXMAP_LOAD_ORIGIN || '').replace(/\/$/, '');
 const endpoint = String(process.env.HEXMAP_LOAD_ENDPOINT || origin).replace(/\/$/, '');

@@ -43,41 +43,38 @@ Changelog = "https://github.com/dravisss/hexmap-studio/blob/main/CHANGELOG.md"
 visual = ["playwright>=1.40"]
 
 [project.scripts]
-hexmap = "hexmap_cli:main"
-hexmap-mcp = "hexmap_mcp:main"
-
-[tool.setuptools]
-py-modules = ["hexmap_cli", "hexmap_platform", "hexmap_mcp", "hexmap_export", "server"]
+hexmap = "hexmap.cli:main"
+hexmap-mcp = "hexmap.mcp:main"
 
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["migrations*"]
+where = ["local"]
+include = ["hexmap*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-"migrations" = ["*.py", "*.json", "*.md", "*.yaml"]
+"hexmap.migrations" = ["*.py", "*.json", "*.md", "*.yaml"]
 
 [tool.setuptools.exclude-package-data]
 "*" = ["*.pyc", "__pycache__/*", ".DS_Store"]
 
 [tool.setuptools.data-files]
-"share/hexmap-studio/schemas" = ["schemas/*.json"]
-"share/hexmap-studio/web" = ["preview-inline.html"]
+"share/hexmap-studio/schemas" = ["shared/schemas/*.json"]
+"share/hexmap-studio/web" = ["artifacts/web/editor.html", "artifacts/web/landing.html", "artifacts/web/hexmap-source.zip"]
 "share/hexmap-studio" = ["LICENSE", "README.md", "CHANGELOG.md", "SECURITY.md"]
 "share/hexmap-studio/docs" = ["docs/*.md"]
-"share/hexmap-studio/contracts" = ["contracts/*.md"]
+"share/hexmap-studio/contracts" = ["shared/contracts/*.md"]
 "share/hexmap-studio/examples" = ["examples/*.json", "examples/*.md", "examples/*.yaml"]
-"share/hexmap-studio/skills/build-hexmap" = ["skills/build-hexmap/SKILL.md"]
-"share/hexmap-studio/skills/build-hexmap/references" = ["skills/build-hexmap/references/*.md"]
-"share/hexmap-studio/skills/build-hexmap/scripts" = ["skills/build-hexmap/scripts/*.py"]
-"share/hexmap-studio/skills/compose-hexmap" = ["skills/compose-hexmap/SKILL.md"]
-"share/hexmap-studio/skills/compose-hexmap/references" = ["skills/compose-hexmap/references/*.md"]
-"share/hexmap-studio/skills/compose-hexmap/scripts" = ["skills/compose-hexmap/scripts/*.py"]
-"share/hexmap-studio/skills/audit-hexmap" = ["skills/audit-hexmap/SKILL.md"]
-"share/hexmap-studio/skills/audit-hexmap/references" = ["skills/audit-hexmap/references/*.md"]
-"share/hexmap-studio/skills/audit-hexmap/scripts" = ["skills/audit-hexmap/scripts/*.py"]
-"share/hexmap-studio/skills/orchestrate-hexmap" = ["skills/orchestrate-hexmap/SKILL.md"]
-"share/hexmap-studio/skills/orchestrate-hexmap/references" = ["skills/orchestrate-hexmap/references/*.md"]
-"share/hexmap-studio/skills/orchestrate-hexmap/scripts" = ["skills/orchestrate-hexmap/scripts/*.py"]
-"share/hexmap-studio/skills/collaborate-hexmap" = ["skills/collaborate-hexmap/SKILL.md"]
-"share/hexmap-studio/skills/collaborate-hexmap/references" = ["skills/collaborate-hexmap/references/*.md"]
+"share/hexmap-studio/skills/build-hexmap" = ["agents/skills/build-hexmap/SKILL.md"]
+"share/hexmap-studio/skills/build-hexmap/references" = ["agents/skills/build-hexmap/references/*.md"]
+"share/hexmap-studio/skills/build-hexmap/scripts" = ["agents/skills/build-hexmap/scripts/*.py"]
+"share/hexmap-studio/skills/compose-hexmap" = ["agents/skills/compose-hexmap/SKILL.md"]
+"share/hexmap-studio/skills/compose-hexmap/references" = ["agents/skills/compose-hexmap/references/*.md"]
+"share/hexmap-studio/skills/compose-hexmap/scripts" = ["agents/skills/compose-hexmap/scripts/*.py"]
+"share/hexmap-studio/skills/audit-hexmap" = ["agents/skills/audit-hexmap/SKILL.md"]
+"share/hexmap-studio/skills/audit-hexmap/references" = ["agents/skills/audit-hexmap/references/*.md"]
+"share/hexmap-studio/skills/audit-hexmap/scripts" = ["agents/skills/audit-hexmap/scripts/*.py"]
+"share/hexmap-studio/skills/orchestrate-hexmap" = ["agents/skills/orchestrate-hexmap/SKILL.md"]
+"share/hexmap-studio/skills/orchestrate-hexmap/references" = ["agents/skills/orchestrate-hexmap/references/*.md"]
+"share/hexmap-studio/skills/orchestrate-hexmap/scripts" = ["agents/skills/orchestrate-hexmap/scripts/*.py"]
+"share/hexmap-studio/skills/collaborate-hexmap" = ["agents/skills/collaborate-hexmap/SKILL.md"]
+"share/hexmap-studio/skills/collaborate-hexmap/references" = ["agents/skills/collaborate-hexmap/references/*.md"]

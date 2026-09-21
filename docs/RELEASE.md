@@ -5,8 +5,8 @@ O release é uma operação de build e verificação, não um deploy automático
 1. Confirme que a versão em `pyproject.toml`, `package.json`, documentação e
    browser report é a mesma.
 2. Execute os testes locais e `python -m pip install build` (apenas no
-   ambiente de build), seguido de `python scripts/build_release.py`.
-3. Execute `python scripts/check_release.py`; guarde o log e o
+   ambiente de build), seguido de `python tooling/build_release.py`.
+3. Execute `python tooling/check_release.py`; guarde o log e o
    `SHA256SUMS.txt`.
 4. Revise o diff e publique manualmente os artefatos no GitHub/PyPI somente
    depois de uma aprovação humana. O workflow de GitHub Actions anexa artefatos

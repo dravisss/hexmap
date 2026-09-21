@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyProject, activeView, createNote, createCluster, createRelation, moveCells, Store, membershipTargets } from '../ui-v2/src/core.js';
-import { applyCommand } from '../ui-v2/src/commands.js';
-import { prepareScene, routeRelations } from '../ui-v2/src/geometry.js';
-import { pointInPolygon, territoryLoops, axialPoint } from '../ui-v2/src/territory.js';
-import { distanceToSegment, routeDetour, routeSample } from '../ui-v2/src/routing-support.js';
-import { canonicalToV2, v2ToCanonical } from '../ui-v2/src/compat.js';
+import { emptyProject, activeView, createNote, createCluster, createRelation, moveCells, Store, membershipTargets } from '../apps/studio/src/core.js';
+import { applyCommand } from '../apps/studio/src/commands.js';
+import { prepareScene, routeRelations } from '../apps/studio/src/geometry.js';
+import { pointInPolygon, territoryLoops, axialPoint } from '../apps/studio/src/territory.js';
+import { distanceToSegment, routeDetour, routeSample } from '../apps/studio/src/routing-support.js';
+import { canonicalToV2, v2ToCanonical } from '../apps/studio/src/compat.js';
 
 function fixture() {
     const p = emptyProject('Prancha de teste');

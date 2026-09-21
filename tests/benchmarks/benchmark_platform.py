@@ -16,8 +16,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from hexmap_export import render_svg
-from hexmap_platform import audit_map, scalable_compose
+from hexmap.export import render_svg
+from hexmap.platform import audit_map, scalable_compose
 
 
 def fixture(count: int) -> dict:
@@ -51,4 +51,3 @@ def main() -> int:
 
 
 if __name__ == "__main__": raise SystemExit(main())
-

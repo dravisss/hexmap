@@ -5,13 +5,13 @@
 | Preciso entender… | Leia primeiro |
 |---|---|
 | como o repositório se encaixa | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) |
-| o produto e seus princípios | [`../PRODUCT.md`](../PRODUCT.md) |
+| o produto e seus princípios | [`product/PRODUCT.md`](product/PRODUCT.md) |
 | como usar sem instalar | [`HOSTED-SERVICE.md`](HOSTED-SERVICE.md) |
-| como desenvolver e validar | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) e [`../VALIDATION.md`](../VALIDATION.md) |
+| como desenvolver e validar | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) e [`development/VALIDATION.md`](development/VALIDATION.md) |
 | como operar o servidor | [`COLLABORATION-RUNBOOK.md`](COLLABORATION-RUNBOOK.md) |
 
-Os READMEs de `ui-v2/`, `server/`, `contracts/`, `skills/`, `tests/`, `deploy/`
-e `scripts/` explicam cada área no próprio contexto.
+Os READMEs de `apps/`, `collaboration/`, `shared/`, `agents/`, `tests/`, `ops/`
+e `tooling/` explicam cada área no próprio contexto.
 
 ## Quero usar o produto
 
@@ -28,9 +28,9 @@ e `scripts/` explicam cada área no próprio contexto.
 
 - [`REMOTE-MCP.md`](REMOTE-MCP.md): configurar ChatGPT, Claude ou outro cliente
   MCP e usar as ferramentas semânticas do mapa.
-- [`../LLM_INTEGRATION.md`](../LLM_INTEGRATION.md): CLI, MCP local e Agent
+- [`agents/LLM_INTEGRATION.md`](agents/LLM_INTEGRATION.md): CLI, MCP local e Agent
   Skills para fluxos determinísticos.
-- [`../skills/collaborate-hexmap/SKILL.md`](../skills/collaborate-hexmap/SKILL.md):
+- [`../agents/skills/collaborate-hexmap/SKILL.md`](../agents/skills/collaborate-hexmap/SKILL.md):
   sequência operacional reutilizável para colaboração.
 
 ## Quero entender ou operar a colaboração
@@ -50,18 +50,18 @@ e `scripts/` explicam cada área no próprio contexto.
   requisitos de plataforma e release.
 - [`RELEASE.md`](RELEASE.md): construção e verificação dos artefatos locais.
 
-## Documentos canônicos na raiz
+## Documentos de referência
 
 - [`../ARCHITECTURE.md`](../ARCHITECTURE.md): mapa atual de componentes,
   dependências, estados e fontes de verdade;
-- [`../PRODUCT.md`](../PRODUCT.md): público, propósito e princípios;
-- [`../DESIGN.md`](../DESIGN.md): linguagem visual e componentes;
-- [`../WORKSPACE.md`](../WORKSPACE.md): pasta Markdown/YAML e estado visual;
-- [`../ROUTING.md`](../ROUTING.md): relações e solver geométrico;
-- [`../UNIVERSAL-MAPPING.md`](../UNIVERSAL-MAPPING.md): gramática do mapa;
-- [`../UNIVERSAL-AGENT-PLATFORM.md`](../UNIVERSAL-AGENT-PLATFORM.md): CLI, MCP
+- [`product/PRODUCT.md`](product/PRODUCT.md): público, propósito e princípios;
+- [`product/DESIGN.md`](product/DESIGN.md): linguagem visual e componentes;
+- [`reference/WORKSPACE.md`](reference/WORKSPACE.md): pasta Markdown/YAML e estado visual;
+- [`reference/ROUTING.md`](reference/ROUTING.md): relações e solver geométrico;
+- [`agents/UNIVERSAL-MAPPING.md`](agents/UNIVERSAL-MAPPING.md): gramática do mapa;
+- [`agents/UNIVERSAL-AGENT-PLATFORM.md`](agents/UNIVERSAL-AGENT-PLATFORM.md): CLI, MCP
   local e portabilidade entre harnesses;
-- [`../LLM_INTEGRATION.md`](../LLM_INTEGRATION.md): uso das cinco skills.
+- [`agents/LLM_INTEGRATION.md`](agents/LLM_INTEGRATION.md): uso das cinco skills.
 
 O modo local continua sendo o caminho canônico para arquivos Markdown/YAML. A
 colaboração e o MCP remoto são capacidades opcionais sobre cópias explícitas.

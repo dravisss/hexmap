@@ -8,8 +8,8 @@ import {
   importCanonicalJSON,
   readCanonicalProjectFiles,
   v2ToCanonical,
-} from '../ui-v2/src/compat.js';
-import { duplicateView } from '../ui-v2/src/core.js';
+} from '../apps/studio/src/compat.js';
+import { duplicateView } from '../apps/studio/src/core.js';
 
 test('V2 renders the canonical 0.10.2 map without changing the public schema', () => {
   const internal = canonicalDemo();

@@ -37,8 +37,7 @@ jobs:
       - name: Syntax and package checks
         shell: bash
         run: |
-          python -m compileall -q hexmap_cli.py hexmap_platform.py hexmap_mcp.py server.py scripts
-          if [ -f hexmap_export.py ]; then python -m py_compile hexmap_export.py; fi
+          python -m compileall -q local tooling
 
   landing:
     name: Landing, browser and hosted handoff
@@ -99,8 +98,8 @@ jobs:
       - name: Build package artifacts
         run: |
           python -m pip install build
-          python scripts/build_release.py --output-dir dist --clean
-          python scripts/check_release.py --dist dist
+          python tooling/build_release.py --output-dir dist --clean
+          python tooling/check_release.py --dist dist
       - uses: actions/upload-artifact@v4
         with:
           name: hexmap-release-${{ github.sha }}

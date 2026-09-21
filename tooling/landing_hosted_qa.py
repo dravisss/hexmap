@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Exercise landing -> editor -> confirmed room on an isolated local service."""
+from pathlib import Path
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.request
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parents[1]
+OUT=ROOT/'.runtime'/'landing'
+NODE=os.environ.get('HEXMAP_NODE') or next((str(p) for p in [Path.home()/'.nvm/versions/node/v24.19.0/bin/node',Path('/opt/homebrew/bin/node')] if p.exists()),shutil.which('node'))
+CHROME=next((str(p) for p in [Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),Path('/usr/bin/chromium')] if p.exists()),None)
+
+
+def main():
+    OUT.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='hexmap-landing-qa-') as temp:
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+        base=f'http://127.0.0.1:{port}'
+        process=subprocess.Popen([NODE,'tests/collaboration/browser-fixture.mjs',str(Path(temp)/'qa.sqlite'),str(port),'public'],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        report={'origin':'isolated local fixture','checks':{},'landing_errors':[]}
+        try:
+            for _ in range(100):
+                if process.poll() is not None:raise RuntimeError(process.stderr.read())
+                try:
+                    with urllib.request.urlopen(base,timeout=.3):break
+                except Exception:time.sleep(.1)
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(headless=True,executable_path=CHROME)
+                page=browser.new_page(viewport={'width':1440,'height':1000})
+                page.set_default_timeout(8000)
+                def error(message):
+                    if message.type=='error' and page.url.split('?')[0].rstrip('/')==base:report['landing_errors'].append(message.text)
+                page.on('console',error)
+                page.goto(base+'/?qa',wait_until='load')
+                page.wait_for_selector('[data-demo-root][data-ready=true]')
+                assert page.get_attribute('html','data-service')=='hosted'
+                assert page.locator('[data-map-svg] .hex-unit').count()==12
+                page.locator('[data-mode="3d"]').click()
+                page.wait_for_function('HexMapLanding.getState().mode==="3d"')
+                assert page.evaluate('parseFloat(getComputedStyle(document.querySelector(".hex-title")).fontSize)>0')
+                page.screenshot(path=str(OUT/'hosted-3d.png'))
+                page.locator('[data-mode="2d"]').click()
+                report['checks']['landing_with_strict_csp']=True
+                with page.expect_download() as item:page.locator('[data-source-download]').click()
+                assert item.value.suggested_filename=='hexmap-source.zip'
+                report['checks']['hosted_source_download']=True
+                page.locator('[data-action=share]').click()
+                page.wait_for_url('**/app?landing=*')
+                page.wait_for_selector('#modal[open]')
+                assert page.evaluate('HexMapStudio.getMap().hexagons.length')==12
+                assert 'nome' in page.locator('#modal').inner_text().lower()
+                report['checks']['handoff_to_room_identity']=True
+                # Only the isolated local fixture is mutated, with generated test data.
+                page.locator('#modal input').first.fill('Pessoa de teste da landing')
+                page.locator('#modal [data-action="create-public-session"]').click()
+                page.wait_for_selector('#modal [data-action="create-room"]')
+                assert 'cópia' in page.locator('#modal').inner_text().lower()
+                report['checks']['explicit_copy_confirmation']=True
+                page.locator('#modal [data-action="create-room"]').click()
+                page.wait_for_url('**/salas/*')
+                page.wait_for_selector('#map-svg [data-entity="hex"][data-id="ideia-0-0"]')
+                assert page.evaluate('HexMapStudio.getMap().hexagons.length')==12
+                page.keyboard.press('Escape')
+                page.screenshot(path=str(OUT/'hosted-room-created.png'))
+                report['checks']['confirmed_room_keeps_demo_content']=True
+                browser.close()
+            assert not report['landing_errors'],report['landing_errors']
+        finally:
+            process.terminate()
+            try:process.wait(timeout=8)
+            except subprocess.TimeoutExpired:process.kill();process.wait()
+            (OUT/'hosted-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+            print(json.dumps(report,ensure_ascii=False,indent=2))
+
+if __name__=='__main__':main()
