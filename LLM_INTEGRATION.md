@@ -43,6 +43,21 @@ audit-hexmap
 map.json final + relatório
 ```
 
+Para colaboração hospedada, o fluxo é diferente e não exige produzir o JSON
+manualmente:
+
+```text
+pedido do usuário
+        ↓
+get_map_guide, quando a composição for complexa
+        ↓
+create_map ou join_room + read_room
+        ↓
+edit_map / move_units / organize_territory / connect_items / design_map
+        ↓
+read_room + room_activity + roomUrl
+```
+
 ## Skill 1 — build-hexmap
 
 Usar quando o usuário fornecer:
@@ -93,7 +108,13 @@ Responsabilidades:
 - criticar composição, legibilidade e routing;
 - iterar até os gates passarem.
 
-## Skill 4 — collaborate-hexmap
+## Skill 4 — orchestrate-hexmap
+
+Executa o ciclo completo de build, composição, auditoria, renderização e entrega
+portátil. Use quando o agente deve coordenar as três skills anteriores sobre um
+workspace local.
+
+## Skill 5 — collaborate-hexmap
 
 Usar somente quando o usuário quiser uma sala compartilhada. A skill conecta
 pessoas e agentes pelo MCP remoto, preserva a pasta local como cópia independente
@@ -102,6 +123,11 @@ e exige leitura da revisão antes de cada comando persistente. Convites,
 
 Leia [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md) para ferramentas, limites e
 configuração de clientes.
+
+O servidor remoto fornece instruções equivalentes no handshake MCP. Instalar a
+skill continua útil para agentes que trabalham diretamente neste repositório,
+mas não é pré-requisito para ChatGPT, Claude ou outro cliente conectado ao
+endpoint público.
 
 ## Comandos determinísticos
 

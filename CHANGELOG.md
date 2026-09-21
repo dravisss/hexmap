@@ -1,5 +1,26 @@
 # Changelog
 
+## Não lançado — colaboração pública e agentes
+
+- adicionada colaboração opcional para 5–20 participantes por sala, com
+  presença, papéis, convites revogáveis, atividade, exportação por revisão,
+  persistência SQLite e recuperação do responsável;
+- movimento compartilhado passa a reservar a unidade ao pressionar, mostrar
+  responsável e halo aos demais e transmitir uma prévia efêmera do destino;
+- criação pública de salas não exige código de ativação na instância oficial;
+- projetos locais podem ser publicados como cópias explícitas sem sincronizar
+  ou alterar a pasta original;
+- disponibilizado MCP remoto em `https://hexmap.org-agents.work/mcp` para
+  pessoas e agentes trabalharem na mesma sala;
+- ferramentas semânticas permitem criar mapas, editar conteúdo, mover
+  unidades, formar territórios, conectar itens, criar leituras, configurar
+  eixos, campos, regras visuais e aparência sem reproduzir o schema interno;
+- clientes MCP recebem instruções operacionais automaticamente, incluindo
+  revisão otimista, separação entre conteúdo, pertencimento, posição, relação e
+  aparência e proteção dos segredos de acesso;
+- documentação pública passa a distinguir claramente modo local, serviço
+  hospedado, integração MCP, auto-hospedagem, privacidade e operação.
+
 ## 0.10.2 — 2026-09-19
 
 - substituída integralmente a interface anterior pela nova experiência do HexMap Studio V2, preservando o contrato canônico `1.0.0`;

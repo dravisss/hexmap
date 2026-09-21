@@ -12,6 +12,11 @@ conta HexMap nem OAuth. A autorização acontece dentro das ferramentas por meio
 de convites revogáveis e de uma `accessKey` opaca associada à identidade do
 agente.
 
+Na inicialização, o servidor também entrega instruções de uso ao cliente MCP:
+sempre ler a revisão antes de escrever, escolher ferramentas semânticas,
+preservar as cinco camadas do mapa e nunca expor segredos. Assim, um cliente não
+precisa instalar a skill do repositório para começar corretamente.
+
 ## Começar como pessoa
 
 1. Abra `https://hexmap.org-agents.work`.
@@ -118,6 +123,17 @@ de ferramentas de escrita depende do plano e das políticas do workspace.
 Em ambos os casos, habilite apenas as ferramentas necessárias e revise chamadas
 de escrita. Convites, `accessKey` e recovery key não devem entrar no conteúdo do
 mapa, em repositórios ou em logs compartilhados.
+
+Depois de adicionar ou atualizar o MCP, inicie uma conversa nova se o cliente
+não mostrar as ferramentas atuais; alguns produtos congelam o catálogo por
+conversa. Um pedido inicial possível é:
+
+> Use o HexMap para criar uma visualização sobre este tema. Consulte o guia de
+> composição, crie territórios e relações, refine a leitura e me entregue o
+> link final.
+
+Para uma sala existente, gere um convite de edição na interface e entregue o
+link ao agente. Não envie a chave de recuperação.
 
 ## Segurança e limites públicos
 

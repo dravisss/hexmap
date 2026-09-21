@@ -45,6 +45,11 @@ existente. As ferramentas semânticas posteriores separam conteúdo, posição,
 pertencimento, relação e aparência sem exigir que o agente conheça efeitos
 internos.
 
+O resultado de `initialize` inclui instruções operacionais sobre escolha de
+ferramenta, revisão otimista, composição visual, segredos e independência do
+workspace local. Elas tornam o endpoint utilizável por clientes genéricos sem
+depender da instalação da skill do repositório.
+
 Toda ferramenta de escrita exige `expectedRevision`. As ferramentas semânticas
 geram comandos canônicos validados; `apply_command` permanece como escape hatch
 de baixo nível. A execução adquire leases no mesmo

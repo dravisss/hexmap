@@ -20,11 +20,28 @@ fingerprint com hash para limitar criações públicas.
 O MCP remoto é servido no mesmo processo e domínio em `/mcp`. Não requer uma
 porta, proxy ou banco separados.
 
+## Release pública verificada
+
+A release `15dbb56f33c48cc5a49870347aad5973fa96ab98` foi promovida pelos mesmos
+artefatos imutáveis para staging e produção. Ela inclui criação pública,
+publicação de projetos locais, bloqueio e prévia remota de arraste, MCP
+semântico e instruções entregues durante o handshake.
+
+Antes da promoção foram criados backups SQLite consistentes dos dois ambientes.
+Depois da promoção, ambos os serviços ficaram ativos, `server:doctor` confirmou
+SQLite `3.53.4` e schema `3`, o fluxo de dois navegadores convergiu na revisão 4
+e o smoke MCP criou e refinou um mapa até a revisão 9. O handshake externo
+confirmou 16 ferramentas e as instruções do servidor tanto em staging quanto em
+produção.
+
 O DNS wildcard e o certificado Cloudflare existentes cobrem ambos os hosts. O Node escuta somente em loopback. O bloco exato do HexMap precede o regex genérico de staging e não adiciona CORS.
 
 ## Evidência E6
 
-Em homologação e produção, o teste externo abriu duas sessões isoladas, ativou o responsável, criou sala, resgatou convite, confirmou movimento e edição em ambos os navegadores, executou undo e redo e baixou uma exportação da revisão 4. O rascunho local permaneceu isolado.
+Em homologação e produção, o teste externo abriu duas sessões isoladas, criou a
+identidade pública do responsável, criou sala, resgatou convite, confirmou
+movimento e edição em ambos os navegadores, executou undo e redo e baixou uma
+exportação da revisão 4. O rascunho local permaneceu isolado.
 
 Na homologação, um reinício do serviço preservou uma sala na revisão 4. A API de backup SQLite gerou cópia consistente; a restauração em banco separado passou no diagnóstico e mudou as épocas das salas.
 

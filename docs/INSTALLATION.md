@@ -1,5 +1,20 @@
 # Instalação
 
+## Sem instalação — serviço hospedado
+
+Abra [https://hexmap.org-agents.work](https://hexmap.org-agents.work) para usar
+o editor público. A criação de salas é aberta e pede apenas o nome que será
+mostrado aos participantes. Não é necessário instalar Python, Node.js ou um
+cliente local.
+
+O serviço também aceita projetos locais como cópias explícitas: abra uma pasta
+Markdown, bundle ou JSON no navegador hospedado e escolha **Compartilhar**. A
+pasta original não é observada nem sincronizada depois da publicação.
+
+Para agentes, configure o endpoint Streamable HTTP
+`https://hexmap.org-agents.work/mcp`. Veja [`HOSTED-SERVICE.md`](HOSTED-SERVICE.md)
+e [`REMOTE-MCP.md`](REMOTE-MCP.md).
+
 ## PyPI (wheel)
 
 Em um ambiente virtual:

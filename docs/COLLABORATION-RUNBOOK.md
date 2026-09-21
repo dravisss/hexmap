@@ -37,6 +37,13 @@ O `GET` legado deve responder `405`; clientes MCP negociam por `POST`. Valide
 teste. O endpoint é authless; a autoridade da sala vem da `accessKey` emitida
 pelas ferramentas. Nunca copie essa chave para logs de incidente.
 
+O catálogo público atual possui 16 ferramentas. Além de `server_info`, confirme
+que `get_map_guide`, `edit_map`, `move_units`, `organize_territory`,
+`connect_items` e `design_map` estão presentes e que as instruções do handshake
+explicam `read_room` + `expectedRevision`. Um smoke de release deve criar uma
+sala descartável, exercer as cinco camadas e imprimir apenas contagens, revisão
+e IDs não secretos.
+
 ## Backup e restauração
 
 Faça backup pela API SQLite, nunca copiando apenas o arquivo aberto:
@@ -69,7 +76,7 @@ A restauração muda `roomEpoch`; clientes antigos precisam sincronizar novament
 2. Instalar um release imutável em `/opt/hexmap/releases/<build-id>`.
 3. Instalar dependências com lockfile e executar `build:inline` e `server:doctor` com banco de homologação.
 4. Parar o serviço, trocar `/opt/hexmap/current` e iniciar a unidade.
-5. Conferir health, HTTPS, criação pública sem código, WebSocket, entrada por convite, edição humana, MCP remoto, broadcast agente→navegador, exportação e reinício.
+5. Conferir health, HTTPS, criação pública sem código, WebSocket, entrada por convite, edição humana, catálogo e instruções MCP, fluxo semântico completo, broadcast agente→navegador, exportação e reinício.
 6. Só remover releases anteriores depois da janela de observação.
 
 Rollback de código requer schema compatível. Restaurar banco é recuperação de dados: muda épocas e pode perder revisões posteriores ao backup.

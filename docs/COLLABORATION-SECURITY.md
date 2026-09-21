@@ -35,7 +35,15 @@ O renderer existente escapa HTML não confiável e bloqueia links não HTTP. O s
 
 ## Limitações declaradas
 
-Não há criptografia ponta a ponta: o operador da VPS pode acessar o banco e backups. Revogação impede novas leituras, mas não apaga cópias já obtidas. A V1 não combina edição offline nem texto caractere a caractere. A política de retenção fora do host precisa ser verificada no ambiente de produção e não é provada pelo código do aplicativo.
+Não há criptografia ponta a ponta: o operador da VPS pode acessar o banco e
+backups. Revogação impede novas leituras, mas não apaga cópias já obtidas. A V1
+não combina edição offline nem texto caractere a caractere. Retenção fora do
+host é responsabilidade operacional e não é imposta pelo código do aplicativo.
+
+Na instância oficial, backup cifrado fora do host e restauração foram
+verificados; a retenção aproximada está documentada em
+`COLLABORATION-DEPLOYMENT.md`. Essa é uma garantia operacional daquela
+instância, não uma propriedade imposta pelo código a instalações próprias.
 
 A instalação pública não possui cadastro, CAPTCHA ou moderação de conteúdo.
 Limites persistentes por fingerprint reduzem abuso, mas não substituem

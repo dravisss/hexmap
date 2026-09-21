@@ -24,6 +24,27 @@ continua em arquivos que podem ser versionados e lidos sem o HexMap. Quem quiser
 colaborar pode publicar uma cópia independente no serviço opcional em
 `https://hexmap.org-agents.work`.
 
+## Usar agora — sem instalar
+
+A instância pública mantida pelo projeto está disponível em:
+
+- **Editor hospedado:** [hexmap.org-agents.work](https://hexmap.org-agents.work)
+- **Criar uma sala:** [hexmap.org-agents.work/salas/nova](https://hexmap.org-agents.work/salas/nova)
+- **MCP para agentes:** `https://hexmap.org-agents.work/mcp`
+
+Qualquer pessoa pode abrir o editor, informar seu nome e criar uma sala sem
+código de ativação. É possível começar um mapa no navegador ou publicar uma
+cópia de uma pasta Markdown, bundle ou JSON local. Depois, use **Convidar** para
+dar acesso de leitura ou edição a outras pessoas e agentes.
+
+A versão hospedada é opcional. Criar uma sala copia o projeto confirmado para o
+servidor; não conecta nem sincroniza automaticamente a pasta original. Guarde a
+chave de recuperação e trate convites de edição como segredos revogáveis.
+
+Veja o guia de uso em [`docs/HOSTED-SERVICE.md`](docs/HOSTED-SERVICE.md), a
+integração de agentes em [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md) e o índice
+completo da documentação em [`docs/README.md`](docs/README.md).
+
 ## Instalação rápida
 
 ### PyPI
@@ -392,6 +413,11 @@ sem reproduzir o schema interno do projeto.
 
 O fluxo público completo está em [`docs/REMOTE-MCP.md`](docs/REMOTE-MCP.md).
 
+Clientes MCP recebem do próprio servidor instruções sobre a sequência segura,
+as cinco camadas do mapa e qual ferramenta usar. Para um mapa novo, basta pedir
+ao agente que use o HexMap e entregue o `roomUrl`; para colaborar numa sala
+existente, gere um convite de edição na interface e envie o link ao agente.
+
 Leia `LLM_INTEGRATION.md` para o fluxo completo.
 
 ## Estrutura do pacote
@@ -410,6 +436,9 @@ HexMap/
 │   └── hexmap.schema.json
 ├── examples/
 ├── assets/
+├── server/
+├── contracts/protocol/
+├── docs/
 ├── skills/
 │   ├── build-hexmap/
 │   ├── compose-hexmap/
@@ -467,11 +496,12 @@ O validador executa ou verifica:
 ## Limites atuais
 
 - desktop-first;
-- relações direcionadas conectam clusters, não células individuais;
+- relações direcionadas conectam unidades ou territórios; bordas exigem duas unidades adjacentes;
 - o router é um solver por candidatos quadráticos, não um pathfinder multi-segmento completo;
 - agrupamento por campo é aplicado como transformação, não sincronização contínua;
 - imagens incorporadas aumentam o tamanho do JSON;
-- colaboração remota é opcional e não combina edições offline da mesma pasta;
+- colaboração remota é opcional, usa uma cópia explícita e não combina edições offline da mesma pasta;
+- a instância pública é um serviço de melhor esforço em uma única VPS, sem promessa de alta disponibilidade;
 - acessibilidade por teclado ainda não cobre todas as operações espaciais;
 - mapas com milhares de células exigirão virtualização ou renderer acelerado.
 
