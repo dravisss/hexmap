@@ -92,4 +92,4 @@ O solver trabalha com uma única Bézier quadrática. Quando um mapa exige múlt
 visibility graph → A* → simplificação → spline
 ```
 
-Essa evolução pode ser implementada dentro de `router.js` sem alterar o JSON público.
+Essa evolução pode ser implementada na projeção da interface sem alterar o JSON público.

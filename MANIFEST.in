@@ -9,8 +9,6 @@ recursive-include harnesses *.json *.yaml *.md
 recursive-include docs *.md
 include hexmap_export.py
 recursive-include migrations *.py *.json *.md *.yaml
-prune previews
-prune qa
 prune tests
 exclude .DS_Store
 global-exclude __pycache__

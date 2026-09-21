@@ -22,6 +22,5 @@ responses = [json.loads(line) for line in process.stdout.splitlines() if line.st
 tools = responses[1]["result"]["tools"] if len(responses) > 1 else []
 protocol = {"exitCode": process.returncode, "initialize": responses[0]["result"]["serverInfo"] if responses else None, "tools": [item["name"] for item in tools], "readOnlyCall": len(responses) > 2 and not responses[2]["result"].get("isError", True), "stderr": process.stderr}
 report = {"schemaVersion":"1.0.0","surface":"stdio-mcp+skills+cli","harnesses":{name:version(command) for name,command in HARNESSES.items()},"protocol":protocol,"verdict":"PASS" if process.returncode == 0 and len(tools) >= 9 and protocol["readOnlyCall"] else "REJECT","limits":["Protocol certification does not guarantee identical editorial judgment across models."]}
-target = ROOT / "harnesses/certification.json"; target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
 print(json.dumps(report, ensure_ascii=False, indent=2))
 raise SystemExit(0 if report["verdict"] == "PASS" else 1)

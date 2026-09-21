@@ -10,8 +10,8 @@
 | como desenvolver e validar | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) e [`../VALIDATION.md`](../VALIDATION.md) |
 | como operar o servidor | [`COLLABORATION-RUNBOOK.md`](COLLABORATION-RUNBOOK.md) |
 
-Os READMEs de `ui-v2/`, `server/`, `contracts/`, `skills/`, `tests/`, `deploy/`,
-`qa/`, `previews/` e `scripts/` explicam cada área no próprio contexto.
+Os READMEs de `ui-v2/`, `server/`, `contracts/`, `skills/`, `tests/`, `deploy/`
+e `scripts/` explicam cada área no próprio contexto.
 
 ## Quero usar o produto
 
@@ -44,12 +44,8 @@ Os READMEs de `ui-v2/`, `server/`, `contracts/`, `skills/`, `tests/`, `deploy/`,
 - [`COLLABORATION-DEPLOYMENT.md`](COLLABORATION-DEPLOYMENT.md): topologia
   verificada da instância oficial.
 
-## Quero conferir as decisões e evidências
+## Quero operar e validar
 
-- [`COLLABORATION-E0.md`](COLLABORATION-E0.md): confronto entre a especificação
-  inicial e o repositório real.
-- [`COLLABORATION-ACCEPTANCE.md`](COLLABORATION-ACCEPTANCE.md): critérios,
-  ensaios, capacidade medida e limites honestos.
 - [`PLATFORM-HARDENING-REQUIREMENTS.md`](PLATFORM-HARDENING-REQUIREMENTS.md):
   requisitos de plataforma e release.
 - [`RELEASE.md`](RELEASE.md): construção e verificação dos artefatos locais.
@@ -66,14 +62,6 @@ Os READMEs de `ui-v2/`, `server/`, `contracts/`, `skills/`, `tests/`, `deploy/`,
 - [`../UNIVERSAL-AGENT-PLATFORM.md`](../UNIVERSAL-AGENT-PLATFORM.md): CLI, MCP
   local e portabilidade entre harnesses;
 - [`../LLM_INTEGRATION.md`](../LLM_INTEGRATION.md): uso das cinco skills.
-
-## Registros históricos
-
-[`history/`](history/) guarda a auditoria V9, o plano local-first executado e o
-backlog resolvido. `production/` preserva o discovery que originou o renderer
-3D; `qa/` e `previews/` preservam evidências datadas. Esses materiais ajudam a
-reconstruir decisões, mas não substituem esta arquitetura, os contratos ou o
-runtime atuais.
 
 O modo local continua sendo o caminho canônico para arquivos Markdown/YAML. A
 colaboração e o MCP remoto são capacidades opcionais sobre cópias explícitas.

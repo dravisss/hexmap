@@ -11,8 +11,8 @@ guarda layout e relações, e nenhum banco ou backend remoto é requisito.
 2. Crie uma branch curta a partir de `main` e faça commits pequenos e
    explicativos. Não inclua segredos, mapas pessoais, artefatos de `dist/` ou
    `__pycache__`.
-3. Atualize testes e documentação na mesma mudança. Preserve a versão
-   `10.1.x` em exemplos e relatórios quando não houver release nova.
+3. Atualize testes e documentação na mesma mudança. O editor editável vive em
+   `ui-v2/src/`; gere os HTMLs distribuíveis com `npm run build:inline`.
 4. Rode `python3 validate_package.py`, `npm test`, `npm run test:docs` e os checks focados. Para
    mudanças de distribuição, rode `python3 scripts/build_release.py` e
    `python3 scripts/check_release.py` em um diretório temporário.
@@ -20,9 +20,9 @@ guarda layout e relações, e nenhum banco ou backend remoto é requisito.
 ## Write-set e revisão
 
 Não misture alterações visuais com hardening de release. Mudanças em
-`index.html`, `styles.css`, `app.js`, `workspace.js` e `data.js` precisam de
-evidência visual própria. Toda entrada externa deve falhar fechada e toda
-operação de escrita deve ser delimitada por uma raiz explícita.
+`ui-v2/src/` e no HTML distribuível exigem os testes V2 e, quando aplicável, o
+smoke de navegador. Toda entrada externa deve falhar fechada e toda operação de
+escrita deve ser delimitada por uma raiz explícita.
 
 Pull requests devem explicar: arquivos alterados, testes executados, limites
 novos, compatibilidade de browser e qualquer gate que não pôde ser executado.

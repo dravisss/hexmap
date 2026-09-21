@@ -16,7 +16,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_RE = re.compile(r"(?:^|/)(?:\.env(?:\.|$)|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12))", re.IGNORECASE)
-REQUIRED_STANDALONE = {"index.html", "preview-inline.html", "styles.css", "app.js", "LICENSE", "standalone-manifest.json"}
+REQUIRED_STANDALONE = {"index.html", "preview-inline.html", "LICENSE", "standalone-manifest.json"}
 
 
 def expected_version() -> str:

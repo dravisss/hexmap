@@ -16,6 +16,7 @@ import { LeaseManager } from './rooms/leases.js';
 import { ServiceError, fail } from './errors.js';
 import { errorMessage, parseClientMessage, PROTOCOL_VERSION } from './protocol.js';
 import { createRemoteMcpServer } from './mcp.js';
+import { pageCsp, hostedLanding } from './pages.js';
 
 export const SESSION_COOKIE = '__Host-hexmap_session';
 const DEVELOPMENT_SESSION_COOKIE = 'hexmap_session';
@@ -226,13 +227,11 @@ export async function createServer(options = {}) {
     const hostedHtml = standaloneHtml
         .replace("connect-src 'none'", "connect-src 'self' ws: wss:")
         .replace('Sem contas, nuvem ou telemetria.', 'Local-first, com colaboração opcional e sem telemetria.');
-    const hashes = [...hostedHtml.matchAll(/<(script|style)>([\s\S]*?)<\/\1>/gi)].reduce((result, match) => {
-        result[match[1].toLowerCase()].push(`'sha256-${createHash('sha256').update(match[2]).digest('base64')}'`);
-        return result;
-    }, { script: [], style: [] });
-    const hostedCsp = `default-src 'none'; script-src ${hashes.script.join(' ')}; style-src ${hashes.style.join(' ')}; img-src data: blob:; connect-src 'self' ws: wss:; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; worker-src 'none'`;
+    const hostedCsp = pageCsp(hostedHtml, { collaboration: true });
+    const landingHtml = hostedLanding(options.landingHtml ?? readFileSync(resolve(rootDirectory, 'landing.html'), 'utf8'));
+    const landingCsp = pageCsp(landingHtml);
     app.addHook('onSend', async (_request, reply, payload) => {
-        reply.header('content-security-policy', hostedCsp);
+        reply.header('content-security-policy', reply.getHeader('content-security-policy') || hostedCsp);
         reply.header('x-content-type-options', 'nosniff');
         reply.header('referrer-policy', 'no-referrer');
         reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
@@ -241,7 +240,10 @@ export async function createServer(options = {}) {
             reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
         return payload;
     });
-    const editorRoutes = ['/', '/salas', '/salas/nova', '/entrar', '/acesso'];
+    for (const route of ['/', '/landing.html'])
+        app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', landingCsp).send(landingHtml));
+    app.get('/hexmap-source.zip', async (_request, reply) => reply.type('application/zip').header('content-disposition', 'attachment; filename="hexmap-source.zip"').header('cache-control', 'public, max-age=300').send(readFileSync(resolve(rootDirectory, 'hexmap-source.zip'))));
+    const editorRoutes = ['/app', '/app/', '/index.html', '/preview-inline.html', '/salas', '/salas/nova', '/entrar', '/acesso'];
     for (const route of editorRoutes)
         app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));
     app.get('/salas/:roomId', async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));

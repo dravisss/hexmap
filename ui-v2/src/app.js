@@ -15,6 +15,7 @@ import { icon } from './icons.js';
 import { applyCommand, commandLabel, mutationEffects } from './commands.js';
 import { RoomAdapter, jsonRequest } from './collab/room-adapter.js';
 import { DraftStore } from './collab/drafts.js';
+import { landingDraftId, readLandingHandoff, landingScopedStorage } from './landing-handoff.js';
 const LABELS = { hex: 'Unidade de conhecimento', cluster: 'Território', relation: 'Relação explícita', annotation: 'Texto livre' };
 const SHORT_LABELS = { hex: 'Unidade', cluster: 'Grupo', relation: 'Relação', annotation: 'Anotação' };
 const TOOLS = { move: { label: 'Mover', key: 'M', icon: 'move' }, connect: { label: 'Conectar', key: 'C', icon: 'connect' }, create: { label: 'Hexágono', key: 'H', icon: 'add' }, annotate: { label: 'Texto', key: 'T', icon: 'text' } };
@@ -55,9 +56,38 @@ export class HexMapApp {
     get selectedEntity() { const s = this.ui.selection; return s ? getEntity(this.p, s.type, s.id) : null; }
     get editingDirty() { return Boolean($('#inspector form[data-dirty="true"]')); }
     get hasUnappliedDrafts() { return this.editingDirty || this.formDrafts.size > 0; }
-    init() { this.mount(); this.bind(); this.store.on(({ label }) => { this.cancelTransient(false); this.ensureSelection(); this.drawAll(); if (!this.room && label !== 'Salvo' && label !== 'Projeto aberto')
+    restoreLandingDraft() {
+        const id = landingDraftId(location.search);
+        if (!id) return;
+        try {
+            const scoped = new SessionStorage(landingScopedStorage(window.sessionStorage, id));
+            const saved = scoped.inspect();
+            if (saved.kind === 'corrupt') throw new Error('O rascunho da demonstração não pôde ser recuperado. Os arquivos anteriores foram preservados.');
+            const project = saved.kind === 'recoverable' ? saved.project : readLandingHandoff(window.sessionStorage, id);
+            if (!project) throw new Error('Este mapa não está mais disponível nesta aba. Volte à página inicial ou importe a cópia que você baixou.');
+            this.store = new Store(project);
+            this.local = scoped;
+            this.landingScope = id;
+            this.recovery = { kind: 'empty' };
+            this.source = { kind: 'browser', name: 'Mapa da página inicial · sessão independente' };
+            this.ui.projection = '2d';
+            try { scoped.save(project, 'landing'); }
+            catch { scoped.blocked = true; }
+            this.landingShareRequested = new URLSearchParams(location.search).get('share') === '1';
+            if (this.landingShareRequested) {
+                const url = new URL(location.href); url.searchParams.delete('share');
+                history.replaceState(null, '', url.href);
+            }
+        } catch (error) { this.landingError = error; }
+    }
+    init() { this.mount(); this.bind(); this.restoreLandingDraft(); this.store.on(({ label }) => { this.cancelTransient(false); this.ensureSelection(); this.drawAll(); if (!this.room && label !== 'Salvo' && label !== 'Projeto aberto')
         this.persistSoon(); }); this.drawAll(); const routed = this.routeFromLocation(); requestAnimationFrame(() => { this.fit(); if (routed)
         return;
+    if (this.landingError) {
+        this.dialog('Não foi possível retomar a demonstração', `<p class="dialog-intro">${esc(this.landingError.message)}</p><p class="fine-print">Seu rascunho normal do editor não foi substituído. Feche esta janela para recuperá-lo, quando disponível.</p>`, { kind: 'landing-error', footer: btn('close-dialog', 'Fechar', '', 'primary') });
+        return;
+    }
+    if (this.landingShareRequested) { void this.openShare(); return; }
     if (this.recovery.kind === 'recoverable' || this.recovery.kind === 'corrupt')
         this.openRecovery();
     else if (this.recovery.kind === 'unavailable')
@@ -86,7 +116,7 @@ export class HexMapApp {
         e.returnValue = '';
     } }); window.addEventListener('blur', () => this.cancelTransient()); window.addEventListener('focus', () => { if (this.session && !this.busy && !this.session.saving)
         this.checkFolder(); }); document.addEventListener('visibilitychange', () => { if (document.hidden)
-        this.cancelTransient(); }); window.addEventListener('storage', e => { if (!this.room && e.key === SESSION_KEY && e.newValue && this.local?.raw !== e.newValue) {
+        this.cancelTransient(); }); window.addEventListener('storage', e => { if (!this.room && !this.landingScope && e.key === SESSION_KEY && e.newValue && this.local?.raw !== e.newValue) {
         this.local.blocked = true;
         this.ui.sessionConflict = e.newValue;
         this.toast('Outra aba alterou o rascunho. A gravação local foi pausada para preservar as duas versões.', 'error', 9000);

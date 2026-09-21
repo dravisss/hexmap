@@ -2,7 +2,7 @@
 
 - `build_release.py`: constrói wheel, sdist e ZIP standalone determinísticos;
 - `check_release.py`: verifica conteúdo, checksums e segurança do release;
-- `v2_browser_smoke.py`: exerce a interface atual e atualiza a evidência V2;
+- `v2_browser_smoke.py`: exerce a interface atual sem persistir evidências;
 - `check_docs.py`: valida navegação e links relativos da documentação.
 
 Scripts de runtime pertencem à superfície que operam (`server/`, `ui-v2/` ou

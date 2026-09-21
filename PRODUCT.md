@@ -33,8 +33,10 @@ O produto separa quatro dimensões que outras ferramentas frequentemente confund
 - Preservar Markdown/YAML como fontes canônicas, funcionamento sem banco, login, telemetria ou backend obrigatório, e ausência de dependências remotas em runtime.
 - A interface pode usar `unidades`, `territórios` e `leituras`; nomes técnicos existentes como `hexagon`, `cluster` e `view` permanecem compatíveis em contratos e APIs.
 - O 3D é uma projeção do mesmo estado canônico. Câmera, malhas, sombras e prévias não podem alterar conteúdo ou relações implicitamente.
-- Agrupamento automático é explícito e começa desligado. Proximidade física não implica pertencimento semântico.
-- A UI V2 em `/Users/Ravi/Downloads/hexmap-studio-v2` é a referência visual e interacional aprovada, especialmente para materialidade, câmera e tipografia 3D.
+- Em novos mapas, mover uma unidade para dentro da membrana ou para uma célula adjacente a um território atualiza seu pertencimento; afastá-la a desvincula. A opção pode ser desmarcada para fixar os grupos. Mover um território inteiro preserva sua identidade e nunca funde territórios vizinhos automaticamente.
+- Conexões distinguem hexágonos de territórios e ancoram na borda correspondente. Soltar conclui movimentos em 2D e 3D, com cancelamento durante o arraste e Desfazer atômico de posição e pertencimento.
+- A UI V2 em `ui-v2/src/` é a referência visual e interacional aprovada,
+  especialmente para materialidade, câmera e tipografia 3D.
 
 ## Brand Commitments
 
@@ -43,12 +45,11 @@ O produto separa quatro dimensões que outras ferramentas frequentemente confund
 - A nova experiência visual deve preservar o papel claro, a tinta escura, os acentos minerais, a hierarquia editorial e a sensação de atlas/caderno da V2.
 - A V2 pode substituir a interface atual desde que todo comportamento funcional relevante seja preservado.
 
-## Evidence on Hand
+## Base de verificação
 
 - Demonstração canônica e fixtures do repositório atual.
-- Capturas e relatórios de QA em `previews/`.
-- Referência V2 completa com código, documentação, testes e evidências em `/Users/Ravi/Downloads/hexmap-studio-v2`.
-- Contratos públicos em `contracts/`, documentação de arquitetura e suítes JavaScript/Python existentes.
+- Contratos públicos em `contracts/`, documentação de arquitetura e suítes
+  JavaScript/Python ativas.
 
 ## Product Principles
 

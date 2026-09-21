@@ -3,8 +3,6 @@ import json
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'previews' / 'v2-integration'
-out.mkdir(parents=True, exist_ok=True)
 
 browser_candidates = [
     Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
@@ -41,12 +39,10 @@ with sync_playwright() as playwright:
     report['sidebar_collapsed_width'] = page.locator('#sidebar').bounding_box()['width']
     report['sidebar_collapses'] = report['sidebar_collapsed_aria'] == 'true' and report['sidebar_collapsed_width'] < 1
     report['sidebar_reveal_visible'] = page.locator('[data-action="toggle-sidebar"]').is_visible()
-    page.screenshot(path=str(out / 'sidebar-collapsed.png'))
     page.locator('[data-action="toggle-sidebar"]').click()
     page.wait_for_timeout(350)
     report['sidebar_restores'] = page.locator('#sidebar').get_attribute('aria-hidden') == 'false' and page.locator('#sidebar').bounding_box()['width'] >= sidebar_width - 1
     report['routing_report'] = len(page.evaluate('HexMapStudio.routingReport()')) == canonical['relations'].__len__()
-    page.screenshot(path=str(out / 'desktop-2d.png'))
 
     page.locator('[data-action="projection"][data-mode="3d"]').click()
     page.wait_for_selector('#gl-canvas:not([hidden])')
@@ -57,7 +53,6 @@ with sync_playwright() as playwright:
     report['context_loss_hook'] = page.evaluate('HexMapStudio.forceThreeContextLossForQA()')
     page.wait_for_timeout(100)
     report['context_loss_falls_back'] = page.locator('[data-action="projection"][data-mode="2d"]').get_attribute('aria-pressed') == 'true'
-    page.screenshot(path=str(out / 'desktop-3d.png'))
 
     page.evaluate("HexMapStudio.selectHexagon('autonomy')")
     print('stage: entity selected', flush=True)
@@ -66,7 +61,6 @@ with sync_playwright() as playwright:
     print('stage: reader ready', flush=True)
     report['reader_title'] = page.locator('#modal[open] h1').inner_text()
     report['reader_context'] = page.locator('#modal[open]').inner_text().find('ORGANIZAÇÃO DO TRABALHO') >= 0
-    page.screenshot(path=str(out / 'reader.png'))
 
     exported = json.loads(page.evaluate('HexMapStudio.getJson()'))
     report['export_is_canonical'] = exported.get('schemaVersion') == '1.0.0' and 'hexagons' in exported and 'notes' not in exported
@@ -80,7 +74,6 @@ with sync_playwright() as playwright:
     page.wait_for_timeout(100)
     report['mobile_no_horizontal_overflow'] = page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
     report['mobile_toolbelt'] = page.locator('.toolbelt').is_visible()
-    page.screenshot(path=str(out / 'mobile.png'))
     report['errors'] = errors
     browser.close()
 
@@ -97,5 +90,4 @@ expected = {
 for key, value in expected.items():
     assert report.get(key) == value, f'{key}: expected {value!r}, got {report.get(key)!r}'
 
-(out / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 print(json.dumps(report, ensure_ascii=False, indent=2))

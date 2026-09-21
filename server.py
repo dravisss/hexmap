@@ -84,6 +84,11 @@ class SecureRequestHandler(SimpleHTTPRequestHandler):
     def translate_path(self, path: str) -> str:
         # SimpleHTTPRequestHandler normalises .. segments, but a symlink inside
         # the served tree could still point outside it. Resolve before serving.
+        route = urlsplit(path).path
+        if route == '/' and (self.root / 'landing.html').is_file():
+            path = '/landing.html'
+        elif route in ('/app', '/app/'):
+            path = '/index.html'
         translated = Path(super().translate_path(path)).resolve(strict=False)
         if not self._inside_root(translated):
             self._path_rejected = True

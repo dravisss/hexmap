@@ -24,8 +24,7 @@ lugar para editar a interface.
 2. Rode os testes relevantes em `ui-v2/tests/` e na suíte raiz.
 3. Gere os artefatos com `npm run build:inline` na raiz.
 4. Confirme que `index.html` e `preview-inline.html` representam o mesmo build.
-5. Para mudanças visuais, atualize a evidência proporcional em `previews/` ou
-   `qa/`.
+5. Para mudanças visuais, execute `npm run smoke` na raiz.
 
 O servidor colaborativo importa `core.js` e `commands.js` diretamente. Mudanças
 nesses módulos exigem também `npm run test:server`.

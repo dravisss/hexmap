@@ -10,11 +10,8 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_INDEXES = (
     "docs/README.md",
-    "docs/history/README.md",
     "contracts/README.md",
     "deploy/README.md",
-    "previews/README.md",
-    "qa/README.md",
     "scripts/README.md",
     "server/README.md",
     "skills/README.md",

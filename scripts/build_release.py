@@ -29,11 +29,10 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
 
 ROOT = Path(__file__).resolve().parents[1]
 STANDALONE_FILES = (
-    "index.html", "preview-inline.html", "styles.css", "app.js", "data.js", "three-view.bundle.js",
-    "hex.js", "router.js", "markdown.js", "frontmatter.js", "workspace.js",
+    "index.html", "preview-inline.html", "landing.html", "hexmap-source.zip",
     "LICENSE", "README.md", "SECURITY.md", "CHANGELOG.md",
 )
-STANDALONE_DIRS = ("schemas", "docs", "assets")
+STANDALONE_DIRS = ()
 FORBIDDEN_NAMES = {".env", ".env.local", ".env.production", ".DS_Store", "id_rsa", "id_ed25519"}
 
 

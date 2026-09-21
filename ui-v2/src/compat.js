@@ -1,6 +1,6 @@
-import { createInitialMap } from '../../data.js';
+import { createInitialMap } from './compat/data.js';
 import { emptyProject, assertProject } from './core.js';
-import { createLayoutManifest, createPortableBundle, openPortableBundle, DEFAULT_VIEW_ID } from '../../workspace.js';
+import { createLayoutManifest, createPortableBundle, openPortableBundle, DEFAULT_VIEW_ID } from './compat/workspace.js';
 import { utf8, text } from './util.js';
 
 const PUBLIC_VERSION = '0.10.2';

@@ -438,15 +438,12 @@ HexMap/
 ├── tests/              núcleo, servidor, browser e carga
 ├── deploy/             operação do serviço hospedado
 ├── docs/               guias por audiência
-├── qa/ + previews/     evidência, não fonte de runtime
 ├── *.py                plataforma, CLI e MCP local
-├── *.js                compatibilidade modular 0.10
 └── index.html           build autocontido gerado de ui-v2/src/
 ```
 
-Os diretórios principais possuem READMEs locais. `production/` e
-`signature-prototype/` são registros do processo que originou a experiência 3D;
-o código corrente vive em `ui-v2/` e `renderers/`.
+Os diretórios principais possuem READMEs locais. O editor atual vive em
+`ui-v2/` e é incorporado nos HTMLs distribuíveis pelo build.
 
 ## Atalhos
 
@@ -465,7 +462,7 @@ o código corrente vive em `ui-v2/` e `renderers/`.
 ## Validação
 
 ```bash
-python3 browser_smoke.py
+npm run smoke
 python3 validate_package.py
 ```
 

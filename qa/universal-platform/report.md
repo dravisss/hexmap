@@ -1,4 +1,0 @@
-# HexMap audit
-
-**Verdict: PASS**
-

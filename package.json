@@ -6,19 +6,18 @@
   "description": "Editor autocontido de mapas hexagonais local-first",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "serve": "python3 server.py",
-    "build:signature": "esbuild signature-prototype/src/main.js --bundle --format=esm --sourcemap --outfile=signature-prototype/dist/main.js",
-    "build:three-view": "npm run build:three-view:esm && npm run build:three-view:inline",
-    "build:three-view:esm": "esbuild renderers/three-view.js --bundle --format=esm --minify --sourcemap --outfile=three-view.bundle.js",
-    "build:three-view:inline": "esbuild renderers/three-view.js --bundle --format=iife --global-name=HexMapThree --minify --outfile=three-view.inline.js",
-    "build:3d": "npm run build:signature && npm run build:three-view",
     "build:inline": "node ui-v2/scripts/build.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "build:landing": "node scripts/build_landing.mjs",
+    "build:web": "npm run build:inline && npm run build:landing",
+    "test:landing": "node --test tests/landing.test.mjs && python3 scripts/landing_browser_qa.py && python3 scripts/landing_hosted_qa.py",
+    "test": "node --test tests/collaboration-commands.test.mjs tests/v2-compat.test.mjs tests/editorial-interactions.test.mjs && npm --prefix ui-v2 test",
+    "test:editorial-ui": "npm run build:inline && python3 scripts/editorial_browser_qa.py",
     "test:docs": "python3 scripts/check_docs.py",
-    "smoke": "python3 browser_smoke.py",
+    "smoke": "python3 scripts/v2_browser_smoke.py",
     "validate": "python3 validate_package.py",
     "cli": "python3 hexmap_cli.py",
     "release:build": "python3 scripts/build_release.py",
@@ -29,7 +28,7 @@
     "server:link": "node server/admin.js creator-link",
     "server:backup": "node server/admin.js backup",
     "server:restore": "node server/admin.js restore",
-    "test:server": "node --test tests/server/*.test.mjs",
+    "test:server": "node --test tests/server/backup.test.mjs && node --test tests/server/collaboration.test.mjs && node --test tests/server/mcp.test.mjs && node --test tests/server/security.test.mjs",
     "test:collaboration-browser": "python3 tests/server/browser_flow.py",
     "test:load-collaboration": "node tests/load/collaboration-load.mjs"
   },
@@ -45,12 +44,10 @@
     "ajv": "8.20.0",
     "better-sqlite3": "13.0.3",
     "fastify": "5.12.5",
-    "three": "^0.185.1",
     "zod": "^4.2.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
-    "esbuild": "^0.28.2",
     "typescript": "5.9.3",
     "ws": "8.21.3"
   }
