@@ -1360,6 +1360,11 @@ button[aria-selected=true] {
   margin-right:6px;
   color:#B7A180
 }
+.inspector[data-draft="true"] .inspector-header .entity-label::after {
+  content:' · rascunho preservado';
+  color:#6F7C61;
+  letter-spacing:.08em
+}
 .inspector-header button {
   min-height:29px;
   height:29px;

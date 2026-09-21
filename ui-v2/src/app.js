@@ -32,7 +32,7 @@ const emptyThumb = () => `<svg width="108" height="104" viewBox="0 0 108 104" ar
 const roomStateLabel = state => ({ connecting: 'Conectando', syncing: 'Sincronizando', reconnecting: 'Reconectando', saving: 'Salvando', archived: 'Arquivada', revoked: 'Acesso encerrado', disconnected: 'Sem conexão' }[state] || 'Indisponível');
 const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || '?';
 export class HexMapApp {
-    constructor() { this.root = $('#app'); this.source = { kind: 'browser', name: '' }; let savedProjection = '2d', sidebarCollapsed = false; try { savedProjection = window.localStorage?.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; sidebarCollapsed = window.localStorage?.getItem('hexmap-sidebar-collapsed') === 'true'; } catch {} this.ui = { tool: 'move', projection: savedProjection, orbit: false, cameraOpen: false, selection: null, selected: [], tab: 'content', editorMode: 'preview', editing: false, wide: false, connection: null, presentation: false, sidebarTab: 'index', sidebarOpen: false, sidebarCollapsed, indexExpanded: new Set(), pending: null, drag: null, focusGroup: null, inspectorSide: 'right', space: false, modal: null, searchQuery: '', searchIndex: 0, searchLimit: 40 }; this.camera = { x: 0, y: 0, zoom: 1 }; this.routeCache = new Map(); this.graphic = null; this.session = null; this.busy = false; this.lastSize = { w: 0, h: 0 }; this.lastSave = ''; this.pointers = new Map(); let recovery, legacyProject = null; try {
+    constructor() { this.root = $('#app'); this.source = { kind: 'browser', name: '' }; let savedProjection = '2d', sidebarCollapsed = false; try { savedProjection = window.localStorage?.getItem('hexmap-view-mode') === '3d' ? '3d' : '2d'; sidebarCollapsed = window.localStorage?.getItem('hexmap-sidebar-collapsed') === 'true'; } catch {} this.ui = { tool: 'move', projection: savedProjection, orbit: false, cameraOpen: false, selection: null, selected: [], inspectorOpen: false, tab: 'content', editorMode: 'preview', editing: false, wide: false, connection: null, presentation: false, sidebarTab: 'index', sidebarOpen: false, sidebarCollapsed, indexExpanded: new Set(), pending: null, drag: null, focusGroup: null, inspectorSide: 'right', space: false, modal: null, searchQuery: '', searchIndex: 0, searchLimit: 40 }; this.camera = { x: 0, y: 0, zoom: 1 }; this.routeCache = new Map(); this.graphic = null; this.session = null; this.busy = false; this.lastSize = { w: 0, h: 0 }; this.lastSave = ''; this.pointers = new Map(); this.lastActivation = null; let recovery, legacyProject = null; try {
         this.local = new SessionStorage(window.localStorage);
         recovery = this.local.inspect();
         if (recovery.kind === 'empty') {
@@ -48,11 +48,12 @@ export class HexMapApp {
     catch (error) {
         this.local = null;
         recovery = { kind: 'unavailable', error };
-    } this.recovery = recovery; this.store = new Store(recovery.kind === 'recoverable' || recovery.kind === 'corrupt' ? emptyProject('Recuperação de rascunho') : legacyProject || demoProject()); this.persistSoon = debounce(() => this.persist(), 250); this.room = null; this.roomState = null; this.participants = []; this.roomParticipants = []; this.roomLocks = []; this.remoteDrags = []; this.shareAfterOpen = false; this.roomDrafts = null; this.saveRoomDraftSoon = debounce(() => { void this.saveRoomDraft(); }, 300); }
+    } this.recovery = recovery; this.store = new Store(recovery.kind === 'recoverable' || recovery.kind === 'corrupt' ? emptyProject('Recuperação de rascunho') : legacyProject || demoProject()); this.persistSoon = debounce(() => this.persist(), 250); this.room = null; this.roomState = null; this.participants = []; this.roomParticipants = []; this.roomLocks = []; this.remoteDrags = []; this.shareAfterOpen = false; this.roomDrafts = null; this.formDrafts = new Map(); this.saveRoomDraftSoon = debounce(() => { void this.saveRoomDraft(); }, 300); }
     get p() { return this.store.project; }
     get v() { return activeView(this.p); }
     get selectedEntity() { const s = this.ui.selection; return s ? getEntity(this.p, s.type, s.id) : null; }
     get editingDirty() { return Boolean($('#inspector form[data-dirty="true"]')); }
+    get hasUnappliedDrafts() { return this.editingDirty || this.formDrafts.size > 0; }
     init() { this.mount(); this.bind(); this.store.on(({ label }) => { this.cancelTransient(false); this.ensureSelection(); this.drawAll(); if (!this.room && label !== 'Salvo' && label !== 'Projeto aberto')
         this.persistSoon(); }); this.drawAll(); const routed = this.routeFromLocation(); requestAnimationFrame(() => { this.fit(); if (routed)
         return;
@@ -69,8 +70,7 @@ export class HexMapApp {
         this.applyContent();
     else if (e.target.id === 'search-form')
         this.openSearchResult(this.ui.searchIndex); }); const surface = $('#surface'); surface.addEventListener('pointerdown', e => this.pointerDown(e)); surface.addEventListener('pointermove', e => { this.pointerMove(e); this.hoverNote(e); }); surface.addEventListener('pointerleave', () => this.hideHover()); surface.addEventListener('focusin',e=>this.hoverNote(e)); surface.addEventListener('focusout',()=>this.hideHover()); surface.addEventListener('pointerup', e => { void this.pointerUp(e); }); surface.addEventListener('pointercancel', () => this.cancelTransient()); surface.addEventListener('wheel', e => { if (e.target.closest('#inspector,button'))
-        return; e.preventDefault(); const rect = surface.getBoundingClientRect(); this.zoom(Math.exp(-e.deltaY * .0014), e.clientX - rect.left, e.clientY - rect.top); }, { passive: false }); surface.addEventListener('dblclick', e => { const g = e.target.closest('[data-entity]'); if (g && this.ui.tool === 'move' && g.dataset.entity !== 'relation')
-        this.openReader(g.dataset.entity, g.dataset.id); }); surface.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files'))
+        return; e.preventDefault(); const rect = surface.getBoundingClientRect(); this.zoom(Math.exp(-e.deltaY * .0014), e.clientX - rect.left, e.clientY - rect.top); }, { passive: false }); surface.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files'))
         e.preventDefault(); }); surface.addEventListener('drop', e => { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.every(f => /\.md$/i.test(f.name)))
         this.importMarkdown(files);
     else if (files[0])
@@ -81,7 +81,7 @@ export class HexMapApp {
         const r = modal.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
             this.closeDialog();
-    } }); window.addEventListener('beforeunload', e => { if (this.store.dirty || this.editingDirty || this.session?.saving) {
+    } }); window.addEventListener('beforeunload', e => { if (this.store.dirty || this.hasUnappliedDrafts || this.session?.saving) {
         e.preventDefault();
         e.returnValue = '';
     } }); window.addEventListener('blur', () => this.cancelTransient()); window.addEventListener('focus', () => { if (this.session && !this.busy && !this.session.saving)
@@ -92,21 +92,27 @@ export class HexMapApp {
         this.toast('Outra aba alterou o rascunho. A gravação local foi pausada para preservar as duas versões.', 'error', 9000);
         this.renderStatus();
     } }); this.resizeObserver = new ResizeObserver(() => { const r = surface.getBoundingClientRect(); const critical = Math.abs(r.width - this.lastSize.w) > 50 || Math.abs(r.height - this.lastSize.h) > 50; if (this.lastSize.w && critical)
-        this.cancelTransient(false); this.lastSize = { w: r.width, h: r.height }; if (this.ui.projection === '3d' && r.width < 700 && critical && this.ui.selection)
-        this.focusEntity(this.ui.selection.type, this.ui.selection.id);
-    else
-        this.renderMap(); }); this.resizeObserver.observe(surface); }
+        this.cancelTransient(false); this.lastSize = { w: r.width, h: r.height }; this.renderMap(); }); this.resizeObserver.observe(surface); }
     ensureSelection() { if (this.ui.selection && !getEntity(this.p, this.ui.selection.type, this.ui.selection.id)) {
         this.ui.selection = null;
+        this.ui.inspectorOpen = false;
         this.ui.editing = false;
     } this.ui.selected = this.ui.selected.filter(id => getNote(this.p, id)); if (this.ui.focusGroup && !getCluster(this.p, this.ui.focusGroup))
         this.ui.focusGroup = null; }
+    isRepeatActivation(scope, type, id, windowMs = 430) { const now = performance.now(); const previous = this.lastActivation; const repeated = Boolean(previous && previous.scope === scope && previous.type === type && previous.id === id && now - previous.at <= windowMs); this.lastActivation = repeated ? null : { scope, type, id, at: now }; return repeated; }
+    draftKey(form, selection = this.ui.selection, tab = this.ui.tab) { return selection && form ? `${this.v.id}:${selection.type}:${selection.id}:${tab}:${form.id}` : ''; }
+    serializeForm(form) { return [...form.elements].map((el, index) => ({ index, name: el.name || '', field: el.dataset?.field || '', type: el.type || '', value: el.value, checked: 'checked' in el ? Boolean(el.checked) : null, selected: el.tagName === 'SELECT' && el.multiple ? [...el.options].filter(option => option.selected).map(option => option.value) : null })); }
+    restoreForm(form, controls) { const elements = [...form.elements]; for (const state of controls || []) { const el = state.name ? elements.find(item => item.name === state.name) : state.field ? elements.find(item => item.dataset?.field === state.field) : elements[state.index]; if (!el) continue; if (state.selected && el.tagName === 'SELECT') { for (const option of el.options) option.selected = state.selected.includes(option.value); } else if (state.checked !== null && ['checkbox', 'radio'].includes(el.type)) el.checked = state.checked; else if ('value' in el) el.value = state.value; } }
+    stashInspectorDraft({ announce = false } = {}) { const form = $('#inspector form[data-dirty="true"]'); if (!form || !this.ui.selection) return false; const key = this.draftKey(form); this.formDrafts.set(key, { selection: clone(this.ui.selection), tab: this.ui.tab, formId: form.id, controls: this.serializeForm(form), savedAt: Date.now() }); if (this.room && form.id === 'content-form') void this.saveRoomDraft(); form.dataset.dirty = 'false'; if (announce) this.announce('Rascunho do painel preservado nesta sessão.'); return true; }
+    restoreInspectorDraft() { const form = $('#inspector form'); if (!form || !this.ui.selection) return false; const draft = this.formDrafts.get(this.draftKey(form)); if (!draft) return false; this.restoreForm(form, draft.controls); form.dataset.dirty = 'true'; if (form.id === 'content-form' && this.ui.editorMode === 'split') this.updateEditorPreview(); return true; }
+    clearInspectorDraft(form = $('#inspector form')) { const key = this.draftKey(form); if (key) this.formDrafts.delete(key); }
+    closeInspector({ preserveDraft = true } = {}) { if (preserveDraft) this.stashInspectorDraft({ announce: true }); this.ui.inspectorOpen = false; this.ui.editing = false; this.ui.wide = false; this.renderInspector(); this.renderMap(); }
     drawAll() { this.renderHeader(); this.renderSidebar(); this.renderMapbar(); this.renderTools(); this.renderInspector(); this.renderMap(); this.renderStatus(); }
     renderHeader() { const p = this.p; const localHistory = !this.room; const roster = this.room ? `<button class="participant-stack" data-action="participants" aria-label="Ver participantes e atividade">${this.roomParticipants.slice(0, 4).map(person => `<span style="--participant:${esc(person.color)}" title="${esc(person.displayName)}">${esc(initials(person.displayName))}</span>`).join('')}${this.roomParticipants.length > 4 ? `<b>+${this.roomParticipants.length - 4}</b>` : ''}</button>` : ''; $('#header').innerHTML = `<div class="brand" aria-label="HexMap Studio"><div class="brand-mark">${icon('hex', 34)}</div><div class="brand-word"><b>hexmap</b><small>STUDIO</small></div></div><button class="project-crumb" data-action="project" title="Metadados e arquivos do projeto"><span class="dot"></span><span class="name">${esc(p.meta.title)}</span>${icon('down', 12)}</button><button class="global-search" data-action="search" aria-label="Buscar em todo o projeto" title="Buscar em todo o projeto (Ctrl ou ⌘ K)">${icon('search', 17)}<span class="search-placeholder">Buscar no mapa…</span><kbd>⌘ K</kbd></button><div class="top-actions"><span class="history-actions">${iconButton('undo', this.room ? 'Desfazer sua última ação compatível' : 'Desfazer (Ctrl/⌘ Z)', 'undo', localHistory && this.store.past.length ? '' : 'disabled')}${iconButton('redo', this.room ? 'Refazer sua última ação compatível' : 'Refazer (Ctrl/⌘ Shift Z)', 'redo', localHistory && this.store.future.length ? '' : 'disabled')}</span><span class="divider"></span>${roster}${btn('project', '<span>Projeto</span>', 'folder', 'file-button', `aria-label="Projeto e arquivos"`)}${btn('share', this.room ? 'Convidar' : 'Compartilhar', 'connect', 'secondary', `aria-label="${this.room ? 'Convidar para a sala' : 'Criar uma sala compartilhada'}"`)}${btn('publish', 'Publicar', 'publish', 'primary', `aria-label="Publicar e exportar"`)}</div>`; }
-    renderSidebar() { const p = this.p; const expanded = this.ui.indexExpanded; const s = this.ui.selection; const sidebar = $('#sidebar'), workspace = $('#workspace'); const collapsed = this.ui.sidebarCollapsed && innerWidth > 960; workspace.classList.toggle('sidebar-collapsed', collapsed); sidebar.classList.toggle('mobile-open', this.ui.sidebarOpen); sidebar.setAttribute('aria-hidden', String(collapsed)); sidebar.inert = collapsed; sidebar.innerHTML = `<div class="sidebar-title"><button type="button" class="sidebar-collapse" data-action="collapse-sidebar" aria-label="Recolher índice do mapa" title="Recolher índice do mapa">${icon('chevron', 14)}</button><div class="eyebrow">Caderno de investigação</div><h1>${esc(p.meta.title)}</h1><p>${esc(p.meta.description || 'Organize ideias, relações e novas leituras.')}</p></div><div class="index-tabs" role="tablist" aria-label="Navegação do projeto"><button role="tab" id="nav-index" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'index'}" data-action="sidebar-tab" data-tab="index">Índice do mapa</button><button role="tab" id="nav-views" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'views'}" data-action="sidebar-tab" data-tab="views">Leituras <span class="muted">${p.views.length}</span></button></div><div class="index-scroll" id="nav-panel" role="tabpanel" aria-labelledby="nav-${this.ui.sidebarTab}">${this.ui.sidebarTab === 'index' ? `<div class="index-label"><span>Territórios</span><span>${String(p.clusters.length).padStart(2, '0')}</span></div>${p.clusters.map((c, i) => `<div class="index-group"><div class="index-group-head"><button class="index-item ${s?.type === 'cluster' && s.id === c.id ? 'is-active' : ''}" data-action="entity" data-type="cluster" data-id="${esc(c.id)}" aria-label="Abrir território ${esc(c.title)}"><span class="index-number">${String(i + 1).padStart(2, '0')}</span><i class="index-swatch" style="background:${c.color}"></i><span class="index-name">${esc(c.title)}</span><span class="index-count">${members(p, c.id).length}</span></button><button class="index-expander" data-action="expand-group" data-id="${esc(c.id)}" aria-expanded="${expanded.has(c.id)}" aria-label="${expanded.has(c.id) ? 'Ocultar' : 'Mostrar'} unidades de ${esc(c.title)}">${icon(expanded.has(c.id) ? 'down' : 'chevron', 13)}</button></div>${expanded.has(c.id) ? `<div class="index-children">${members(p, c.id).map(n => `<button class="index-child ${s?.id === n.id ? 'is-active' : ''}" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${esc(n.title)}</button>`).join('')}</div>` : ''}</div>`).join('')}${p.notes.some(n => !p.memberships[n.id]) ? `<div class="index-label" style="margin-top:21px"><span>Sem grupo</span><span>${p.notes.filter(n => !p.memberships[n.id]).length}</span></div>${p.notes.filter(n => !p.memberships[n.id]).slice(0, 100).map(n => `<button class="index-child" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${icon('hex', 13)}${esc(n.title)}</button>`).join('')}` : ''}${p.annotations.length ? `<div class="index-label" style="margin-top:24px"><span>À margem</span><span>${p.annotations.length}</span></div>${p.annotations.slice(0, 40).map(a => `<button class="index-child" data-action="entity" data-type="annotation" data-id="${esc(a.id)}">${icon('text', 14)}${esc(a.title)}</button>`).join('')}` : ''}${!p.notes.length ? `<p class="fine-print" style="padding:6px 12px">O mapa ainda está vazio. Crie uma unidade no papel ou traga suas notas Markdown.</p>` : ''}<div style="margin:18px 9px 0">${btn('search', 'Explorar todo o projeto', 'search', 'small quiet')}</div>` : `<div class="index-label"><span>O mesmo conteúdo, outras leituras</span></div>${p.views.map((v, i) => `<button class="view-item ${v.id === p.activeView ? 'is-active' : ''}" data-action="switch-view" data-id="${esc(v.id)}"><span class="eyebrow" style="font-size:8px">LEITURA ${String(i + 1).padStart(2, '0')} ${v.id === p.activeView ? '· ATUAL' : ''}</span><strong>${esc(v.title)}</strong><small>${GRAMMARS[v.grammar]} · ${p.notes.length} notas compartilhadas</small></button>`).join('')}${btn('new-view', 'Nova leitura', 'plus', 'secondary small', `style="width:100%;margin-top:5px"`)}`}</div><div class="sidebar-footer"><div class="ownership">${icon('shield', 20)}<div><strong>Seu mapa. Seus arquivos.</strong><span>Markdown aberto. Nenhuma conta.<br>Conhecimento que continua seu.</span></div></div><div class="footer-links">${btn('help', 'Como usar')}${btn('audit', 'Verificar mapa')}${btn('sidebar-close', 'Fechar', '', 'sidebar-close', `style="${innerWidth > 960 ? 'display:none' : ''}"`)}</div></div>`; }
+    renderSidebar() { const p = this.p; const expanded = this.ui.indexExpanded; const s = this.ui.selection; const sidebar = $('#sidebar'), workspace = $('#workspace'); const collapsed = this.ui.sidebarCollapsed && innerWidth > 960; workspace.classList.toggle('sidebar-collapsed', collapsed); sidebar.classList.toggle('mobile-open', this.ui.sidebarOpen); sidebar.setAttribute('aria-hidden', String(collapsed)); sidebar.inert = collapsed; sidebar.innerHTML = `<div class="sidebar-title"><button type="button" class="sidebar-collapse" data-action="collapse-sidebar" aria-label="Recolher índice do mapa" title="Recolher índice do mapa">${icon('chevron', 14)}</button><div class="eyebrow">Caderno de investigação</div><h1>${esc(p.meta.title)}</h1><p>${esc(p.meta.description || 'Organize ideias, relações e novas leituras.')}</p></div><div class="index-tabs" role="tablist" aria-label="Navegação do projeto"><button role="tab" id="nav-index" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'index'}" data-action="sidebar-tab" data-tab="index">Índice do mapa</button><button role="tab" id="nav-views" aria-controls="nav-panel" aria-selected="${this.ui.sidebarTab === 'views'}" data-action="sidebar-tab" data-tab="views">Leituras <span class="muted">${p.views.length}</span></button></div><div class="index-scroll" id="nav-panel" role="tabpanel" aria-labelledby="nav-${this.ui.sidebarTab}">${this.ui.sidebarTab === 'index' ? `<div class="index-label"><span>Territórios</span><span>${String(p.clusters.length).padStart(2, '0')}</span></div>${p.clusters.map((c, i) => `<div class="index-group"><div class="index-group-head"><button class="index-item ${s?.type === 'cluster' && s.id === c.id ? 'is-active' : ''}" data-action="entity" data-type="cluster" data-id="${esc(c.id)}" aria-label="Selecionar território ${esc(c.title)}"><span class="index-number">${String(i + 1).padStart(2, '0')}</span><i class="index-swatch" style="background:${c.color}"></i><span class="index-name">${esc(c.title)}</span><span class="index-count">${members(p, c.id).length}</span></button><button class="index-expander" data-action="expand-group" data-id="${esc(c.id)}" aria-expanded="${expanded.has(c.id)}" aria-label="${expanded.has(c.id) ? 'Ocultar' : 'Mostrar'} unidades de ${esc(c.title)}">${icon(expanded.has(c.id) ? 'down' : 'chevron', 13)}</button></div>${expanded.has(c.id) ? `<div class="index-children">${members(p, c.id).map(n => `<button class="index-child ${s?.id === n.id ? 'is-active' : ''}" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${esc(n.title)}</button>`).join('')}</div>` : ''}</div>`).join('')}${p.notes.some(n => !p.memberships[n.id]) ? `<div class="index-label" style="margin-top:21px"><span>Sem grupo</span><span>${p.notes.filter(n => !p.memberships[n.id]).length}</span></div>${p.notes.filter(n => !p.memberships[n.id]).slice(0, 100).map(n => `<button class="index-child" data-action="entity" data-type="hex" data-id="${esc(n.id)}">${icon('hex', 13)}${esc(n.title)}</button>`).join('')}` : ''}${p.annotations.length ? `<div class="index-label" style="margin-top:24px"><span>À margem</span><span>${p.annotations.length}</span></div>${p.annotations.slice(0, 40).map(a => `<button class="index-child" data-action="entity" data-type="annotation" data-id="${esc(a.id)}">${icon('text', 14)}${esc(a.title)}</button>`).join('')}` : ''}${!p.notes.length ? `<p class="fine-print" style="padding:6px 12px">O mapa ainda está vazio. Crie uma unidade no papel ou traga suas notas Markdown.</p>` : ''}<div style="margin:18px 9px 0">${btn('search', 'Explorar todo o projeto', 'search', 'small quiet')}</div>` : `<div class="index-label"><span>O mesmo conteúdo, outras leituras</span></div>${p.views.map((v, i) => `<button class="view-item ${v.id === p.activeView ? 'is-active' : ''}" data-action="switch-view" data-id="${esc(v.id)}"><span class="eyebrow" style="font-size:8px">LEITURA ${String(i + 1).padStart(2, '0')} ${v.id === p.activeView ? '· ATUAL' : ''}</span><strong>${esc(v.title)}</strong><small>${GRAMMARS[v.grammar]} · ${p.notes.length} notas compartilhadas</small></button>`).join('')}${btn('new-view', 'Nova leitura', 'plus', 'secondary small', `style="width:100%;margin-top:5px"`)}`}</div><div class="sidebar-footer"><div class="ownership">${icon('shield', 20)}<div><strong>Seu mapa. Seus arquivos.</strong><span>Markdown aberto. Nenhuma conta.<br>Conhecimento que continua seu.</span></div></div><div class="footer-links">${btn('help', 'Como usar')}${btn('audit', 'Verificar mapa')}${btn('sidebar-close', 'Fechar', '', 'sidebar-close', `style="${innerWidth > 960 ? 'display:none' : ''}"`)}</div></div>`; }
     renderMapbar() { const v = this.v; $('#mapbar').innerHTML = `<div class="mapbar-left">${iconButton('toggle-sidebar', 'Abrir índice do mapa', 'index', 'class="mobile-index-toggle"').replace('class="icon-btn"', 'class="icon-btn mobile-index-toggle"')}<div class="eyebrow">Leitura ${String(this.p.views.indexOf(v) + 1).padStart(2, '0')}</div><div class="grammars" role="group" aria-label="Gramática visual">${Object.entries(GRAMMARS).map(([key, label]) => `<button type="button" data-action="grammar" data-grammar="${key}" aria-pressed="${v.grammar === key}" ${this.ui.presentation ? 'disabled' : ''}>${label}</button>`).join('')}</div></div><div class="mapbar-right"><div class="projection-switch" role="group" aria-label="Projeção do mesmo mapa"><button data-action="projection" data-mode="2d" aria-pressed="${this.ui.projection === '2d'}">2D</button><button data-action="projection" data-mode="3d" aria-pressed="${this.ui.projection === '3d'}">${icon('cube', 13)}3D</button></div>${iconButton('view-settings', 'Ajustar esta leitura', 'settings').replace('class="icon-btn"', 'class="icon-btn view-settings"')}</div>`; }
     renderTools() { const readonly = this.ui.presentation; $('#tools').innerHTML = `${readonly ? '' : `<div class="toolbelt" role="toolbar" aria-label="Ferramentas do mapa">${Object.entries(TOOLS).map(([key, t], i) => `${i === 2 ? '<span class="separator"></span>' : ''}<button type="button" data-action="tool" data-tool="${key}" aria-label="${t.label} (${t.key})" title="${t.label} (${t.key})" aria-pressed="${this.ui.tool === key}">${icon(t.icon, 19)}<span class="tool-label">${t.label}</span><kbd>${t.key}</kbd></button>`).join('')}</div>`}<div class="zoom-controls" role="toolbar" aria-label="Navegação espacial">${iconButton('zoom-out', 'Afastar', 'minus').replace('icon-btn', 'icon-btn zoom-minus')}<span id="zoom-value" class="zoom-value">${Math.round(this.camera.zoom * 100)}%</span>${iconButton('zoom-in', 'Aproximar', 'plus')}${iconButton('fit', 'Enquadrar mapa (F)', 'fit').replace('icon-btn', 'icon-btn fit-button')}</div>${!readonly && this.v.grammar !== 'axes' ? `<div class="map-legend"><div class="legend-dots">${this.p.clusters.slice(0, 6).map(c => `<i style="background:${c.color}"></i>`).join('')}</div><span>${this.p.clusters.length} grupos semânticos</span></div>` : ''}`; $('#presentation-exit').innerHTML = readonly ? `<div class="presentation-exit"><span class="badge">SOMENTE LEITURA</span>${btn('presentation', 'Sair da apresentação', 'close', 'small')}<kbd>Esc</kbd></div>` : ''; }
-    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Arquivo · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${relationName(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : 'Arraste para mover. Shift + clique para selecionar mais de uma unidade.'; const moving = this.remoteDrags.filter(preview => preview.viewId === this.v.id).length; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${esc(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : esc(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}${moving ? ` · ${moving} movendo` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
+    renderStatus() { const label = this.room ? `Sala compartilhada · ${this.roomState?.state === 'ready' ? 'Salvo' : roomStateLabel(this.roomState?.state)}` : this.source.kind === 'folder' ? `Pasta · ${this.source.name}` : this.source.kind === 'bundle' ? `Arquivo · ${this.source.name}` : this.source.kind === 'legacy' ? 'JSON legado · convertido' : 'Rascunho no navegador'; const trouble = this.room ? this.roomState?.state !== 'ready' : this.local?.blocked || this.session?.conflicts.length; const tool = this.ui.connection ? `Origem: ${relationName(this.p, this.ui.connection)} → escolha o destino. Esc cancela.` : this.ui.tool === 'create' ? 'Clique em um lugar vazio para criar uma unidade.' : this.ui.tool === 'annotate' ? 'Clique no papel para inserir um texto livre.' : this.ui.tool === 'connect' ? 'Escolha a origem. Depois, escolha o destino.' : this.ui.selection ? 'Selecionado · duplo clique ou Enter abre detalhes. Arraste para mover.' : 'Clique para selecionar. Duplo clique abre detalhes. Shift + clique seleciona mais de uma unidade.'; const moving = this.remoteDrags.filter(preview => preview.viewId === this.v.id).length; $('#status').innerHTML = `<div class="statusbar-left"><span class="dot" style="background:${trouble ? '#C38C55' : '#94A07B'}"></span><span>${esc(label)}</span>${!this.room && this.store.dirty ? '<span class="unsaved" title="Alterações ainda não salvas na origem"></span>' : ''}${!this.room && trouble ? btn(this.ui.sessionConflict ? 'session-conflict' : 'audit', 'Atenção', '', 'small') : ''}</div><span class="status-message">${this.ui.presentation ? 'Somente leitura · use a busca para navegar' : esc(tool)}</span><div class="statusbar-right"><span class="privacy-status">${this.room ? `${this.participants.length || 1} presente(s) · revisão ${this.roomState?.revision || 0}${this.roomLocks.length ? ` · ${this.roomLocks.length} em edição` : ''}${moving ? ` · ${moving} movendo` : ''}` : 'Nada é enviado à nuvem'}</span><span>${this.p.notes.length} unidades · ${this.p.relations.length} relações</span>${btn('help', '?', null, 'small', 'aria-label="Ajuda e atalhos"')}</div>`; }
     announce(s) { $('#live-region').textContent = s; }
     toast(message, type = '', duration = 4400) { const el = document.createElement('div'); el.className = 'toast ' + type; el.innerHTML = `${icon(type === 'error' ? 'warning' : type === 'success' ? 'check' : 'book', 17)}<span>${esc(message)}</span>`; $('#toasts').append(el); setTimeout(() => el.remove(), duration); this.announce(message); }
     fail(error) { console.error(error); this.toast(error.message || String(error), 'error', 7500); if (error.diagnostics?.length)
@@ -352,10 +358,7 @@ export class HexMapApp {
         this.fit(); this.announce(`Projeção ${mode.toUpperCase()}. Conteúdo e histórico preservados.`); }
     setTool(tool) { if (this.ui.presentation)
         return; if (!TOOLS[tool])
-        return; if (this.editingDirty) {
-        this.toast('Aplique ou cancele o formulário antes de trocar de ferramenta.', 'info');
-        return;
-    } this.cancelTransient(false); this.ui.connection = null; this.ui.tool = tool; this.ui.orbit=false; this.renderTools(); this.renderMap(); this.renderStatus(); this.announce(`${TOOLS[tool].label}. ${tool === 'connect' ? 'Selecione a origem e depois o destino.' : tool === 'create' ? 'Clique em um lugar vazio.' : ''}`); }
+        return; this.stashInspectorDraft({ announce: this.editingDirty }); if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; this.renderInspector(); } this.cancelTransient(false); this.ui.connection = null; this.ui.tool = tool; this.ui.orbit=false; this.renderTools(); this.renderMap(); this.renderStatus(); this.announce(`${TOOLS[tool].label}. ${tool === 'connect' ? 'Selecione a origem e depois o destino.' : tool === 'create' ? 'Clique em um lugar vazio.' : ''}`); }
     cancelTransient(notify = true) { const had = Boolean(this.ui.pending || this.ui.drag?.moved); const heldRoomLease = Boolean(this.ui.pending?.drag?.roomLease || this.ui.drag?.roomLease); this.ui.pending = null; this.ui.drag = null; this.ui.pinch = null; this.pointers.clear(); if (heldRoomLease && this.room)
         void this.room.endEdit(); if ($('#surface'))
         $('#surface').classList.remove('is-dragging'); if ($('#transient-layer'))
@@ -377,10 +380,7 @@ export class HexMapApp {
         return 'Posição editorial do título. Escape cancela.'; if (this.v.grammar === 'axes')
         return `X ${Math.round((d.axes?.x ?? 0) * 100)}% · Y ${Math.round((d.axes?.y ?? 0) * 100)}%${this.ui.projection === '3d' ? ' · prévia sem alterações' : ''}`; return `${d.ids?.length || 1} unidade(s) · deslocamento q ${d.delta?.q || 0}, r ${d.delta?.r || 0}${this.ui.projection === '3d' ? ' · confirmação ao soltar' : ''}`; }
     pointerDown(e) { if (e.button !== 0 && e.button !== 1)
-        return; if (this.editingDirty) {
-        this.toast('Aplique ou cancele o formulário antes de trabalhar no mapa.', 'info');
-        return;
-    } if (e.target.closest('button,input,textarea,select,.empty-content,.pending-banner,.connection-banner,.selection-bar'))
+        return; if (e.target.closest('button,input,textarea,select,.empty-content,.pending-banner,.connection-banner,.selection-bar'))
         return; if (this.ui.pending) {
         this.toast('Confirme ou cancele a prévia antes de iniciar outro movimento.');
         return;
@@ -520,17 +520,12 @@ export class HexMapApp {
                 if (this.ui.tool === 'connect' && !this.ui.presentation)
                     this.connectClick(d.clickEntity);
                 else
-                    this.select(d.clickEntity.type, d.clickEntity.id, { shift: e.shiftKey });
+                    this.select(d.clickEntity.type, d.clickEntity.id, { shift: e.shiftKey, inspect: !e.shiftKey && this.isRepeatActivation('surface', d.clickEntity.type, d.clickEntity.id) });
             }
             else if (!this.ui.presentation && (this.ui.tool === 'create' || this.ui.tool === 'annotate'))
                 this.createAt(this.worldAt(e.clientX, e.clientY));
             else {
-                this.ui.selection = null;
-                this.ui.selected = [];
-                this.ui.editing = false;
-                this.renderInspector();
-                this.renderSidebar();
-                this.renderMap();
+                this.clearSelection();
             }
             return;
         }
@@ -562,7 +557,7 @@ export class HexMapApp {
                     ...(titleDelta ? { clusterTitle: { id: d.id, delta: titleDelta } } : {}),
                 }, label);
             }
-            after = () => { this.ui.selected = d.ids; this.ui.selection = d.entityType === 'cluster' ? { type: 'cluster', id: d.id } : { type: 'hex', id: d.ids[0] }; this.renderInspector(); this.renderSidebar(); this.renderMap(); };
+            after = () => { this.stashInspectorDraft({ announce: this.editingDirty }); this.ui.inspectorOpen = false; this.ui.editing = false; this.ui.selected = d.ids; this.ui.selection = d.entityType === 'cluster' ? { type: 'cluster', id: d.id } : { type: 'hex', id: d.ids[0] }; this.renderInspector(); this.renderSidebar(); this.renderMap(); this.renderStatus(); };
         }
         else if (d.kind === 'route') {
             label = 'Ajustar traçado';
@@ -734,12 +729,12 @@ export class HexMapApp {
             this.mutate('Criar relação', p => relation = createRelation(p, from, to, style));
             if (relation) {
                 this.ui.connection = null;
-                this.ui.tool = 'move';
                 this.select('relation', relation.id);
+                this.ui.tool = 'connect';
                 this.renderTools();
                 this.renderMap();
                 this.renderStatus();
-                this.toast(`${relationName(this.p, from)} → ${relationName(this.p, to)}. Relação criada.`, 'success');
+                this.toast(`${relationName(this.p, from)} → ${relationName(this.p, to)}. Relação criada; escolha a próxima origem ou pressione Esc para sair.`, 'success');
             }
         };
         if (this.ui.projection === '3d') {
@@ -750,15 +745,14 @@ export class HexMapApp {
         else
             apply();
     }
-    select(type, id, { shift = false, focus = false } = {}) {
-        if (this.editingDirty) {
-            this.toast('Aplique ou cancele o texto em edição antes de abrir outro item.', 'error');
-            return;
-        }
+    select(type, id, { shift = false, focus = false, inspect = false } = {}) {
         if (!getEntity(this.p, type, id))
             return;
+        const same = this.ui.selection?.type === type && this.ui.selection?.id === id;
+        if (same && this.ui.inspectorOpen && !shift) { if (focus) this.focusEntity(type, id); const item = getEntity(this.p, type, id); this.announce(`${LABELS[type]}: ${item?.title || item?.label || 'relação'}. Detalhes já abertos.`); return; }
+        if (!same || shift || !inspect)
+            this.stashInspectorDraft({ announce: this.editingDirty });
         this.cancelTransient(false);
-        this.ui.editing = false;
         this.ui.editorMode = 'preview';
         this.ui.wide = false;
         this.ui.tab = 'content';
@@ -777,9 +771,8 @@ export class HexMapApp {
             else
                 this.ui.selected = [id];
         }
-        else if (type === 'cluster') {
+        else if (type === 'cluster')
             this.ui.selected = [];
-        }
         else if (type === 'relation') {
             const r = getEntity(this.p, type, id);
             this.ui.selected = [];
@@ -791,33 +784,30 @@ export class HexMapApp {
         }
         else
             this.ui.selected = [];
-        const { width } = this.dimensions();
-        const c = type === 'hex' ? this.scene?.cellMap.get(id) : null;
-        if (c) {
-            const pt = this.ui.projection === '3d' ? project3D({ x: c.px, y: c.py }, semanticHeight(this.scene, c)) : { x: c.px, y: c.py };
-            this.ui.inspectorSide = pt.x * this.camera.zoom + this.camera.x > width * .58 ? 'left' : 'right';
-        }
-        else
-            this.ui.inspectorSide = 'right';
+        this.ui.inspectorOpen = Boolean(inspect && this.ui.selection && this.ui.selected.length < 2);
+        this.ui.inspectorSide = 'right';
+        this.ui.editing = this.ui.inspectorOpen && this.formDrafts.has(`${this.v.id}:${type}:${id}:content:content-form`);
         this.renderSidebar();
         this.renderInspector();
         this.renderMap();
+        this.renderStatus();
         this.room?.updatePresence(this.ui.selected, this.v.id, this.ui.projection);
-        if (focus || (innerWidth <= 960 && type !== 'relation' && this.ui.selected.length < 2))
+        if (focus)
             this.focusEntity(type, id);
-        this.announce(`${LABELS[type]}: ${getEntity(this.p, type, id)?.title || getEntity(this.p, type, id)?.label || 'relação selecionada'}.`);
+        const item = getEntity(this.p, type, id);
+        this.announce(this.ui.inspectorOpen ? `${LABELS[type]}: ${item?.title || item?.label || 'relação'}. Detalhes abertos.` : `${LABELS[type]}: ${item?.title || item?.label || 'relação'} selecionado. Duplo clique ou Enter abre os detalhes.`);
     }
     clearSelection() {
-        if (this.editingDirty) {
-            this.confirm('Descartar o texto em edição?', 'O conteúdo que já foi aplicado permanece no mapa. Apenas o formulário ainda não aplicado será descartado.', () => { this.ui.editing = false; this.renderInspector(); this.clearSelection(); }, 'Descartar formulário');
-            return;
-        }
+        this.stashInspectorDraft({ announce: this.editingDirty });
         this.ui.selection = null;
         this.ui.selected = [];
+        this.ui.inspectorOpen = false;
         this.ui.editing = false;
+        this.ui.wide = false;
         this.renderInspector();
         this.renderSidebar();
         this.renderMap();
+        this.renderStatus();
     }
     inspectorTabs(type) {
         if (type === 'annotation')
@@ -829,7 +819,7 @@ export class HexMapApp {
     renderInspector() {
         const el = $('#inspector'), s = this.ui.selection, item = this.selectedEntity;
         const multiple = this.ui.selected.length > 1 && s?.type === 'hex';
-        const open = Boolean(s && item && !multiple);
+        const open = Boolean(this.ui.inspectorOpen && s && item && !multiple);
         el.hidden = !open;
         document.body.classList.toggle('has-inspector', open);
         document.body.classList.toggle('inspector-on-left', open && this.ui.inspectorSide === 'left');
@@ -838,13 +828,15 @@ export class HexMapApp {
             el.innerHTML = '';
             return;
         }
-        el.className = `inspector ${this.ui.inspectorSide === 'left' ? 'left' : ''} ${this.ui.wide ? 'wide' : ''}`;
+        el.className = `inspector ${this.ui.wide ? 'wide' : ''}`;
         el.setAttribute('aria-label', `${LABELS[s.type]}: ${item.title || item.label || 'relação'}`);
         const tabs = this.inspectorTabs(s.type);
         if (!tabs.some(t => t[0] === this.ui.tab) && s.type !== 'relation')
             this.ui.tab = 'content';
         const readOnly = this.ui.presentation || Boolean(this.room && (this.room.role === 'reader' || this.roomState?.state === 'archived'));
         el.innerHTML = `<div class="inspector-header"><div class="entity-label">${LABELS[s.type]}</div>${s.type !== 'relation' ? iconButton('read-focus', 'Leitura em foco', 'book') : ''}${iconButton('inspector-wide', this.ui.wide ? 'Reduzir painel' : 'Ampliar painel', 'expand')}${iconButton('close-inspector', 'Fechar painel (Esc)', 'close')}</div>${tabs.length ? `<div class="inspector-tabs" role="tablist" aria-label="Áreas do item">${tabs.map(([key, label]) => `<button role="tab" id="inspector-tab-${key}" aria-controls="inspector-content" data-action="inspector-tab" data-tab="${key}" aria-selected="${this.ui.tab === key}">${label}</button>`).join('')}</div>` : ''}<div class="inspector-scroll" id="inspector-content" ${tabs.length ? `role="tabpanel" aria-labelledby="inspector-tab-${this.ui.tab}"` : ''}>${s.type === 'relation' ? this.relationInspector(item) : this.ui.tab === 'content' ? (this.ui.editing && !readOnly ? this.contentEditor(item, s.type) : this.contentInspection(item, s.type)) : this.ui.tab === 'fields' ? this.fieldsInspector(item, readOnly) : this.ui.tab === 'appearance' ? this.appearanceInspector(item, s.type, readOnly) : this.relationsInspector(item, s.type)}</div><div class="inspector-footer">${readOnly ? `<span class="note-source">SOMENTE LEITURA</span>${btn('read-focus', 'Ler documento', 'book', 'small')}` : this.ui.editing && this.ui.tab === 'content' ? `${btn('cancel-edit', 'Cancelar', '', 'small secondary')}${btn('apply-content', 'Aplicar ao mapa', 'check', 'primary small')}` : this.ui.tab === 'fields' ? `<span class="note-source">CAMPOS DO CONTEÚDO</span>${btn('apply-fields', 'Salvar campos', 'check', 'primary small')}` : this.ui.tab === 'appearance' ? `${btn('reset-appearance', 'Restaurar padrão', '', 'small quiet')}${btn('apply-appearance', 'Aplicar aparência', 'check', 'primary small')}` : s.type === 'relation' ? `${btn('delete-selected', 'Excluir', 'trash', 'small quiet')}${btn('apply-relation', 'Aplicar relação', 'check', 'primary small')}` : `<span class="note-source">${s.type === 'annotation' ? 'ANOTAÇÃO DO MAPA' : 'MARKDOWN CANÔNICO'}</span><div>${btn('edit-content', 'Editar', 'edit', 'small secondary')}${btn('entity-menu', 'Mais', 'dots', 'small', 'aria-label="Mais ações sobre este item"')}</div>`}</div>`;
+        const restored = this.restoreInspectorDraft();
+        if (restored) el.dataset.draft = 'true'; else delete el.dataset.draft;
         if (this.ui.editing && this.ui.editorMode === 'split')
             this.updateEditorPreview();
     }
@@ -863,6 +855,7 @@ export class HexMapApp {
             return;
         if (this.room)
             void this.saveRoomDraft();
+        this.clearInspectorDraft();
         this.ui.editing = false;
         this.mutate('Editar conteúdo', p => {
             const item = getEntity(p, s.type, s.id);
@@ -949,6 +942,7 @@ export class HexMapApp {
                 }
                 values[key] = value;
             }
+            this.clearInspectorDraft(form);
             this.mutate('Editar campos', p => getEntity(p, s.type, s.id).fields = values);
             this.toast('Campos aplicados ao conteúdo compartilhado.', 'success');
         }
@@ -964,7 +958,7 @@ export class HexMapApp {
         return `<form id="appearance-form" class="field-stack" data-dirty="false">${field('Cor do território', 'color', item.color, 'color')}${check('autoTitle', 'Posicionar título automaticamente', !title, 'A posição acima é preferida. Outras posições só são escolhidas para evitar colisões.')}<div class="field-row">${field('Posição X do título', 'titleX', Math.round(title?.x ?? automatic?.x ?? 0), 'number')}${field('Posição Y do título', 'titleY', Math.round(title?.y ?? automatic?.y ?? 0), 'number')}</div><p class="fine-print">Alt + arraste no título ajusta apenas o título. Arrastar normalmente move todo o território. A membrana visível é uma preferência da leitura, não o agrupamento em si.</p></form>`;
     } const style = visualFor(this.p, item), own = this.v.cellStyles[item.id] || {}, src = imageSource(style.image, this.p); return `<form id="appearance-form" class="field-stack" data-dirty="false"><label><span>Composição da unidade</span><select name="mode">${[['text', 'Somente texto'], ['media-text', 'Imagem ou ícone com texto'], ['background', 'Imagem de fundo com texto'], ['image', 'Somente imagem']].map(([v, l]) => option(v, l, style.mode)).join('')}</select></label>${check('ownColor', 'Usar uma cor própria', Boolean(own.color), 'Sem cor própria, a unidade segue regras visuais ou a cor do grupo.')}${field('Cor própria', 'color', style.color, 'color')}${field('Ícone textual opcional', 'icon', style.icon || '', 'text', 'maxlength="4" placeholder="Ex.: ◎, ↗, §"')}${field('Imagem: referência ou caminho local', 'image', style.image || '', 'text', 'placeholder="assets/imagem.png ou https://…"')}<div>${btn('upload-image', 'Incorporar imagem local', 'image', 'secondary small')}<small class="help-text">PNG, JPEG, WebP ou GIF · até 8 MiB. O arquivo acompanha esta cópia do projeto.</small></div>${src ? `<div class="appearance-preview"><img src="${esc(src)}" alt="Prévia da imagem incorporada"></div>` : safeHttp(style.image) ? '<div class="notice info"><strong>Referência externa</strong>Esta URL foi preservada. O HexMap não carrega a imagem e não faz requisições à rede.</div>' : ''}${field('Texto alternativo da imagem', 'alt', style.alt || item.title)}<p class="fine-print">A aparência pertence à leitura atual. O Markdown não é duplicado nem alterado por esta escolha.</p></form>`; }
     applyAppearance() { const s = this.ui.selection, form = $('#appearance-form'); if (!s || !form)
-        return; const f = new FormData(form); this.mutate('Editar aparência', p => { const item = getEntity(p, s.type, s.id), v = activeView(p); if (s.type === 'annotation') {
+        return; const f = new FormData(form); this.clearInspectorDraft(form); this.mutate('Editar aparência', p => { const item = getEntity(p, s.type, s.id), v = activeView(p); if (s.type === 'annotation') {
         item.width = Number(f.get('width'));
         item.size = Number(f.get('size'));
         item.align = f.get('align');
@@ -986,7 +980,7 @@ export class HexMapApp {
         below = `<div class="mini-section"><h3>Pertencem a este território</h3><div class="member-grid">${members(this.p, item.id).map(n => btn('entity', esc(n.title), '', '', `data-type="hex" data-id="${esc(n.id)}"`)).join('') || '<p class="fine-print">Grupo sem unidades.</p>'}</div></div>`; return `<p class="relationship-caption">Direção, origem e destino são independentes da cor, do grupo e da posição.</p>${rels.map(card).join('') || '<p class="inspect-summary">Nenhuma relação explícita ainda.</p>'}${this.ui.presentation ? '' : btn('connect-from', 'Conectar a partir daqui', 'connect', 'secondary small')}${below}`; }
     relationInspector(r) { const v = this.v, style = v.relationStyles[r.id]?.routing || {}, routing = { ...r.routing, ...style }, effective = effectiveRelationStyle(this.p, r), adj = r.from.type === 'hex' && r.to.type === 'hex' && adjacent(cellPosition(this.p, r.from.id), cellPosition(this.p, r.to.id)) && v.grammar !== 'axes'; return `<div class="relation-endpoints"><button data-action="entity" data-type="${r.from.type}" data-id="${esc(r.from.id)}"><small>ORIGEM · ${r.from.type === 'hex' ? 'UNIDADE' : 'GRUPO'}</small><strong>${esc(relationName(this.p, r.from))}</strong></button>${icon('arrow', 19)}<button data-action="entity" data-type="${r.to.type}" data-id="${esc(r.to.id)}"><small>DESTINO · ${r.to.type === 'hex' ? 'UNIDADE' : 'GRUPO'}</small><strong>${esc(relationName(this.p, r.to))}</strong></button></div>${this.ui.presentation ? `<p class="inspect-summary">${esc(r.label || 'Relação sem rótulo')}</p><p class="fine-print">${effective === 'edge' ? 'Ocupa a borda compartilhada.' : 'Conexão direcional livre.'}</p>` : `<form id="relation-form" class="field-stack" data-dirty="false">${field('Rótulo da relação', 'label', r.label || '')}<label><span>Como apresentar</span><select name="style">${option('curve', 'Curva livre', r.style)}<option value="edge" ${r.style === 'edge' ? 'selected' : ''} ${!adj && r.style !== 'edge' ? 'disabled' : ''}>Borda compartilhada${!adj ? ' · células afastadas' : ''}</option></select></label>${effective === 'edge' ? '<div class="notice info"><strong>Uma borda, duas unidades</strong>Esta ligação ocupa a borda compartilhada. Afastar as células a transforma visualmente em uma relação livre. Controles de curva não se aplicam aqui.</div>' : `${r.style === 'edge' ? '<div class="notice">As unidades deixaram de ser vizinhas. A ligação foi preservada como curva; a intenção de borda reaparece se voltarem a se tocar.</div>' : ''}<label><span>Traçado</span><select name="routingMode">${[['auto', 'Automático · procura um corredor legível'], ['assisted', 'Assistido · ajustar curvatura e avanço'], ['manual', 'Manual · arrastar o ponto de controle']].map(([k, l]) => option(k, l, routing.mode)).join('')}</select></label><label><span>Curvatura lateral <output id="bend-output">${Number(routing.bend ?? .25).toFixed(2)}</output></span><input name="bend" type="range" min="-1.2" max="1.2" step=".02" value="${routing.bend ?? .25}"></label><label><span>Avanço do ponto de controle <output id="advance-output">${Number(routing.advance ?? .35).toFixed(2)}</output></span><input name="advance" type="range" min=".12" max=".75" step=".01" value="${routing.advance ?? .35}"></label><p class="fine-print">Arraste o pequeno quadrado azul no mapa para entrar no modo manual. A curvatura troca o lado; o avanço regula o ângulo de saída e chegada.</p><div class="pill-row">${btn('flip-route', 'Inverter lado', '', 'secondary small')}${btn('auto-route', 'Restaurar automático', '', 'secondary small')}</div>`}<div class="mini-section">${btn('reverse-relation', 'Inverter direção', 'refresh', 'secondary small')}<small class="help-text">A origem torna-se destino. Isso altera o sentido da relação.</small></div></form>`}`; }
     applyRelation() { const r = this.selectedEntity, form = $('#relation-form'); if (!r || !form)
-        return; const f = new FormData(form); this.mutate('Editar relação', p => { const item = getEntity(p, 'relation', r.id); item.label = f.get('label') || ''; item.style = f.get('style'); if (f.has('routingMode')) {
+        return; const f = new FormData(form); this.clearInspectorDraft(form); this.mutate('Editar relação', p => { const item = getEntity(p, 'relation', r.id); item.label = f.get('label') || ''; item.style = f.get('style'); if (f.has('routingMode')) {
         const v = activeView(p), old = v.relationStyles[r.id]?.routing || item.routing;
         v.relationStyles[r.id] = { ...(v.relationStyles[r.id] || {}), routing: { ...old, mode: f.get('routingMode'), bend: Number(f.get('bend')), advance: Number(f.get('advance')) } };
     } }); }
@@ -1003,26 +997,25 @@ export class HexMapApp {
     else
         $('#surface')?.focus({ preventScroll: true }); }
     confirm(title, message, callback, label = 'Confirmar') { this.dialog(title, `<p class="dialog-intro">${esc(message)}</p>`, { kind: 'confirm', eyebrow: 'Decisão explícita', footer: `${btn('close-dialog', 'Cancelar', '', 'secondary')}${btn('confirm-action', label, 'check', 'primary')}` }); this.ui.confirmCallback = callback; }
-    async guardReplacement() { if (!this.store.dirty && !this.editingDirty)
-        return true; return new Promise(resolve => { this.dialog('Preserve o trabalho antes de continuar', `<p class="dialog-intro">Há alterações que ainda não foram salvas no destino do projeto. Abrir outro mapa substituirá este espaço de trabalho.</p><div class="notice">O rascunho do navegador não substitui seu arquivo de projeto. Um backup portátil inclui notas, leituras e imagens incorporadas.</div>${this.editingDirty ? '<p class="fine-print">O formulário aberto também tem conteúdo ainda não aplicado. O backup preservará esse formulário em um arquivo separado, além do mapa já aplicado.</p>' : ''}`, { kind: 'guard', footer: `${btn('close-dialog', 'Continuar editando', '', 'secondary')}${btn('guard-discard', 'Descartar e continuar', '', 'quiet')}${btn('guard-backup', 'Baixar backup e continuar', 'download', 'primary')}` }); this.guardResolve = resolve; }); }
-    downloadDraft() { const form = $('#inspector form[data-dirty=true]'); if (!form)
-        return; const draft = { kind: form.id, selection: this.ui.selection, values: [...new FormData(form).entries()], savedAt: new Date().toISOString() }; fileDownload('hexmap-formulario-nao-aplicado.json', JSON.stringify(draft, null, 2), 'application/json'); }
+    async guardReplacement() { if (!this.store.dirty && !this.hasUnappliedDrafts)
+        return true; return new Promise(resolve => { this.dialog('Preserve o trabalho antes de continuar', `<p class="dialog-intro">Há alterações que ainda não foram salvas no destino do projeto. Abrir outro mapa substituirá este espaço de trabalho.</p><div class="notice">O rascunho do navegador não substitui seu arquivo de projeto. Um backup portátil inclui notas, leituras e imagens incorporadas.</div>${this.hasUnappliedDrafts ? '<p class="fine-print">Há rascunhos de painel ainda não aplicados. O backup do mapa não os incorpora; baixe também o arquivo de rascunhos antes de substituir este espaço.</p>' : ''}`, { kind: 'guard', footer: `${btn('close-dialog', 'Continuar editando', '', 'secondary')}${btn('guard-discard', 'Descartar e continuar', '', 'quiet')}${btn('guard-backup', 'Baixar backup e continuar', 'download', 'primary')}` }); this.guardResolve = resolve; }); }
+    downloadDraft() { this.stashInspectorDraft(); if (!this.formDrafts.size) return; const drafts = [...this.formDrafts.values()].map(draft => ({ ...draft, savedAt: new Date(draft.savedAt).toISOString() })); fileDownload('hexmap-rascunhos-nao-aplicados.json', JSON.stringify({ kind: 'hexmap-form-drafts', version: 1, drafts }, null, 2), 'application/json'); }
     openReader(type = this.ui.selection?.type, id = this.ui.selection?.id) { const item = getEntity(this.p, type, id); if (!item || type === 'relation')
         return; const group = type === 'hex' ? getCluster(this.p, this.p.memberships[id]) : null; const rels = this.p.relations.filter(r => [r.from, r.to].some(ep => ep.type === type && ep.id === id)); const metadata = Object.entries(item.fields || {}).map(([key, value]) => { const def = this.p.fieldDefs.find(d => d.key === key); return `<div class="field-value"><span class="key">${esc(def?.label || key)}</span><div class="value">${def?.type === 'markdown' ? renderMarkdown(String(value ?? ''), this.p) : esc(typeof value === 'object' ? JSON.stringify(value) : typeof value === 'boolean' ? (value ? 'Sim' : 'Não') : value)}</div></div>`; }).join(''); const el = $('#modal'); if (!el.open)
         this.modalOpener = document.activeElement; this.ui.modal = 'reader'; el.className = 'reader-dialog'; el.setAttribute('aria-label', `Leitura: ${item.title}`); el.innerHTML = `<div class="dialog-shell"><header class="reader-top"><span class="eyebrow">${esc(this.p.meta.title)} <span class="muted">/</span> ${SHORT_LABELS[type]}</span><div class="reader-actions">${!this.ui.presentation ? btn('reader-edit', 'Editar', 'edit', 'small secondary', `data-type="${type}" data-id="${esc(id)}"`) : ''}${iconButton('close-dialog', 'Voltar ao mapa (Esc)', 'close')}</div></header><div class="reader-content"><div class="reader-layout"><div class="reader-main"><header class="reader-hero"><div class="eyebrow">${group ? esc(group.title) : type === 'cluster' ? 'Território semântico' : 'Caderno aberto'}</div><h1>${esc(item.title)}</h1>${item.summary || item.description ? `<p class="lede">${esc(item.description || item.summary)}</p>` : ''}<div class="pill-row">${(item.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></header><article class="reader-article">${renderMarkdown(item.body || 'Este documento ainda não tem conteúdo.', this.p)}</article>${rels.length ? `<section class="reader-related"><h2>Continuar por uma relação</h2>${rels.map(r => { const ep = r.from.type === type && r.from.id === id ? r.to : r.from; return `<button data-action="reader-next" data-type="${ep.type}" data-id="${esc(ep.id)}"><span>${esc(r.label || 'relaciona')} ${r.from.id === id ? '→' : '←'}</span><strong>${esc(relationName(this.p, ep))}</strong></button>`; }).join('')}</section>` : ''}</div><aside class="reader-context" aria-label="Contexto do documento"><div class="eyebrow">À margem</div>${metadata || '<p class="fine-print">Nenhum campo adicional.</p>'}<div class="field-value"><span class="key">Fonte</span><span class="value">${esc(item.path || 'Markdown do território / anotação do mapa')}</span></div>${group ? `<div class="field-value"><span class="key">Pertencimento semântico</span><button data-action="reader-next" data-type="cluster" data-id="${esc(group.id)}">${esc(group.title)}</button></div>` : ''}${type === 'cluster' ? `<div class="field-value"><span class="key">Unidades deste território</span>${members(this.p, id).map(n => `<button class="reader-member" data-action="reader-next" data-type="hex" data-id="${esc(n.id)}">${esc(n.title)}</button>`).join('')}</div>` : ''}<div class="fine-print">${esc(this.p.meta.author || 'Autoria não informada')}<br>${esc(this.p.meta.license || 'Licença não informada')}</div></aside></div></div></div>`; if (!el.open)
         el.showModal(); document.body.classList.add('modal-open'); requestAnimationFrame(() => $('button', el)?.focus()); }
-    openSearch(query = '') { this.ui.searchQuery = query; this.ui.searchIndex = 0; this.ui.searchLimit = 40; const el = $('#modal'); if (!el.open)
-        this.modalOpener = document.activeElement; this.ui.modal = 'search'; el.className = 'search-dialog'; el.setAttribute('aria-label', 'Buscar em todo o projeto'); el.innerHTML = `<div class="dialog-shell"><form id="search-form" class="search-head">${icon('search', 24)}<label class="sr-only" for="search-input">Buscar notas, grupos, relações, anotações e campos</label><input id="search-input" type="search" value="${esc(query)}" placeholder="O que você está investigando?" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="true">${iconButton('close-dialog', 'Fechar busca (Esc)', 'close')}</form><div id="search-summary" class="search-summary" aria-live="polite"></div><div id="search-results" class="search-results" role="listbox" aria-label="Resultados em todo o projeto"></div><div class="search-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> navegar &nbsp; <kbd>Enter</kbd> abrir</span><span>Notas · grupos · relações · textos livres</span></div></div>`; if (!el.open)
+    openSearch(query = this.ui.searchQuery || '') { this.stashInspectorDraft({ announce: this.editingDirty }); if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; this.renderInspector(); } this.ui.searchQuery = query; this.ui.searchIndex = 0; this.ui.searchLimit = 40; const el = $('#modal'); if (!el.open)
+        this.modalOpener = document.activeElement; this.ui.modal = 'search'; el.className = 'search-dialog'; el.setAttribute('aria-label', 'Buscar em todo o projeto'); el.innerHTML = `<div class="dialog-shell"><form id="search-form" class="search-head">${icon('search', 24)}<label class="sr-only" for="search-input">Buscar notas, grupos, relações, anotações e campos</label><input id="search-input" type="search" value="${esc(query)}" placeholder="O que você está investigando?" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="true">${iconButton('close-dialog', 'Fechar busca (Esc)', 'close')}</form><div id="search-summary" class="search-summary" aria-live="polite"></div><div id="search-results" class="search-results" role="listbox" aria-label="Resultados em todo o projeto"></div><div class="search-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> navegar &nbsp; <kbd>Enter</kbd> localizar &nbsp; <kbd>⌘/Ctrl Enter</kbd> detalhes</span><span>A busca permanece aberta para comparar resultados</span></div></div>`; if (!el.open)
         el.showModal(); document.body.classList.add('modal-open'); this.renderSearch(); requestAnimationFrame(() => $('#search-input').focus()); }
-    renderSearch() { const results = searchProject(this.p, this.ui.searchQuery); this.searchResults = results; this.ui.searchIndex = clamp(this.ui.searchIndex, 0, Math.max(0, Math.min(results.length, this.ui.searchLimit) - 1)); $('#search-summary').innerHTML = esc(!this.ui.searchQuery ? 'Busca no conteúdo, nas tags e nos campos — com ou sem acentos.' : `${results.length} resultado(s) · mostrando ${Math.min(results.length, this.ui.searchLimit)}`); $('#search-results').innerHTML = results.slice(0, this.ui.searchLimit).map((r, i) => `<button role="option" id="search-result-${i}" data-action="search-result" data-index="${i}" class="search-result ${i === this.ui.searchIndex ? 'is-active' : ''}" aria-selected="${i === this.ui.searchIndex}" tabindex="-1"><span class="result-icon">${icon(r.type === 'hex' ? 'hex' : r.type === 'cluster' ? 'layers' : r.type === 'relation' ? 'connect' : 'text', 21)}</span><span class="result-copy"><strong>${esc(r.title)}</strong><small>${esc(r.context)}</small>${r.snippet ? `<p>${esc(r.snippet)}</p>` : ''}</span><span class="type">${SHORT_LABELS[r.type]}</span></button>`).join('') + (results.length > this.ui.searchLimit ? btn('search-more', `Mostrar mais ${Math.min(40, results.length - this.ui.searchLimit)} resultados`, 'plus', 'search-load-more secondary') : '') + (!results.length ? `<div class="search-empty">${icon(this.ui.searchQuery ? 'search' : 'book', 30)}<p>${this.ui.searchQuery ? 'Nenhum resultado para esta combinação.' : 'Todo o mapa em uma busca.'}</p><small>${this.ui.searchQuery ? 'Tente menos palavras ou procure uma propriedade.' : 'Experimente “autonomia”, “decisões” ou “hipótese”.'}</small></div>` : ''); const input = $('#search-input'); if (results.length)
+    renderSearch() { const results = searchProject(this.p, this.ui.searchQuery); this.searchResults = results; this.ui.searchIndex = clamp(this.ui.searchIndex, 0, Math.max(0, Math.min(results.length, this.ui.searchLimit) - 1)); $('#search-summary').innerHTML = esc(!this.ui.searchQuery ? 'Busca no conteúdo, nas tags e nos campos — com ou sem acentos.' : `${results.length} resultado(s) · mostrando ${Math.min(results.length, this.ui.searchLimit)}`); $('#search-results').innerHTML = results.slice(0, this.ui.searchLimit).map((r, i) => `<button role="option" id="search-result-${i}" data-action="search-result" data-index="${i}" class="search-result ${i === this.ui.searchIndex ? 'is-active' : ''}" aria-selected="${i === this.ui.searchIndex}" tabindex="-1" title="Clique para localizar · duplo clique para abrir detalhes"><span class="result-icon">${icon(r.type === 'hex' ? 'hex' : r.type === 'cluster' ? 'layers' : r.type === 'relation' ? 'connect' : 'text', 21)}</span><span class="result-copy"><strong>${esc(r.title)}</strong><small>${esc(r.context)}</small>${r.snippet ? `<p>${esc(r.snippet)}</p>` : ''}</span><span class="type">${SHORT_LABELS[r.type]}</span></button>`).join('') + (results.length > this.ui.searchLimit ? btn('search-more', `Mostrar mais ${Math.min(40, results.length - this.ui.searchLimit)} resultados`, 'plus', 'search-load-more secondary') : '') + (!results.length ? `<div class="search-empty">${icon(this.ui.searchQuery ? 'search' : 'book', 30)}<p>${this.ui.searchQuery ? 'Nenhum resultado para esta combinação.' : 'Todo o mapa em uma busca.'}</p><small>${this.ui.searchQuery ? 'Tente menos palavras ou procure uma propriedade.' : 'Experimente “autonomia”, “decisões” ou “hipótese”.'}</small></div>` : ''); const input = $('#search-input'); if (results.length)
         input.setAttribute('aria-activedescendant', `search-result-${this.ui.searchIndex}`);
     else
         input.removeAttribute('aria-activedescendant'); }
     moveSearch(delta) { if (!this.searchResults?.length)
         return; let next = clamp(this.ui.searchIndex + delta, 0, this.searchResults.length - 1); if (next >= this.ui.searchLimit)
         this.ui.searchLimit = Math.min(this.searchResults.length, this.ui.searchLimit + 40); this.ui.searchIndex = next; this.renderSearch(); $(`#search-result-${next}`)?.scrollIntoView({ block: 'nearest' }); }
-    openSearchResult(index) { const r = this.searchResults?.[index]; if (!r)
-        return; this.closeDialog(); this.select(r.type, r.id, { focus: true }); requestAnimationFrame(() => $(`[data-entity="${r.type}"][data-id="${CSS.escape(r.id)}"]`)?.focus({ preventScroll: true })); }
+    openSearchResult(index, { inspect = false } = {}) { const r = this.searchResults?.[index]; if (!r)
+        return; this.ui.searchIndex = index; if (inspect) { this.closeDialog(); this.select(r.type, r.id, { focus: true, inspect: true }); requestAnimationFrame(() => $(`[data-entity="${r.type}"][data-id="${CSS.escape(r.id)}"]`)?.focus({ preventScroll: true })); return; } this.select(r.type, r.id, { focus: true }); this.renderSearch(); requestAnimationFrame(() => $('#search-input')?.focus({ preventScroll: true })); }
     openRecovery() { const r = this.recovery; const corrupt = r.kind === 'corrupt'; this.dialog(corrupt ? 'O rascunho precisa de cuidado' : 'Há um mapa esperando por você', corrupt ? `<p class="dialog-intro">O arquivo de recuperação não passou na validação. Nada foi substituído por uma demonstração, e os bytes originais continuam preservados.</p><div class="notice danger">${esc(r.error?.message || 'Estado local inválido.')}</div>${fileAction('recovery-raw', 'Baixar os bytes originais', 'Guarde o arquivo antes de tentar uma recuperação.', 'download')}${r.previous ? fileAction('recovery-previous', 'Restaurar o último rascunho válido', `${esc(r.previous.project.meta.title)} · ${r.previous.project.notes.length} notas.`, 'refresh') : ''}` : `<p class="dialog-intro">Encontramos um rascunho salvo neste navegador. Você decide se ele volta para a superfície de trabalho.</p><div class="source-card"><div class="eyebrow">Rascunho local recuperável</div><h3>${esc(r.project.meta.title)}</h3><p>${r.project.notes.length} unidades · ${r.project.views.length} leitura(s)</p><small>Salvo em ${esc(new Date(r.savedAt).toLocaleString('pt-BR'))}. Uma antiga pasta não é reconectada automaticamente.</small></div>`, { kind: 'recovery', eyebrow: 'Recuperação explícita', footer: `${btn('recovery-discard', 'Descartar rascunho', '', 'quiet')}${!corrupt ? btn('recovery-restore', 'Restaurar mapa', 'refresh', 'primary') : btn('close-dialog', 'Manter arquivo preservado', '', 'secondary')}` }); }
     restoreRecovery(previous = false) { try {
         const r = previous ? this.recovery.previous : this.recovery;
@@ -1048,7 +1041,7 @@ export class HexMapApp {
         this.fail(e);
     } }
     openSessionConflict() { this.dialog('Duas abas, dois rascunhos', `<p class="dialog-intro">A gravação foi pausada. Faça backup de ambos antes de escolher qual versão deve ocupar este navegador.</p>${fileAction('session-backup-other', 'Baixar o rascunho da outra aba', 'Preserva exatamente os bytes recebidos.', 'download')}${fileAction('export-backup', 'Baixar este mapa', 'Uma cópia independente da outra aba.', 'download')}`, { kind: 'session-conflict', footer: `${btn('session-use-other', 'Restaurar a outra versão', '', 'secondary')}${btn('session-keep', 'Manter este mapa', '', 'primary')}` }); }
-    openHelp() { this.dialog('Um mapa, quatro camadas', `<p class="dialog-intro">Organize ideias sem confundir o texto, o pertencimento, a posição e as relações.</p><div class="principles">${[['01', 'Conteúdo', 'Uma nota Markdown é a fonte do texto. As leituras compartilham a mesma nota.'], ['02', 'Pertencimento', 'Um território expressa uma decisão conceitual. Não depende de uma membrana visível.'], ['03', 'Proximidade', 'As coordenadas determinam quais hexágonos se tocam. Encostar não agrupa por padrão.'], ['04', 'Relação', 'Uma seta tem origem, destino e sentido. Ela pode ligar unidades e territórios.']].map(([n, t, b]) => `<section><span class="eyebrow">${n}</span><h3>${t}</h3><p>${b}</p></section>`).join('')}</div><h3 class="section-title">Seu teclado também é uma ferramenta</h3><div class="keyboard-grid">${[['M', 'Mover'], ['C', 'Conectar'], ['H', 'Preparar hexágono'], ['T', 'Preparar texto livre'], ['F', 'Enquadrar o mapa'], ['⌘ / Ctrl K', 'Buscar em todo o projeto'], ['⌘ / Ctrl Z', 'Desfazer'], ['⌘ / Ctrl ⇧ Z', 'Refazer'], ['⌘ / Ctrl S', 'Salvar / exportar'], ['Shift + clique', 'Selecionar várias unidades'], ['G', 'Agrupar a seleção'], ['Alt + setas', 'Mover a seleção um passo'], ['Enter', 'Abrir item ou criar no centro'], ['Setas no canvas', 'Navegar entre unidades'], ['Alt + arrastar título', 'Ajustar o título do território'], ['Esc', 'Cancelar ou voltar']].map(([k, t]) => `<div><kbd>${k}</kbd><span>${t}</span></div>`).join('')}</div><div class="notice info"><strong>Em 3D, mover é primeiro uma prévia.</strong> Confira a origem e o destino antes de confirmar. Escape, perda de foco e troca de ferramenta cancelam a prévia, sem alterar o mapa.</div><p class="fine-print">Arraste o fundo para navegar; use a roda ou dois dedos para aproximar. Em telas pequenas, o 3D enquadra um território de cada vez. O modo 2D mantém todas as operações disponíveis.</p>`, { kind: 'help', eyebrow: 'Guia de trabalho', footer: btn('close-dialog', 'Voltar ao mapa', 'arrow', 'primary') }); }
+    openHelp() { this.dialog('Um mapa, quatro camadas', `<p class="dialog-intro">Organize ideias sem confundir o texto, o pertencimento, a posição e as relações.</p><div class="principles">${[['01', 'Conteúdo', 'Uma nota Markdown é a fonte do texto. As leituras compartilham a mesma nota.'], ['02', 'Pertencimento', 'Um território expressa uma decisão conceitual. Não depende de uma membrana visível.'], ['03', 'Proximidade', 'As coordenadas determinam quais hexágonos se tocam. Encostar não agrupa por padrão.'], ['04', 'Relação', 'Uma seta tem origem, destino e sentido. Ela pode ligar unidades e territórios.']].map(([n, t, b]) => `<section><span class="eyebrow">${n}</span><h3>${t}</h3><p>${b}</p></section>`).join('')}</div><h3 class="section-title">Seu teclado também é uma ferramenta</h3><div class="keyboard-grid">${[['M', 'Mover'], ['C', 'Conectar'], ['H', 'Preparar hexágono'], ['T', 'Preparar texto livre'], ['F', 'Enquadrar o mapa'], ['⌘ / Ctrl K', 'Buscar em todo o projeto'], ['⌘ / Ctrl Z', 'Desfazer'], ['⌘ / Ctrl ⇧ Z', 'Refazer'], ['⌘ / Ctrl S', 'Salvar / exportar'], ['Shift + clique', 'Selecionar várias unidades'], ['G', 'Agrupar a seleção'], ['Alt + setas', 'Mover a seleção um passo'], ['Enter', 'Abrir detalhes do item ou criar no centro'], ['Setas no canvas', 'Navegar entre unidades'], ['Alt + arrastar título', 'Ajustar o título do território'], ['Esc', 'Cancelar ou voltar']].map(([k, t]) => `<div><kbd>${k}</kbd><span>${t}</span></div>`).join('')}</div><div class="notice info"><strong>Em 3D, mover é primeiro uma prévia.</strong> Confira a origem e o destino antes de confirmar. Escape, perda de foco e troca de ferramenta cancelam a prévia, sem alterar o mapa.</div><p class="fine-print">Clique seleciona sem abrir painéis; duplo clique abre detalhes. Arraste o fundo para navegar e use a roda ou dois dedos para aproximar. Em telas pequenas, o 3D enquadra um território de cada vez. O modo 2D mantém todas as operações disponíveis.</p>`, { kind: 'help', eyebrow: 'Guia de trabalho', footer: btn('close-dialog', 'Voltar ao mapa', 'arrow', 'primary') }); }
     openAudit() { const diagnostics = [...validateProject(this.p), ...wikilinkDiagnostics(this.p), ...(this.session?.conflicts || []), ...(this.ui.lastDiagnostics || [])]; const ext = externalImages(this.p); this.dialog('Integridade e referências', `<div class="diagnostic-stats">${[['Unidades', this.p.notes.length], ['Grupos', this.p.clusters.length], ['Relações', this.p.relations.length], ['Leituras', this.p.views.length]].map(([k, v]) => `<div class="diagnostic-stat"><strong>${v}</strong><span>${k}</span></div>`).join('')}</div><div class="notice ${diagnostics.some(d => d.severity === 'error') ? 'danger' : 'info'}"><strong>${diagnostics.some(d => d.severity === 'error') ? 'Há pendências para resolver.' : 'O contrato atual é válido.'}</strong> A validação verifica versões, IDs, destinos, coordenadas, campos estruturais e caminhos. Não substitui a revisão do conteúdo.</div>${diagnostics.length ? `<div class="diagnostic-list">${diagnostics.map(d => `<article class="diagnostic-item"><strong>${esc(d.code)}</strong><p>${esc(d.message)}</p>${d.path ? `<code>${esc(d.path)}</code>` : ''}</article>`).join('')}</div>` : '<p class="fine-print">Nenhum destino ausente ou ambíguo nos wikilinks encontrados.</p>'}<h3 class="section-title">Wikilinks</h3><p class="fine-print">Transformar [[referências]] em relações é uma decisão explícita. Destinos ausentes ou ambíguos são preservados como texto e registrados acima.</p>${this.ui.presentation ? '' : btn('convert-wikilinks', 'Criar relações para destinos inequívocos', 'connect', 'secondary')}<h3 class="section-title">Imagens externas · ${ext.length}</h3><p class="fine-print">Não são baixadas pelo editor, pela importação nem pela publicação. Incorpore uma imagem local para levá-la junto com o projeto.</p>${ext.map(url => `<div class="inspect-path">${esc(url)}</div>`).join('')}<h3 class="section-title">Limites explícitos</h3><p class="fine-print">5.000 notas · 1.000 grupos · 20.000 relações · 2.000 anotações · 40 leituras. Até 2 MiB por nota, 8 MiB por imagem e 64 MiB de conteúdo descompactado por arquivo importado.</p>`, { kind: 'audit', eyebrow: 'Diagnóstico do projeto', footer: `${btn('export-audit', 'Exportar diagnóstico', 'download', 'secondary')}${btn('close-dialog', 'Fechar', '', 'primary')}` }); }
     openProject(tab = 'files') { const folders = typeof window.showDirectoryPicker === 'function'; const sourceNames = { browser: 'Rascunho no navegador', folder: 'Pasta local conectada', bundle: 'Arquivo do projeto aberto', legacy: 'JSON legado importado' }; let body = `<div class="dialog-tabs" role="tablist" aria-label="Projeto"><button data-action="project-tab" data-tab="files" role="tab" aria-selected="${tab === 'files'}">Arquivos</button><button data-action="project-tab" data-tab="meta" role="tab" aria-selected="${tab === 'meta'}">Identidade</button><button data-action="project-tab" data-tab="views" role="tab" aria-selected="${tab === 'views'}">Leituras</button><button data-action="project-tab" data-tab="data" role="tab" aria-selected="${tab === 'data'}">Campos e regras</button></div>`; let footer = ''; if (tab === 'files') {
         body += `<div class="source-card"><div class="eyebrow">Forma de trabalhar</div><h3>${sourceNames[this.source.kind]}</h3><p>${this.source.kind === 'folder' ? `Markdown e arquivos visuais em ${esc(this.source.name)}. Salvar grava nessa pasta; o rascunho continua sendo uma cópia de recuperação.` : this.source.kind === 'bundle' ? 'Você abriu uma cópia editável. As próximas alterações não mudam o original; salve uma nova cópia para mantê-las.' : this.source.kind === 'legacy' ? 'Esta importação é uma cópia no formato atual. Preserve o JSON original e salve uma nova cópia para continuar trabalhando.' : 'Este rascunho só está disponível neste navegador. Salve uma cópia do projeto ou conecte uma pasta para manter seus arquivos.'}</p></div><div class="file-actions">${fileAction('save', 'Salvar projeto', this.source.kind === 'folder' ? 'Gravar Markdown, leituras e manifest, com verificação de conflitos.' : 'Baixar uma cópia editável e preservar o rascunho local.', 'save')}${fileAction('new-project', 'Começar outro mapa', 'Mapa vazio, sistema, jornada, biblioteca ou demonstração.', 'plus')}${fileAction('open-folder', 'Abrir uma pasta editável', folders ? 'Usar notas Markdown e gravar alterações na pasta local.' : 'Este navegador não oferece escrita em diretórios.', 'folder', folders ? 'LOCAL' : 'ALTERNATIVA')}${fileAction('import-folder-copy', 'Importar pasta como cópia', 'Compatível com mais navegadores; a pasta original não será modificada.', 'folder', 'LOCAL')}${this.session ? fileAction('reload-folder', 'Reler a pasta', 'Disponível somente quando o mapa estiver salvo.', 'refresh') + fileAction('disconnect-folder', 'Desconectar pasta', 'O mapa permanece no navegador. Nenhum arquivo é apagado.', 'lock') : fileAction('connect-folder', 'Conectar este mapa a uma pasta', folders ? 'Escolha uma pasta vazia para gravar os arquivos deste mapa.' : 'Sem acesso a diretórios: uma cópia do projeto preserva a mesma estrutura de arquivos.', 'folder')}${fileAction('import-project', 'Abrir arquivo do projeto', 'Validar o arquivo completo antes de substituir este espaço de trabalho.', 'download')}${fileAction('import-markdown', 'Adicionar notas Markdown', 'As notas são adicionadas ao mapa atual, sem frontmatter obrigatório.', 'book')}${fileAction('export-backup', 'Fazer uma cópia de segurança', 'Notas, imagens e leituras em um arquivo editável e completo.', 'shield')}</div>`;
@@ -1244,6 +1237,7 @@ export class HexMapApp {
             try { await this.room.beginEdit([`${kind}:${id}`]); }
             catch (error) { this.fail(error); return; }
         }
+        this.ui.inspectorOpen = true;
         this.ui.editing = true;
         this.ui.editorMode = 'edit';
         this.ui.tab = 'content';
@@ -1447,8 +1441,7 @@ export class HexMapApp {
         return false;
     } }
     async saveProject() { if (this.ui.presentation)
-        return this.toast('Saia da apresentação para salvar alterações.', 'info'); if (this.editingDirty)
-        return this.toast('Aplique ou cancele o formulário antes de salvar o projeto.', 'info', 5000); if (this.session) {
+        return this.toast('Saia da apresentação para salvar alterações.', 'info'); const hadDraft = this.stashInspectorDraft(); if (hadDraft) this.toast('O mapa será salvo sem aplicar o rascunho aberto; ele continua preservado nesta sessão.', 'info', 6000); if (this.session) {
         this.setBusy(true, 'Verificando arquivos e gravando com backup…');
         try {
             const result = await this.session.save(this.p);
@@ -1470,7 +1463,7 @@ export class HexMapApp {
     }
     else
         await this.exportProject('bundle', { mark: true }); }
-    replaceProject(p, source, session = null) { assertProject(p); this.cancelTransient(false); this.ui.selection = null; this.ui.selected = []; this.ui.editing = false; this.ui.tab = 'content'; this.ui.focusGroup = null; this.ui.indexExpanded = new Set(); this.ui.sidebarOpen = false; this.ui.tool = 'move'; this.source = source; this.session = session; this.routeCache.clear(); this.store.replace(p); this.fit(); this.persist(); }
+    replaceProject(p, source, session = null) { assertProject(p); this.cancelTransient(false); this.formDrafts.clear(); this.ui.selection = null; this.ui.selected = []; this.ui.inspectorOpen = false; this.ui.editing = false; this.ui.tab = 'content'; this.ui.focusGroup = null; this.ui.indexExpanded = new Set(); this.ui.sidebarOpen = false; this.ui.tool = 'move'; this.source = source; this.session = session; this.routeCache.clear(); this.store.replace(p); this.fit(); this.persist(); }
     async importFile(file) { if (this.ui.presentation || !file)
         return; try {
         if (file.size > LIMITS.bundleBytes * 1.5)
@@ -1725,18 +1718,16 @@ export class HexMapApp {
         return this.openFolder(); if (key === 'bundle')
         return $('#project-input').click(); if (!await this.guardReplacement())
         return; this.closeDialog(); this.replaceProject(templateProject(key), { kind: 'browser', name: '' }); this.toast(key === 'empty' ? 'Mapa vazio. Escolha uma ferramenta e um lugar para começar.' : 'Ponto de partida criado. Você pode alterar toda a estrutura.', 'success'); }
-    switchView(id) { if (this.editingDirty)
-        return this.toast('Aplique ou cancele o formulário antes de trocar de leitura.', 'info'); if (!this.p.views.some(v => v.id === id))
+    switchView(id) { this.stashInspectorDraft({ announce: this.editingDirty }); if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; this.renderInspector(); } if (!this.p.views.some(v => v.id === id))
         return; this.cancelTransient(false); this.ui.focusGroup = null; if (this.room) { this.roomViewId = id; this.store.project.activeView = id; this.drawAll(); this.room.updatePresence(this.ui.selected, id, this.ui.projection); } else this.mutate('Trocar leitura', p => p.activeView = id); const vp = this.v.viewport; if (vp?.zoom && !(vp.x === 0 && vp.y === 0 && vp.zoom === 1)) {
         this.camera = clone(vp);
         this.renderMap();
     }
     else
         this.fit(); }
-    togglePresentation() { if (this.editingDirty)
-        return this.toast('Aplique ou cancele o formulário antes de apresentar.', 'info'); this.closeDialog(); this.cancelTransient(false); this.ui.presentation = !this.ui.presentation; this.ui.tool = 'move'; this.ui.editing = false; document.body.classList.toggle('presentation', this.ui.presentation); this.drawAll(); requestAnimationFrame(() => this.fit()); this.announce(this.ui.presentation ? 'Apresentação somente leitura. Escape para sair.' : 'Edição disponível novamente.'); }
+    togglePresentation() { this.stashInspectorDraft({ announce: this.editingDirty }); this.ui.inspectorOpen = false; this.ui.editing = false; this.closeDialog(); this.cancelTransient(false); this.ui.presentation = !this.ui.presentation; this.ui.tool = 'move'; this.ui.editing = false; document.body.classList.toggle('presentation', this.ui.presentation); this.drawAll(); requestAnimationFrame(() => this.fit()); this.announce(this.ui.presentation ? 'Apresentação somente leitura. Escape para sair.' : 'Edição disponível novamente.'); }
     deleteSelected() { const s = clone(this.ui.selection); if (!s)
-        return; const item = this.selectedEntity; this.confirm(s.type === 'cluster' ? 'Dissolver este território?' : 'Excluir este item do mapa?', s.type === 'hex' ? `“${item.title}” deixará de aparecer nas leituras. O Markdown da pasta não será apagado automaticamente; as relações com esta unidade serão removidas. A ação pode ser desfeita.` : s.type === 'cluster' ? 'As unidades permanecem no lugar, sem pertencimento. Relações cujo endpoint era o grupo serão removidas. Desfazer restaura tudo.' : 'A ação e suas consequências podem ser desfeitas.', () => { this.ui.editing = false; this.mutate('Excluir item', p => deleteEntity(p, s.type, s.id)); }, s.type === 'cluster' ? 'Dissolver território' : 'Excluir do mapa'); }
+        return; const item = this.selectedEntity; this.confirm(s.type === 'cluster' ? 'Dissolver este território?' : 'Excluir este item do mapa?', s.type === 'hex' ? `“${item.title}” deixará de aparecer nas leituras. O Markdown da pasta não será apagado automaticamente; as relações com esta unidade serão removidas. A ação pode ser desfeita.` : s.type === 'cluster' ? 'As unidades permanecem no lugar, sem pertencimento. Relações cujo endpoint era o grupo serão removidas. Desfazer restaura tudo.' : 'A ação e suas consequências podem ser desfeitas.', () => { this.ui.editing = false; for (const key of [...this.formDrafts.keys()]) if (key.includes(`:${s.type}:${s.id}:`)) this.formDrafts.delete(key); this.mutate('Excluir item', p => deleteEntity(p, s.type, s.id)); }, s.type === 'cluster' ? 'Dissolver território' : 'Excluir do mapa'); }
     async action(action, b, e) {
         try {
             const readActions = new Set(['entity', 'expand-group', 'sidebar-tab', 'sidebar-close', 'collapse-sidebar', 'toggle-sidebar', 'search', 'search-result', 'search-more', 'close-dialog', 'help', 'audit', 'export-audit', 'zoom-in', 'zoom-out', 'fit', 'camera-toggle','camera-left','camera-right','camera-up','camera-down','camera-atlas','camera-table','camera-top','orbit','projection', 'presentation', 'read-focus', 'reader-next', 'close-inspector', 'inspector-wide', 'inspector-tab', 'clear-selection', 'clear-focus', 'publish', 'export-html', 'export-svg', 'export-json', 'export-bundle', 'export-backup', 'tool']);
@@ -1802,20 +1793,24 @@ export class HexMapApp {
                 case 'undo':
                     if (this.room)
                         return this.undoRoom();
-                    if (this.editingDirty)
-                        return this.toast('Aplique ou cancele o formulário antes de desfazer.', 'info');
+                    this.stashInspectorDraft({ announce: this.editingDirty });
+                    if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; }
                     this.store.undo();
                     return;
                 case 'redo':
                     if (this.room)
                         return this.undoRoom();
-                    if (this.editingDirty)
-                        return this.toast('Aplique ou cancele o formulário antes de refazer.', 'info');
+                    this.stashInspectorDraft({ announce: this.editingDirty });
+                    if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; }
                     this.store.redo();
                     return;
-                case 'entity':
+                case 'entity': {
+                    const inInspector = b.closest('#inspector') !== null;
+                    const inSidebar = b.closest('#sidebar') !== null;
+                    const inspect = inInspector || (!e.shiftKey && this.isRepeatActivation(inSidebar ? 'sidebar' : 'control', b.dataset.type, b.dataset.id));
                     this.ui.sidebarOpen = false;
-                    return this.select(b.dataset.type, b.dataset.id, { shift: e.shiftKey, focus: b.closest('#sidebar') !== null });
+                    return this.select(b.dataset.type, b.dataset.id, { shift: e.shiftKey, focus: inSidebar, inspect });
+                }
                 case 'expand-group': {
                     const id = b.dataset.id;
                     this.ui.indexExpanded.has(id) ? this.ui.indexExpanded.delete(id) : this.ui.indexExpanded.add(id);
@@ -1876,8 +1871,8 @@ export class HexMapApp {
                 case 'camera-top': return this.adjustCamera(CAMERA_PRESETS.top,true);
                 case 'orbit': this.cancelTransient(false); this.ui.orbit=!this.ui.orbit; this.ui.tool='move';this.renderTools(); this.renderMap(); this.announce(this.ui.orbit?'Arraste para girar a câmera. R volta a mover unidades.':'Movimento de unidades disponível.'); return;
                 case 'grammar':
-                    if (this.editingDirty)
-                        return this.toast('Aplique o formulário antes de trocar a gramática.', 'info');
+                    this.stashInspectorDraft({ announce: this.editingDirty });
+                    this.ui.inspectorOpen = false; this.ui.editing = false;
                     this.mutate('Trocar gramática visual', p => activeView(p).grammar = b.dataset.grammar);
                     this.ui.focusGroup = null;
                     this.fit();
@@ -1922,16 +1917,15 @@ export class HexMapApp {
                     }
                     return;
                 }
-                case 'close-inspector': return this.clearSelection();
+                case 'close-inspector': return this.closeInspector();
                 case 'inspector-wide':
                     this.ui.wide = !this.ui.wide;
                     this.renderInspector();
                     return;
                 case 'inspector-tab':
-                    if (this.editingDirty)
-                        return this.toast('Aplique ou cancele o formulário antes de mudar de área.', 'info');
-                    this.ui.editing = false;
+                    this.stashInspectorDraft({ announce: this.editingDirty });
                     this.ui.tab = b.dataset.tab;
+                    this.ui.editing = this.ui.tab === 'content' && Boolean(this.ui.selection) && this.formDrafts.has(`${this.v.id}:${this.ui.selection.type}:${this.ui.selection.id}:content:content-form`);
                     this.renderInspector();
                     $(`#inspector-tab-${b.dataset.tab}`)?.focus();
                     return;
@@ -1939,6 +1933,7 @@ export class HexMapApp {
                 case 'cancel-edit':
                     void this.room?.endEdit();
                     void this.discardRoomDraft();
+                    this.clearInspectorDraft();
                     this.ui.editing = false;
                     this.renderInspector();
                     return;
@@ -1958,7 +1953,7 @@ export class HexMapApp {
                 case 'reader-next': return this.openReader(b.dataset.type, b.dataset.id);
                 case 'reader-edit':
                     this.closeDialog();
-                    this.select(b.dataset.type, b.dataset.id);
+                    this.select(b.dataset.type, b.dataset.id, { inspect: true });
                     return this.startContentEditing(b.dataset.type, b.dataset.id);
                 case 'apply-fields': return this.applyFields();
                 case 'apply-appearance': return this.applyAppearance();
@@ -2069,7 +2064,7 @@ export class HexMapApp {
                     this.mutate('Remover regra visual', p => p.visualRules.splice(Number(b.dataset.index), 1));
                     this.openVisualRules();
                     return;
-                case 'search-result': return this.openSearchResult(Number(b.dataset.index));
+                case 'search-result': { const index = Number(b.dataset.index), result = this.searchResults?.[index]; return this.openSearchResult(index, { inspect: Boolean(result && this.isRepeatActivation('search', result.type, result.id)) }); }
                 case 'search-more':
                     this.ui.searchLimit += 40;
                     this.renderSearch();
@@ -2249,8 +2244,6 @@ export class HexMapApp {
         const target = e.target, input = target.matches('input,textarea,select,[contenteditable=true]'), mod = e.ctrlKey || e.metaKey, modal = $('#modal');
         if (mod && e.key.toLowerCase() === 'k') {
             e.preventDefault();
-            if (this.editingDirty)
-                return this.toast('Aplique ou cancele o formulário antes de abrir outro item.', 'info');
             this.openSearch();
             return;
         }
@@ -2267,7 +2260,7 @@ export class HexMapApp {
             }
             if (e.key === 'Enter') {
                 e.preventDefault();
-                this.openSearchResult(this.ui.searchIndex);
+                this.openSearchResult(this.ui.searchIndex, { inspect: mod });
                 return;
             }
         }
@@ -2291,9 +2284,8 @@ export class HexMapApp {
                 this.renderSidebar();
                 return;
             }
-            if (this.ui.editing) {
-                this.ui.editing = false;
-                this.renderInspector();
+            if (this.ui.inspectorOpen) {
+                this.closeInspector();
                 return;
             }
             if (this.ui.selection) {
@@ -2318,8 +2310,8 @@ export class HexMapApp {
             e.preventDefault();
             if (this.room)
                 return this.undoRoom();
-            if (this.editingDirty)
-                return this.toast('Aplique ou cancele o formulário antes de desfazer.', 'info');
+            this.stashInspectorDraft({ announce: this.editingDirty });
+            if (this.ui.inspectorOpen) { this.ui.inspectorOpen = false; this.ui.editing = false; }
             e.shiftKey ? this.store.redo() : this.store.undo();
             return;
         }
@@ -2380,6 +2372,8 @@ export class HexMapApp {
             e.preventDefault();
             if (this.ui.tool === 'connect' && !this.ui.presentation)
                 this.connectClick({ type: entity.dataset.entity, id: entity.dataset.id });
+            else if (e.key === 'Enter' && !e.shiftKey)
+                this.select(entity.dataset.entity, entity.dataset.id, { inspect: true });
             else
                 this.select(entity.dataset.entity, entity.dataset.id, { shift: e.shiftKey });
             return;
@@ -2433,7 +2427,7 @@ export class HexMapApp {
 }
 const app = new HexMapApp().init();
 // A single, documented automation surface. Publications do not contain this API.
-const automationApi = Object.freeze({ version: PUBLIC_VERSION, inspect: () => v2ToCanonical(app.p), validate: () => validateProject(app.p), search: q => searchProject(app.p, q), exportJSON: () => exportJSON(app.p), exportBundle: () => exportBundle(app.p), publish: () => publishHTML(app.p), setMap: map => { if (app.room) throw new HexmapError('ROOM_REPLACE', 'Substituir a sala inteira pela automação não é permitido. Use operações explícitas.'); app.replaceProject(canonicalToV2(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return v2ToCanonical(app.p); }, audit: () => ({ diagnostics: [...validateProject(app.p), ...wikilinkDiagnostics(app.p)], externalImages: externalImages(app.p) }), getState: () => ({ selection: clone(app.ui.selection), selected: [...app.ui.selected], projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: clone(app.source), camera:{...app.camera}, camera3D:{...CAMERA}, graphics:app.graphic?{...app.graphic.info,frames:app.graphic.frameCount}:null, orbit:app.ui.orbit }), compose: operations => { if (app.ui.presentation)
+const automationApi = Object.freeze({ version: PUBLIC_VERSION, inspect: () => v2ToCanonical(app.p), validate: () => validateProject(app.p), search: q => searchProject(app.p, q), exportJSON: () => exportJSON(app.p), exportBundle: () => exportBundle(app.p), publish: () => publishHTML(app.p), setMap: map => { if (app.room) throw new HexmapError('ROOM_REPLACE', 'Substituir a sala inteira pela automação não é permitido. Use operações explícitas.'); app.replaceProject(canonicalToV2(typeof map === 'string' ? JSON.parse(map) : map), { kind: 'browser', name: '' }); return v2ToCanonical(app.p); }, audit: () => ({ diagnostics: [...validateProject(app.p), ...wikilinkDiagnostics(app.p)], externalImages: externalImages(app.p) }), getState: () => ({ selection: clone(app.ui.selection), selected: [...app.ui.selected], inspectorOpen: app.ui.inspectorOpen, projection: app.ui.projection, history: app.store.past.length, dirty: app.store.dirty, pending: Boolean(app.ui.pending), source: clone(app.source), camera:{...app.camera}, camera3D:{...CAMERA}, graphics:app.graphic?{...app.graphic.info,frames:app.graphic.frameCount}:null, orbit:app.ui.orbit }), compose: operations => { if (app.ui.presentation)
             throw new HexmapError('READ_ONLY', 'A apresentação é somente leitura.'); if (app.editingDirty)
             throw new HexmapError('DRAFT_PENDING', 'Aplique ou cancele o formulário.'); return app.mutate('Operações de automação', p => operations.map(op => applyOperation(p, op))); } });
 Object.defineProperty(window, 'hexmap', { value: automationApi, writable: false });
@@ -2442,8 +2436,8 @@ Object.defineProperty(window, 'HexMapStudio', { value: Object.freeze({
     getMap: () => v2ToCanonical(app.p),
     getJson: () => exportJSON(app.p),
     setMap: (input) => automationApi.setMap(input),
-    selectHexagon: id => getNote(app.p, id) ? (app.select('hex', id), true) : false,
-    selectCluster: id => getCluster(app.p, id) ? (app.select('cluster', id), true) : false,
+    selectHexagon: id => getNote(app.p, id) ? (app.select('hex', id, { inspect: true }), true) : false,
+    selectCluster: id => getCluster(app.p, id) ? (app.select('cluster', id, { inspect: true }), true) : false,
     setLayout: type => { const grammar = type === 'free' ? 'territories' : type; if (!Object.hasOwn(GRAMMARS, grammar)) return app.v.grammar; app.mutate('Alterar gramática', p => { activeView(p).grammar = grammar; }); return app.v.grammar; },
     forceThreeContextLossForQA: () => new URLSearchParams(location.search).has('qa') && Boolean(app.graphic?.forceContextLossForQA()),
     fit: () => app.fit(),
