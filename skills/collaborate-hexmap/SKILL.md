@@ -16,6 +16,8 @@ and remote changes never overwrite a local folder automatically.
 
 ## Enter a room
 
+- Call `server_info` when the client needs to discover the public editor,
+  endpoint or room-creation mode instead of assuming a deployment.
 - With an invite, call `join_room` using a distinct, human-readable agent name.
 - When the user asks for a new map, call `create_map` with semantic territories,
   units and relations. Do not manufacture canonical IDs, files or positions.
@@ -24,6 +26,16 @@ and remote changes never overwrite a local folder automatically.
 - Treat the returned `accessKey`, invite and recovery key as secrets. Never put
   them in map content, source control, logs or a response to an unrelated user.
 - Give the recovery key to the responsible human after room creation.
+
+## Discover and share
+
+- Use `list_rooms` to recover the rooms already available to the current
+  identity instead of asking the user to resend identifiers unnecessarily.
+- Use `create_invite` only when the current identity owns the room and the user
+  has asked to share it. Choose `reader` or `editor` from the requested
+  authority; do not silently broaden access.
+- Treat invite URLs as revocable bearer secrets. Return them only to the user
+  who requested the invitation.
 
 ## Read and edit
 

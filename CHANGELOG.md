@@ -2,6 +2,12 @@
 
 ## Não lançado — colaboração pública e agentes
 
+- `collaborate-hexmap` agora documenta as 16 ferramentas públicas, incluindo
+  descoberta do servidor, listagem de salas e criação de convites;
+- `orchestrate-hexmap` passa a escolher explicitamente entre fluxo local,
+  hospedado ou híbrido, com handoff por cópia e sem promessa de sincronização;
+- a validação do pacote confronta o catálogo MCP com a skill colaborativa e
+  instala as cinco skills a partir de um pacote limpo;
 - adicionada colaboração opcional para 5–20 participantes por sala, com
   presença, papéis, convites revogáveis, atividade, exportação por revisão,
   persistência SQLite e recuperação do responsável;

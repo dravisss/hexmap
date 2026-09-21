@@ -45,17 +45,26 @@ the intended change against the current project.
 
 | Intention | Tool |
 |---|---|
+| Discover the public editor, MCP endpoint and creation mode | `server_info` |
 | Learn the model or choose a visual grammar | `get_map_guide` |
 | Create a complete new hosted map | `create_map` |
+| Create an empty room or publish a canonical local project | `create_room` |
 | Fill an invited empty room | `build_room_map` |
+| Join a room from a reader or editor invitation | `join_room` |
+| List rooms already available to one identity | `list_rooms` |
 | Change title/description, units or annotations | `edit_map` |
 | Move one or more units in one reading | `move_units` |
 | Create, assign, detach, edit or dissolve a territory | `organize_territory` |
 | Create, edit or remove a directional relation | `connect_items` |
 | Create/configure readings; style; fields; visual rules | `design_map` |
 | Inspect canonical state | `read_room` |
+| Invite a reader or editor as the room owner | `create_invite` |
 | Inspect accepted authorship | `room_activity` |
 | Unsupported low-level operation | `apply_command` |
+
+`server_info` needs no key. `list_rooms` uses only `accessKey`.
+`create_invite` requires the room owner's identity and returns a bearer URL;
+choose the narrowest role requested and never put the URL into map content.
 
 ## Bounded examples
 

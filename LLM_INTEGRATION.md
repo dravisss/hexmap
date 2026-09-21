@@ -110,9 +110,10 @@ Responsabilidades:
 
 ## Skill 4 — orchestrate-hexmap
 
-Executa o ciclo completo de build, composição, auditoria, renderização e entrega
-portátil. Use quando o agente deve coordenar as três skills anteriores sobre um
-workspace local.
+Escolhe e executa o ciclo completo em modo local, hospedado ou híbrido. No modo
+local coordena build, composição, auditoria, renderização e entrega portátil;
+no hospedado usa `collaborate-hexmap`; no híbrido publica explicitamente uma
+cópia validada e registra qual lado continua canônico. Não pressupõe sync.
 
 ## Skill 5 — collaborate-hexmap
 

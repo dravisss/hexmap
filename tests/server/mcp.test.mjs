@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import WebSocket from 'ws';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
@@ -38,6 +39,13 @@ test('public remote MCP creates, shares and edits a room visible to a browser pa
     'organize_territory', 'connect_items', 'design_map', 'join_room', 'list_rooms', 'read_room', 'apply_command',
     'create_invite', 'room_activity',
   ]));
+  const skillDocumentation = (await Promise.all([
+    '../../skills/collaborate-hexmap/SKILL.md',
+    '../../skills/collaborate-hexmap/references/tool-contract.md',
+    '../../skills/collaborate-hexmap/references/visual-composition.md',
+  ].map(relative => readFile(new URL(relative, import.meta.url), 'utf8')))).join('\n');
+  for (const tool of listed.tools)
+    assert.match(skillDocumentation, new RegExp(`\\b${tool.name}\\b`), `collaborate-hexmap must document ${tool.name}`);
 
   const created = structured(await client.callTool({
     name: 'create_room',

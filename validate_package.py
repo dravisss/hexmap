@@ -66,7 +66,8 @@ skill_expectations = {
     'build-hexmap': ['references/schema-reference.md', 'references/modeling-guide.md', 'scripts/new_map.py', 'scripts/validate_map.py'],
     'compose-hexmap': ['references/layout-grammar.md', 'references/routing-guide.md', 'scripts/layout_map.py', 'scripts/reset_routes.py'],
     'audit-hexmap': ['references/quality-gates.md', 'references/roast-checklist.md', 'scripts/audit_map.py', 'scripts/quick_validate.py'],
-    'orchestrate-hexmap': ['references/handoff-contract.md', 'scripts/run_pipeline.py'],
+    'orchestrate-hexmap': ['references/handoff-contract.md', 'references/collaboration-handoff.md', 'scripts/run_pipeline.py'],
+    'collaborate-hexmap': ['references/tool-contract.md', 'references/visual-composition.md'],
 }
 for skill_name, children in skill_expectations.items():
     skill_root = ROOT / 'skills' / skill_name
@@ -107,6 +108,13 @@ with tempfile.TemporaryDirectory() as temp:
     run(sys.executable, '-m', 'pip', 'install', '--no-deps', '--target', str(site), str(ROOT), cwd=temp_root)
     env = {**os.environ, 'PYTHONPATH': str(site)}
     subprocess.run([sys.executable, '-m', 'hexmap_cli', 'doctor', '--json'], cwd=temp_root, env=env, check=True)
+    installed_skills = temp_root / 'installed-skills'
+    subprocess.run([
+        sys.executable, '-m', 'hexmap_cli', 'skills', 'install',
+        '--target', str(installed_skills), '--json',
+    ], cwd=temp_root, env=env, check=True)
+    installed_names = {path.name for path in installed_skills.iterdir() if (path / 'SKILL.md').exists()}
+    assert installed_names == set(skill_expectations), f'installed skills: expected {set(skill_expectations)}, got {installed_names}'
     optional_modules = []
     if (ROOT / 'hexmap_export.py').exists():
         optional_modules.append('hexmap_export')

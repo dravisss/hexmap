@@ -401,7 +401,10 @@ Valida schema, roda auditoria estrutural, renderiza em Chromium, critica o resul
 
 ### `orchestrate-hexmap`
 
-Executa o ciclo completo de workspace Markdown, composição, render, screenshots, QA e bundle portátil.
+Escolhe entre fluxo local, hospedado ou híbrido e executa o ciclo completo. No
+modo local entrega workspace Markdown, render, screenshots, QA e bundle; no
+modo hospedado coordena o MCP; no híbrido publica uma cópia validada sem
+prometer sincronização bidirecional.
 
 ### `collaborate-hexmap`
 
