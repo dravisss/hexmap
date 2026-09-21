@@ -7,6 +7,23 @@ opcionais do mesmo modelo.
 O editor público está em [hexmap.org-agents.work](https://hexmap.org-agents.work).
 O serviço expõe o MCP remoto em `https://hexmap.org-agents.work/mcp`.
 
+## Em ação
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/showcase/editor-map.png" alt="Editor HexMap em 2D com seis territórios conectados"><br><strong>Mapa vivo.</strong> Hexágonos, territórios e relações numa única superfície.</td>
+    <td width="50%"><img src="assets/showcase/editor-inspector.png" alt="Painel de inspeção de uma unidade de conhecimento"><br><strong>Conteúdo no contexto.</strong> Notas, campos, aparência e relações sem perder o mapa de vista.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/showcase/editor-axes.png" alt="Leitura por eixos X e Y no editor HexMap"><br><strong>Outras leituras.</strong> Reorganize o mesmo conteúdo por territórios, mosaico ou eixos.</td>
+    <td width="50%"><img src="assets/showcase/editor-relations.png" alt="Ferramenta de conexão entre duas unidades no HexMap"><br><strong>Relações explícitas.</strong> Conecte ideias e territórios com rótulos e rotas legíveis.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/showcase/editor-3d.png" alt="Projeção 3D do mesmo mapa HexMap"><br><strong>2D e 3D.</strong> Duas projeções do mesmo mapa canônico.</td>
+    <td width="50%"><img src="assets/showcase/landing.png" alt="Landing do HexMap com demonstração interativa"><br><strong>Comece pelo mapa.</strong> Uma demonstração interativa leva direto ao editor ou a uma cópia compartilhada.</td>
+  </tr>
+</table>
+
 ## Estrutura
 
 ```text
