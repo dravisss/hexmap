@@ -73,10 +73,10 @@ function canonicalView(map, descriptor = null, index = 0) {
 export function canonicalToV2(map) {
   if (map?.format === 'hexmap-studio' && map?.version === 1) return assertProject(clone(map));
   if (!map || !Array.isArray(map.hexagons)) throw new Error('Projeto HexMap canônico inválido.');
-  const p = emptyProject(map.title || 'Atlas sem título');
+  const p = emptyProject(map.title || 'Mapa sem título');
   p.meta = {
     id: map.id || p.meta.id,
-    title: map.title || 'Atlas sem título',
+    title: map.title || 'Mapa sem título',
     description: map.description || '',
     author: map.author || '', license: map.license || '', origin: map.origin || '',
     date: String(map.updatedAt || map.createdAt || new Date().toISOString()).slice(0, 10),
