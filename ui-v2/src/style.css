@@ -810,6 +810,28 @@ button[aria-selected=true] {
 .map-area.is-dragging {
   cursor:grabbing
 }
+.map-area.is-marquee-armed,.map-area.is-selecting {
+  cursor:crosshair
+}
+.marquee-selection-zone {
+  fill:#327FCE;
+  fill-opacity:.045;
+  stroke:#327FCE;
+  stroke-opacity:.9;
+  stroke-width:1.4;
+  stroke-dasharray:6 4;
+  vector-effect:non-scaling-stroke;
+  pointer-events:none
+}
+.marquee-selection-hit {
+  fill:#327FCE;
+  fill-opacity:.10;
+  stroke:#327FCE;
+  stroke-opacity:.72;
+  stroke-width:1.6;
+  vector-effect:non-scaling-stroke;
+  pointer-events:none
+}
 .map-area>canvas,.map-area>.map-svg {
   position:absolute;
   inset:0;
@@ -841,8 +863,8 @@ button[aria-selected=true] {
 }
 .cluster-hit {
   cursor:grab;
-  pointer-events:all;
-  fill:rgba(255,255,255,.001)
+  pointer-events:stroke;
+  fill:none
 }
 .cluster-hit:active {
   cursor:grabbing
@@ -943,8 +965,14 @@ button[aria-selected=true] {
   stroke-dasharray:5 3
 }
 .cluster-heading:focus-visible rect {
-  stroke:#327FCE;
-  stroke-dasharray:4 3
+  stroke:transparent
+}
+.cluster-heading:focus-visible .territory-title {
+  fill:#327FCE
+}
+.cluster-heading:focus-visible path {
+  stroke:#327FCE!important;
+  stroke-width:3!important
 }
 .relation:focus-visible .relation-line {
   stroke:#327FCE;

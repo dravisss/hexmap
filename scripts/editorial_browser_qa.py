@@ -179,6 +179,41 @@ with sync_playwright() as pw:
         p.close()
     run('85-percent tooltip rule preserved', tooltip)
 
+    def marquee_selection():
+        p = newpage()
+        targets = [cell(p, 'division').bounding_box(), cell(p, 'autonomy').bounding_box()]
+        left = min(box['x'] for box in targets) - 72
+        top = min(box['y'] for box in targets) - 72
+        right = max(box['x'] + box['width'] for box in targets) + 18
+        bottom = max(box['y'] + box['height'] for box in targets) + 18
+        assert p.evaluate('(pt)=>document.elementFromPoint(pt.x,pt.y)?.closest?.("[data-entity]")===null', {'x': left, 'y': top}), 'marquee must start on paper, not an entity'
+        before = state(p)['camera'].copy()
+        surface = p.locator('#surface').bounding_box()
+        p.mouse.move(surface['x'] + surface['width']*.48, surface['y'] + surface['height']*.42)
+        p.mouse.down()
+        p.mouse.move(surface['x'] + surface['width']*.55, surface['y'] + surface['height']*.49, steps=6)
+        assert p.locator('.marquee-selection-zone').count() == 0
+        assert p.locator('.cluster-heading:focus-visible').count() == 0
+        p.mouse.up()
+        after = state(p)['camera']
+        assert abs(after['x'] - before['x']) > 10 or abs(after['y'] - before['y']) > 10, (before, after)
+        p.keyboard.down('Space')
+        assert p.locator('#surface').evaluate('e=>e.classList.contains("is-marquee-armed")')
+        p.mouse.move(left, top)
+        p.mouse.down()
+        p.mouse.move(right, bottom, steps=7)
+        assert p.locator('.marquee-selection-zone').count() == 1
+        assert p.locator('.marquee-selection-hit').count() >= 2
+        p.mouse.up()
+        p.keyboard.up('Space')
+        selected = set(state(p)['selected'])
+        assert {'division', 'autonomy'} <= selected, selected
+        assert p.locator('.selection-bar').is_visible()
+        assert not p.locator('#surface').evaluate('e=>e.classList.contains("is-marquee-armed")')
+        snapshot(p, 'marquee-selection')
+        p.close()
+    run('desktop marquee selects multiple units while Space-drag pans without focus artifacts', marquee_selection)
+
     for width, height in [(1440,900),(1280,720),(1024,768),(834,1112),(600,800),(390,844),(320,568),(844,390),(641,360)]:
         def responsive(width=width, height=height):
             p = newpage(width, height, touch=width <= 600)
