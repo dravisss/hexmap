@@ -36,8 +36,8 @@ capturas; o editor e a CLI headless não precisam dela.
 Para testar uma revisão específica sem publicar no PyPI:
 
 ```bash
-git clone https://github.com/dravisss/hexmap-studio hexmap-studio
-cd hexmap-studio
+git clone https://github.com/dravisss/hexmap hexmap
+cd hexmap
 python -m pip install .
 ```
 

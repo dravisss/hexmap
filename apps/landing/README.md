@@ -72,9 +72,7 @@ Na landing hospedada, “Criar uma sala deste mapa” transporta o mapa para o e
 
 ## Código aberto e destino do GitHub
 
-O endereço declarado em `pyproject.toml`, `https://github.com/dravisss/hexmap-studio`, retornou HTTP 404 na verificação pública realizada nesta entrega. Por isso, a página oferece um download funcional do código-fonte em vez de um CTA quebrado. O canal público de contribuições permanece indicado como pendente de confirmação, sem métricas ou comunidade inventadas.
-
-Depois de confirmar um repositório acessível, atualize `repository` e `repositoryPublic` no build. Refaça os testes de links antes de publicar.
+O código está em `https://github.com/dravisss/hexmap`. A landing inclui uma cópia baixável da fonte para uso local; issues e contribuições são recebidas no repositório.
 
 ## Verificação
 

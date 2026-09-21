@@ -33,11 +33,11 @@ classifiers = [
 dependencies = ["jsonschema>=4.18,<5", "PyYAML>=6.0,<7"]
 
 [project.urls]
-Homepage = "https://github.com/dravisss/hexmap-studio"
-Repository = "https://github.com/dravisss/hexmap-studio"
-Documentation = "https://github.com/dravisss/hexmap-studio#readme"
-Issues = "https://github.com/dravisss/hexmap-studio/issues"
-Changelog = "https://github.com/dravisss/hexmap-studio/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/dravisss/hexmap"
+Repository = "https://github.com/dravisss/hexmap"
+Documentation = "https://github.com/dravisss/hexmap#readme"
+Issues = "https://github.com/dravisss/hexmap/issues"
+Changelog = "https://github.com/dravisss/hexmap/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 visual = ["playwright>=1.40"]

@@ -6,6 +6,7 @@ opcionais do mesmo modelo.
 
 O editor público está em [hexmap.org-agents.work](https://hexmap.org-agents.work).
 O serviço expõe o MCP remoto em `https://hexmap.org-agents.work/mcp`.
+O código-fonte está em [github.com/dravisss/hexmap](https://github.com/dravisss/hexmap).
 
 ## Em ação
 
