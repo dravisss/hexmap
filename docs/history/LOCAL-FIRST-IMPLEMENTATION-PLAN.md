@@ -11,6 +11,9 @@ tags:
 
 # HexaMap Studio V10 — Plano local-first
 
+> Plano histórico executado. A arquitetura vigente está em
+> [`../../ARCHITECTURE.md`](../../ARCHITECTURE.md).
+
 ## Resultado pretendido
 
 Transformar o editor autocontido em uma ferramenta geral de mapeamento hexagonal, sem banco, cuja fonte canônica seja uma pasta de Markdown com frontmatter YAML.
@@ -69,4 +72,3 @@ Transformar o editor autocontido em uma ferramenta geral de mapeamento hexagonal
 - a permissão da pasta precisa ser escolhida pelo usuário por exigência do navegador;
 - colaboração simultânea permanece responsabilidade de Git/filesystem;
 - a auditoria visual histórica continua válida para densidade desktop e hierarquia das relações, apesar dos reparos mobile e de navegação.
-

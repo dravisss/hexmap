@@ -13,7 +13,7 @@ guarda layout e relações, e nenhum banco ou backend remoto é requisito.
    `__pycache__`.
 3. Atualize testes e documentação na mesma mudança. Preserve a versão
    `10.1.x` em exemplos e relatórios quando não houver release nova.
-4. Rode `python3 validate_package.py`, `npm test` e os checks focados. Para
+4. Rode `python3 validate_package.py`, `npm test`, `npm run test:docs` e os checks focados. Para
    mudanças de distribuição, rode `python3 scripts/build_release.py` e
    `python3 scripts/check_release.py` em um diretório temporário.
 

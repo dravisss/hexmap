@@ -1,5 +1,5 @@
 include LICENSE README.md SECURITY.md CONTRIBUTING.md CODE_OF_CONDUCT.md CHANGELOG.md VALIDATION.md
-include ARCHITECTURE.md AUDIT_LOOP.md IMPLEMENTATION-PLAN.md LLM_INTEGRATION.md ROUTING.md UNIVERSAL-AGENT-PLATFORM.md WORKSPACE.md
+include ARCHITECTURE.md LLM_INTEGRATION.md ROUTING.md UNIVERSAL-AGENT-PLATFORM.md WORKSPACE.md
 include pyproject.toml package.json
 recursive-include schemas *.json
 recursive-include skills *.md *.py

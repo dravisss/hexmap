@@ -423,40 +423,30 @@ existente, gere um convite de edição na interface e envie o link ao agente.
 
 Leia `LLM_INTEGRATION.md` para o fluxo completo.
 
-## Estrutura do pacote
+## Mapa do repositório
+
+Leia [`ARCHITECTURE.md`](ARCHITECTURE.md) para o fluxo completo e as fontes de
+verdade. A divisão principal é:
 
 ```text
 HexMap/
-├── index.html
-├── preview-inline.html
-├── styles.css
-├── app.js
-├── data.js
-├── hex.js
-├── router.js
-├── markdown.js
-├── schemas/
-│   └── hexmap.schema.json
-├── examples/
-├── assets/
-├── server/
-├── contracts/protocol/
-├── docs/
-├── skills/
-│   ├── build-hexmap/
-│   ├── compose-hexmap/
-│   ├── audit-hexmap/
-│   ├── orchestrate-hexmap/
-│   └── collaborate-hexmap/
-├── hexmap_cli.py
-├── tests/
-├── previews/
-├── ARCHITECTURE.md
-├── ROUTING.md
-├── LLM_INTEGRATION.md
-├── AUDIT_LOOP.md
-└── VALIDATION.md
+├── ui-v2/              fonte da interface atual
+├── server/             colaboração opcional e MCP remoto
+├── schemas/            contrato JSON público
+├── contracts/          compatibilidade, protocolo e limites
+├── skills/             cinco fluxos portáteis para agentes
+├── tests/              núcleo, servidor, browser e carga
+├── deploy/             operação do serviço hospedado
+├── docs/               guias por audiência
+├── qa/ + previews/     evidência, não fonte de runtime
+├── *.py                plataforma, CLI e MCP local
+├── *.js                compatibilidade modular 0.10
+└── index.html           build autocontido gerado de ui-v2/src/
 ```
+
+Os diretórios principais possuem READMEs locais. `production/` e
+`signature-prototype/` são registros do processo que originou a experiência 3D;
+o código corrente vive em `ui-v2/` e `renderers/`.
 
 ## Atalhos
 

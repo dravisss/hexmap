@@ -58,5 +58,5 @@ preservadas em `qa/public-release-d-f/before-fix/` para tornar o reparo auditáv
   suporte e o fallback portátil são documentados sem alegar cobertura inexistente.
 - A preferência do título do cluster acima do contorno ainda possui um caso
   visual imperfeito (“Governança”). É P2 não bloqueante e está especificado em
-  `BACKLOG.md`; não afeta leitura, dados, edição, exportação ou segurança.
-
+  `docs/history/RESOLVED-BACKLOG-2026-09-05.md`; não afeta leitura, dados,
+  edição, exportação ou segurança.

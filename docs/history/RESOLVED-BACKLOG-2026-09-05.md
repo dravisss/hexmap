@@ -6,6 +6,8 @@ updated: 2026-09-05
 
 # Backlog
 
+> Registro histórico concluído. Não representa o backlog atual do produto.
+
 ## Posicionamento preferencial do título de cluster
 
 - Prioridade: P2

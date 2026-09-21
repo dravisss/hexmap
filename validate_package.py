@@ -26,10 +26,14 @@ def require(paths: list[str]) -> None:
 require([
     'index.html', 'preview-inline.html', 'styles.css', 'app.js', 'data.js', 'hex.js', 'renderers/three-view.js', 'three-view.bundle.js', 'three-view.inline.js',
     'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js', 'README.md', 'WORKSPACE.md', 'ARCHITECTURE.md', 'ROUTING.md',
-    'LLM_INTEGRATION.md', 'AUDIT_LOOP.md', 'VALIDATION.md', 'package.json',
+    'LLM_INTEGRATION.md', 'VALIDATION.md', 'package.json',
     'SECURITY.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'CHANGELOG.md', 'MANIFEST.in',
     'docs/INSTALLATION.md', 'docs/PRIVACY.md', 'docs/BROWSER-COMPATIBILITY.md', 'docs/RELEASE.md',
-    'docs/PLATFORM-HARDENING-REQUIREMENTS.md', 'scripts/build_release.py', 'scripts/check_release.py',
+    'docs/PLATFORM-HARDENING-REQUIREMENTS.md', 'scripts/build_release.py', 'scripts/check_release.py', 'scripts/check_docs.py',
+    'contracts/README.md', 'deploy/README.md', 'previews/README.md', 'qa/README.md', 'scripts/README.md',
+    'server/README.md', 'skills/README.md', 'tests/README.md', 'ui-v2/README.md', 'docs/history/README.md',
+    'docs/history/AUDIT-LOOP-V9.md', 'docs/history/LOCAL-FIRST-IMPLEMENTATION-PLAN.md',
+    'docs/history/RESOLVED-BACKLOG-2026-09-05.md',
     'server.py', 'start.sh', 'start.command', 'build_inline.py', 'browser_smoke.py',
     'hexmap_cli.py', 'schemas/hexmap.schema.json',
     'hexmap_platform.py', 'hexmap_mcp.py', 'pyproject.toml', 'LICENSE',
@@ -39,11 +43,13 @@ require([
 ])
 print('PASS package structure')
 
+run(sys.executable, str(ROOT / 'scripts/check_docs.py'))
+
 for script in ['app.js', 'data.js', 'hex.js', 'router.js', 'markdown.js', 'frontmatter.js', 'workspace.js', 'renderers/three-view.js']:
     run('node', '--check', str(ROOT / script))
 print('PASS JavaScript syntax')
 
-for script in ['hexmap_cli.py', 'hexmap_platform.py', 'hexmap_mcp.py', 'certify_harnesses.py', 'build_inline.py', 'browser_smoke.py', 'server.py', 'scripts/build_release.py', 'scripts/check_release.py']:
+for script in ['hexmap_cli.py', 'hexmap_platform.py', 'hexmap_mcp.py', 'certify_harnesses.py', 'build_inline.py', 'browser_smoke.py', 'server.py', 'scripts/build_release.py', 'scripts/check_release.py', 'scripts/check_docs.py']:
     py_compile.compile(str(ROOT / script), doraise=True)
 if (ROOT / 'hexmap_export.py').exists():
     py_compile.compile(str(ROOT / 'hexmap_export.py'), doraise=True)

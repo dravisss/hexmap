@@ -2,6 +2,11 @@
 
 ## Não lançado — colaboração pública e agentes
 
+- reorganizada a navegação do repositório com arquitetura atual, índices locais
+  nos diretórios principais e distinção explícita entre fonte, build, operação,
+  evidência e histórico;
+- adicionada verificação automática de links e pontos de entrada da
+  documentação com `npm run test:docs`;
 - `collaborate-hexmap` agora documenta as 16 ferramentas públicas, incluindo
   descoberta do servidor, listagem de salas e criação de convites;
 - `orchestrate-hexmap` passa a escolher explicitamente entre fluxo local,

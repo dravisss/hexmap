@@ -1,214 +1,219 @@
-# Arquitetura — HexMap Studio 0.10
+# Arquitetura do HexMap Studio
 
-## Princípio
+Este é o ponto de entrada para entender o repositório. O HexMap possui um
+produto local-first, um serviço colaborativo opcional e superfícies para
+agentes. Todos compartilham o mesmo projeto canônico; não existem modelos de
+dados separados para 2D, 3D, servidor ou MCP.
 
-A aplicação possui uma superfície visual simples, mas separa responsabilidades internamente:
+## Modelo mental em 30 segundos
 
 ```text
-CONTENT MODEL
-  hexagons · clusters · relations · annotations · fields
+Pasta Markdown/YAML ou JSON canônico
+                 │
+                 ▼
+       projeto HexMap 1.0.0
+          │             │
+          │             └──────────────┐
+          ▼                            ▼
+ editor local 2D/3D            servidor colaborativo
+   ui-v2/src/                  server/ + SQLite
+          │                            │
+          ▼                            ├── navegador + WebSocket
+ index.html autocontido                └── agentes + MCP remoto
 
-SEMANTICS
-  cluster membership · typed endpoints · content identity
-
-GEOMETRY
-  axial coordinates · physical adjacency · optional hulls · snapping · axes
-
-VIEWS
-  territories · mosaic · axes · named layout projections
-
-ROUTING
-  anchors · candidates · scoring · manual override
-
-RENDERING
-  axes · cluster fields · routes · editorial labels · annotations · cells
-
-INTERACTION
-  drag · grouping · split · merge · connect · drawers
-
-PERSISTENCE
-  Markdown/YAML · folder workspace · layout manifest · portable bundle · localStorage · JSON
-
-AGENT INTERFACE
-  JSON Schema · CLI · Skills
+ CLI/MCP local em Python ───── lê, valida, compõe, renderiza e exporta
 ```
 
-## Módulos
+O modo local funciona sem o servidor. Uma sala hospedada recebe uma cópia
+explícita do projeto e não sincroniza silenciosamente com a pasta original.
 
-### `data.js`
+## Fontes de verdade
 
-Cria o dataset de demonstração V9 e define a paleta inicial.
+| Assunto | Fonte canônica | Observação |
+|---|---|---|
+| Modelo público | `schemas/` e `contracts/` | Compatibilidade e limites estáveis. |
+| Interface atual | `ui-v2/src/` | Fonte editável do editor servido atualmente. |
+| HTML distribuído | `index.html` e `preview-inline.html` | Gerados por `npm run build:inline`; não editar à mão. |
+| Comandos compartilhados | `ui-v2/src/commands.js` | Usados pelo editor e pelo servidor. |
+| Colaboração | `server/` | HTTP, WebSocket, persistência, leases e MCP remoto. |
+| Automação local | `hexmap_platform.py`, `hexmap_cli.py`, `hexmap_mcp.py` | CLI e MCP stdio portáteis. |
+| Skills | `skills/` | Fluxos locais, hospedados e híbridos para agentes. |
+| Operação oficial | `deploy/` e `docs/COLLABORATION-RUNBOOK.md` | Configuração e procedimentos da VPS. |
+| Evidência | `qa/` e `previews/` | Prova de rodadas anteriores; não é fonte de runtime. |
 
-### `hex.js`
+## Superfícies do produto
 
-Responsável por:
+### 1. Editor local-first
 
-- conversão axial ↔ pixel;
-- vizinhos;
-- distância axial;
-- hull;
-- curvas geométricas auxiliares;
-- funções de interseção e bounds.
+`ui-v2/src/` contém a experiência atual. Seus módulos principais são:
 
-### `router.js`
+- `core.js`: entidades, validação e modelo de domínio;
+- `commands.js`: mutações semânticas e efeitos reversíveis;
+- `compat.js`: conversão entre o contrato público e o estado da UI;
+- `files.js`: pasta, bundle e serialização;
+- `app.js`: composição da aplicação e interações;
+- `svg.js` e `webgl.js`: projeções 2D e 3D do mesmo estado;
+- `collab/`: adaptação do editor para salas compartilhadas.
 
-Solver de relações. Não conhece o domínio do mapa; recebe geometria, obstáculos e preferências.
+O build de `ui-v2/scripts/build.mjs` incorpora código, CSS e assets em
+`index.html` e `preview-inline.html` para preservar o uso sem instalação.
 
-### `markdown.js`
+### 2. Núcleo portátil local
 
-Renderer de subset Markdown seguro. Escapa HTML bruto antes de produzir o HTML permitido.
+O núcleo Python oferece operações determinísticas para shell, agentes e
+publicação:
 
-### `frontmatter.js`
+- `hexmap_platform.py`: workspace, composição, validação, render e bundles;
+- `hexmap_cli.py`: envelopes JSON para linha de comando;
+- `hexmap_mcp.py`: MCP stdio local;
+- `hexmap_export.py`: publicação portátil;
+- `migrations/`: migrações versionadas e idempotentes.
 
-Parser e serializer do subconjunto YAML usado por workspaces locais e notas Obsidian. Mantém propriedades desconhecidas como campos customizados.
+Essa superfície continua independente do serviço colaborativo.
 
-### `workspace.js`
+### 3. Serviço colaborativo
 
-Projeta uma pasta de Markdown no modelo visual, separa conteúdo de layout, mantém múltiplas views sobre um corpus, diagnostica IDs/fontes, grava com File System Access API e produz bundles portáteis sem banco.
+`server/` hospeda salas compartilhadas sobre Fastify e SQLite:
 
-### `app.js`
+- `app.js`: rotas HTTP, WebSocket, segurança e montagem do MCP;
+- `rooms/service.js`: autoridade, revisões, comandos e snapshots;
+- `rooms/leases.js`: reservas temporárias para movimentos concorrentes;
+- `storage/`: schema e conexão SQLite;
+- `protocol.js`: mensagens WebSocket fechadas e versionadas;
+- `mcp.js`, `mcp-map.js` e `mcp-edit.js`: ferramentas semânticas para agentes;
+- `admin.js`: diagnóstico, grants, backup e restauração.
 
-Orquestra estado, renderização, drawers, interações, persistência, importação e exportação.
+O servidor usa `ui-v2/src/core.js` e `ui-v2/src/commands.js`; assim, pessoas e
+agentes passam pela mesma validação de domínio.
 
-### `schemas/hexmap.schema.json`
+### 4. Compatibilidade 0.10
 
-Contrato canônico para arquivos de mapa.
+Os módulos JavaScript na raiz (`app.js`, `workspace.js`, `router.js`, `hex.js`,
+`markdown.js`, `frontmatter.js` e `data.js`) preservam a superfície modular,
+testes e artefatos da linhagem 0.10. Eles não são a fonte da interface visual
+atual. Alterações de produto devem começar em `ui-v2/src/`; mudanças no contrato
+ou compatibilidade podem exigir ajustes nas duas superfícies.
 
-### `hexmap_cli.py`
+`renderers/three-view.js` é a fonte do adapter Three.js compatível. Os arquivos
+`three-view.bundle.js` e `three-view.inline.js` são derivados pelo build 3D.
 
-Operações determinísticas para agentes e automação.
+## Fluxos de dados
 
-## Modelo de dados
+### Local
 
-### Hexágono
-
-É a unidade canônica de conteúdo e posição:
-
-```json
-{
-  "id": "autonomy",
-  "title": "Autonomia",
-  "summary": "Capacidade localizada de decidir.",
-  "bodyMarkdown": "## Autonomia\n\n...",
-  "tags": ["trabalho", "poder"],
-  "fields": {"status": "em-analise"},
-  "visual": {
-    "mode": "icon",
-    "image": {
-      "src": "assets/icons/autonomy.svg",
-      "fit": "contain",
-      "position": "50% 38%",
-      "overlay": 0.25
-    }
-  },
-  "q": -5,
-  "r": -1,
-  "clusterId": "work",
-  "axisPosition": {"x": 0.2, "y": 0.37}
-}
+```text
+notas/*.md + hexmap.yaml
+            │
+            ├── conteúdo canônico
+            ▼
+.hexmap/map.json + .hexmap/views/*.json
+            │
+            └── posição, relações e aparência
 ```
 
-### Cluster
+O editor deve detectar conflitos externos e nunca apagar Markdown
+automaticamente. O bundle portátil representa os mesmos arquivos quando o
+navegador não pode abrir uma pasta.
 
-O contorno não armazena uma forma fixa. Ele é derivado dos membros.
+### Hospedado
 
-```json
-{
-  "id": "work",
-  "title": "Organização do trabalho",
-  "description": "...",
-  "bodyMarkdown": "...",
-  "tags": [],
-  "fields": {},
-  "color": "#bf7448",
-  "label": {
-    "mode": "auto",
-    "offsetX": 0,
-    "offsetY": 0
-  }
-}
+```text
+sessão + membership + projeto + revisão
+                 │
+       comando com expectedRevision
+                 │
+     validação + lease + persistência
+                 │
+     broadcast para pessoas e agentes
 ```
 
-### Relação
+`accessKey`, convites e chaves de recuperação são segredos. A sala mantém
+revisões confirmadas; prévias de movimento são efêmeras.
 
-```json
-{
-  "id": "r1",
-  "source": "work",
-  "target": "gov",
-  "label": "estrutura",
-  "routing": {
-    "mode": "auto",
-    "offset": {
-      "along": 0,
-      "perpendicular": 0.2
-    },
-    "waypoints": [],
-    "locked": false
-  }
-}
+### Híbrido
+
+```text
+projeto local validado ── publicação explícita ──► nova sala
+projeto local          ◄── exportação explícita ── snapshot da sala
 ```
 
-### Anotação
+Não há sincronização bidirecional automática.
 
-```json
-{
-  "id": "annotation-1",
-  "type": "text",
-  "x": 880,
-  "y": 220,
-  "width": 360,
-  "title": "Hipótese",
-  "bodyMarkdown": "## Hipótese\n\n...",
-  "style": {
-    "variant": "editorial",
-    "fontSize": 18,
-    "align": "left"
-  }
-}
+## Onde fazer cada mudança
+
+| Intenção | Comece em | Valide com |
+|---|---|---|
+| Interface, interação ou 2D/3D | `ui-v2/src/` | `npm test`, browser smoke e QA visual |
+| Entidade ou comando semântico | `ui-v2/src/core.js`, `commands.js` | testes de compatibilidade e colaboração |
+| Formato público | `schemas/`, `contracts/`, `migrations/` | CLI, round-trip e política fail-closed |
+| Workspace/CLI/MCP local | `hexmap_platform.py`, `hexmap_cli.py`, `hexmap_mcp.py` | testes Python e certificação de harnesses |
+| Sala, concorrência ou MCP remoto | `server/` | `npm run test:server` e fluxo de dois clientes |
+| Deploy ou backup | `deploy/` | runbook, health checks e restauração |
+| Skill de agente | `skills/` | skill validator, pacote limpo e teste do catálogo MCP |
+| Documentação | `README.md`, `docs/` e README do diretório | `python3 scripts/check_docs.py` |
+
+## Diretórios
+
+```text
+assets/                 assets incorporados ou distribuídos
+contracts/              contratos públicos e protocolo versionado
+deploy/                 unidades de serviço, proxy e backup
+docs/                   guias de uso, operação e colaboração
+examples/               mapas e workspace mínimos
+harnesses/              certificação de clientes de agentes
+migrations/             migrações do contrato local
+previews/               evidência visual gerada
+production/             histórico do discovery e direção 3D
+qa/                     relatórios e contraprovas de releases
+renderers/              fonte do adapter Three.js compatível
+schemas/                JSON Schemas públicos
+scripts/                build, release e verificações do repositório
+server/                 serviço colaborativo opcional
+signature-prototype/    protótipo histórico ainda reproduzível
+skills/                 cinco Agent Skills portáteis
+tests/                  testes unitários, servidor, browser e carga
+ui-v2/                  fonte da interface atual
 ```
 
-## Transformações topológicas
+Cada diretório operacional principal possui seu próprio `README.md`. Para
+documentação por audiência, consulte [`docs/README.md`](docs/README.md).
 
-### Split
+## Artefatos e histórico
 
-Quando um hexágono deixa de ser contíguo ao componente principal:
+- `index.html`, `preview-inline.html`, `three-view.bundle.js` e
+  `three-view.inline.js` são artefatos versionados porque fazem parte da
+  distribuição sem build.
+- `previews/` e `qa/` guardam evidência observável. Não derive arquitetura nova
+  apenas de uma captura ou relatório antigo.
+- `production/` e `signature-prototype/` registram a exploração que originou o
+  renderer 3D; a implementação atual vive em `ui-v2/` e `renderers/`.
+- `_incoming/`, `build/`, `dist/`, `node_modules/` e `*.egg-info/` são áreas
+  locais ou geradas e não fazem parte da arquitetura publicada.
+- `docs/history/` guarda auditoria, plano de implementação e backlog concluídos;
+  esses arquivos não são roadmaps ativos.
 
-1. a adjacency axial é recalculada;
-2. componentes conectados são detectados;
-3. o cluster original mantém um componente;
-4. componentes adicionais podem virar novos clusters;
-5. uma célula isolada pode ficar sem cluster.
+## Invariantes
 
-### Merge
+1. Markdown/YAML e o contrato 1.0.0 permanecem legíveis fora do aplicativo.
+2. 2D e 3D são projeções do mesmo estado.
+3. Posição, pertencimento, relação, conteúdo e aparência são decisões distintas.
+4. O servidor colaborativo é opcional; falhas nele não impedem o modo local.
+5. Escritas compartilhadas exigem autoridade, revisão atual e validação completa.
+6. Publicação local↔hospedada é sempre uma cópia explícita.
+7. Artefato gerado, teste verde ou HTTP 200 não substituem aceite visual e
+   operacional proporcional ao risco.
 
-Quando células ou honeycombs passam a compartilhar adjacency:
+## Comandos essenciais
 
-1. os componentes são detectados;
-2. clusters envolvidos são combinados;
-3. uma nova identidade é criada quando a recombinação é estrutural;
-4. relações externas são remapeadas;
-5. relações internas redundantes são removidas.
-
-### Agrupamento por campo
-
-A operação usa um campo ou a primeira tag como chave, cria clusters e compacta cada grupo numa região do canvas.
-
-## Public API
-
-Disponível no browser:
-
-```js
-HexMapStudio.version
-HexMapStudio.getMap()
-HexMapStudio.getJson()
-HexMapStudio.setMap(map)
-HexMapStudio.selectHexagon(id)
-HexMapStudio.selectCluster(id)
-HexMapStudio.setLayout('free' | 'axes')
-HexMapStudio.fit()
-HexMapStudio.reset()
-HexMapStudio.routingReport()
+```bash
+npm test
+npm run test:server
+python3 validate_package.py
+python3 scripts/check_docs.py
+npm run build:inline
 ```
 
-Essa API é útil para testes, automação e integrações com LLMs ou hosts externos.
+Os comandos de instalação, release e operação estão em
+[`docs/INSTALLATION.md`](docs/INSTALLATION.md),
+[`docs/RELEASE.md`](docs/RELEASE.md) e
+[`docs/COLLABORATION-RUNBOOK.md`](docs/COLLABORATION-RUNBOOK.md).

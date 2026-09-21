@@ -1,5 +1,8 @@
 # Auditoria crítica da V9 — cinco ciclos
 
+> Registro histórico da V9. Para os gates atuais, consulte
+> [`../../VALIDATION.md`](../../VALIDATION.md) e [`../../qa/README.md`](../../qa/README.md).
+
 O fluxo utilizado foi:
 
 ```text
