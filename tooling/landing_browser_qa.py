@@ -259,7 +259,7 @@ def main():
             if args.references:
                 refs=[]
                 refpage=context.new_page()
-                for index,url in enumerate(['https://kinopio.club/','https://obsidian.md/canvas','https://www.tldraw.com/','https://github.com/dravisss/hexmap-studio']):
+                for index,url in enumerate(['https://kinopio.club/','https://obsidian.md/canvas','https://www.tldraw.com/','https://github.com/dravisss/hexmap']):
                     record={'url':url}
                     try:
                         response=refpage.goto(url,wait_until='domcontentloaded',timeout=20000)
