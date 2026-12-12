@@ -41,8 +41,8 @@ function add(file) {
 }
 
 const entry = add(path.join(root, 'apps/landing/main.js'));
-const repository = 'https://github.com/dravisss/hexmap-studio';
-const config = {repository, repositoryPublic:false};
+const repository = 'https://github.com/dravisss/hexmap';
+const config = {repository, repositoryPublic:true};
 const js = `(()=>{'use strict';const process={env:{}};globalThis.__HEXMAP_LANDING_CONFIG__=${JSON.stringify(config)};const modules={${[...modules].map(([id,source])=>`${JSON.stringify(id)}:(module,exports,require)=>{\n${source}\n}`).join(',\n')}};const cache={};function require(id){if(cache[id])return cache[id].exports;if(!modules[id])throw Error('Módulo não incluído: '+id);const module={exports:{}};cache[id]=module;modules[id](module,module.exports,require);return module.exports;}require(${JSON.stringify(entry)});})();`;
 let html = read('apps/landing/index.html');
 html = html.replace('<!-- LANDING_STYLE -->', () => `<style>${(MAP_CSS.replace('font:500 18px Georgia,serif;', 'font-family:Georgia,serif;font-weight:500;')+'\n'+read('apps/landing/styles.css')).replace(/<\/style/gi,'<\\/style')}</style>`)
