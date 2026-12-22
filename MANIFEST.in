@@ -14,3 +14,5 @@ prune tests
 exclude .DS_Store
 global-exclude __pycache__
 global-exclude *.py[cod]
+
+include artifacts/web/editor.html artifacts/web/landing.html artifacts/web/hexmap-source.zip
