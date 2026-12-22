@@ -82,3 +82,16 @@ test('embedded images survive canonical JSON conversion and binary workspace fil
   assert.equal(fromWorkspace.views[0].cellStyles.autonomy.alt, 'Pixel de teste');
   assert.equal(fromWorkspace.assets['assets/pixel.png'].data, before.assets['assets/pixel.png'].data);
 });
+
+test('canonical folders check interrupted writes before reading their manifest', async () => {
+  const {readProjectFiles} = await import('../apps/studio/src/files.js');
+  const files = canonicalProjectFiles(canonicalDemo());
+  const setStatus = status => files.set('.hexmap/transaction.json',
+    new TextEncoder().encode(JSON.stringify({status})));
+  setStatus('pending');
+  assert.throws(() => readProjectFiles(files), {code: 'INTERRUPTED_TRANSACTION'});
+  for (const status of ['complete', 'rolled-back']) {
+    setStatus(status);
+    assert.doesNotThrow(() => readProjectFiles(files));
+  }
+});

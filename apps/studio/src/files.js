@@ -84,15 +84,15 @@ catch {
     throw new HexmapError('JSON', `${label}: não foi possível ler o JSON. O original não foi alterado.`);
 } }
 export function readProjectFiles(files, { title = 'Biblioteca local' } = {}) {
-    if (files.has('hexmap.yaml') || files.has('.hexmap/map.json'))
-        return readCanonicalProjectFiles(files);
-    /* A folder without a canonical manifest falls through to the V2 corpus reader. */
     validateFileSet(files);
     if (files.has('.hexmap/transaction.json')) {
         const journal = parseJSONSafe(text(files.get('.hexmap/transaction.json')));
         if (journal.status !== 'complete' && journal.status !== 'rolled-back')
             throw new HexmapError('INTERRUPTED_TRANSACTION', 'Há uma gravação interrompida nesta pasta. Recupere a transação antes de abrir o mapa.', [{ code: 'INTERRUPTED_TRANSACTION', severity: 'error', path: '.hexmap/transaction.json', message: 'A pasta contém um diário de gravação pendente.' }]);
     }
+    if (files.has('hexmap.yaml') || files.has('.hexmap/map.json'))
+        return readCanonicalProjectFiles(files);
+    /* A folder without a canonical manifest falls through to the V2 corpus reader. */
     const config = files.has('hexmap.yaml') ? yamlDocument(text(files.get('hexmap.yaml'))).value : null;
     if (config && (config.format !== FORMAT || config.version !== VERSION))
         throw new HexmapError('VERSION', `Configuração incompatível (${config.version}). Nenhum arquivo foi modificado.`);
