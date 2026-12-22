@@ -151,6 +151,13 @@ test('creator grant, room import and invite redemption are restricted and idempo
 
   const editor = await inviteEditor(app, creator, first.room.roomId);
   assert.equal(editor.membership.role, 'editor');
+  assert.equal(editor.invite.maxRedemptions, 1);
+  const secondRedemption = await app.inject({
+    method: 'POST', url: '/api/v1/invites/redeem', headers: { origin: ORIGIN },
+    payload: { invite: editor.invite.token, displayName: 'Outro participante' },
+  });
+  assert.equal(secondRedemption.statusCode, 409);
+  assert.equal(secondRedemption.json().error.code, 'INVITE_EXHAUSTED');
   const rooms = await app.inject({ method: 'GET', url: '/api/v1/rooms', headers: { cookie: editor.cookie } });
   assert.equal(rooms.json().rooms[0].roomId, first.room.roomId);
 });

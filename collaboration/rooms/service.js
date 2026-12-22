@@ -258,7 +258,7 @@ export class RoomService {
         return membership;
     }
 
-    createInvite({ roomId, principalId, role = 'editor', ttlMs = 7 * 24 * 60 * 60 * 1000, maxRedemptions = 50 }) {
+    createInvite({ roomId, principalId, role = 'editor', ttlMs = 7 * 24 * 60 * 60 * 1000, maxRedemptions = 1 }) {
         this.requireMembership(roomId, principalId, ['owner']);
         if (!['reader', 'editor'].includes(role))
             fail('INVITE_ROLE', 'O convite precisa permitir leitura ou edição.');

@@ -32,7 +32,7 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir /tmp/hexmap-wheel dist/*.tar.gz
       - uses: actions/upload-artifact@v7
         with:
-          name: hexmap-release-${{ github.ref_name }}
+          name: hexmap-release-${{ github.sha }}
           path: dist/
           if-no-files-found: error
       # Deliberately no PyPI/GitHub publish step: publication requires a
