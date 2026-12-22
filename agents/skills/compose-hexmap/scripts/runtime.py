@@ -15,6 +15,8 @@ def run(*arguments: str) -> int:
         for directory in [candidate, *candidate.parents]:
             cli = directory / "local/hexmap/cli.py"
             if cli.exists():
-                return subprocess.call([sys.executable, str(cli), *arguments])
+                env = os.environ.copy()
+                env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(cli.parents[1]), env.get("PYTHONPATH"))))
+                return subprocess.call([sys.executable, "-m", "hexmap.cli", *arguments], env=env)
     raise SystemExit("HEXMAP_WORKSPACE_INVALID: install hexmap-studio or set HEXMAP_HOME")
 

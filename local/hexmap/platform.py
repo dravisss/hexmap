@@ -525,7 +525,7 @@ def render_project(map_data: dict[str, Any], output: Path | str, asset_root: Pat
     template = template_path.read_text(encoding="utf-8")
     payload = json.dumps(rendered_map, ensure_ascii=False).replace("</", "<\\/")
     bootstrap = f'<script>window.addEventListener("load",()=>HexMapStudio.setMap({payload}));</script>'
-    rendered = template.replace("</body>", bootstrap + "</body>")
+    rendered = (bootstrap + "</body>").join(template.rsplit("</body>", 1))
     target = Path(output).resolve(); atomic_text(target, rendered); return target
 
 
@@ -712,7 +712,10 @@ def import_bundle(bundle_path: Path | str, directory: Path | str, *, dry_run: bo
 
 
 def install_skills(target: Path | str, *, force: bool = False) -> list[Path]:
-    source = project_root() / "skills"; destination = Path(target).expanduser().resolve(); destination.mkdir(parents=True, exist_ok=True)
+    root = project_root()
+    source = root / "agents/skills" if (root / "agents/skills").is_dir() else root / "skills"
+    destination = Path(target).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
     artifacts = []
     for skill in sorted(path for path in source.iterdir() if path.is_dir() and (path / "SKILL.md").exists()):
         output = destination / skill.name

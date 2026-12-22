@@ -169,7 +169,7 @@ def schema_errors(data: dict[str, Any]) -> list[str]:
         import jsonschema
     except ImportError:
         return ["jsonschema não está instalado; rode apenas o audit estrutural"]
-    schema = read_json(project_root() / "shared/schemas/hexmap.schema.json")
+    schema = read_json(SCHEMA_PATH)
     validator = jsonschema.Draft202012Validator(schema)
     errors = []
     for error in sorted(validator.iter_errors(data), key=lambda e: list(e.path)):

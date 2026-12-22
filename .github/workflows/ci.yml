@@ -32,6 +32,12 @@ jobs:
       - run: npm run build:web
       - name: Install runtime dependencies
         run: python -m pip install .
+      - name: Validate installed CLI outside the source tree
+        shell: bash
+        run: |
+          example="$PWD/examples/minimal-map.json"
+          cd "$RUNNER_TEMP"
+          hexmap validate "$example"
       - name: JavaScript tests
         run: npm test
       - name: Python tests

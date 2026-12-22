@@ -62,7 +62,7 @@ class PlatformTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             output = render_project(data, Path(temp) / "preview.html")
             text = output.read_text(encoding="utf-8")
-            self.assertIn("HexMapStudio.setMap", text)
+            self.assertEqual(text.count('window.addEventListener("load",()=>HexMapStudio.setMap('), 1)
             self.assertIn("exemplo-local-first", text)
 
     def test_mcp_lists_and_calls_tools(self):
