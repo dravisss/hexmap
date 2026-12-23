@@ -1,3 +1,4 @@
+import { creationAddress } from "./creation-address.js";
 import { canvasPage, canvasRoutes } from './canvas.js';
 import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
@@ -92,7 +93,7 @@ export async function createServer(options = {}) {
     }
 
     function creationFingerprint(request) {
-        return createHash('sha256').update(`${config.rateLimitSecret}:${request.ip}`, 'utf8').digest('hex');
+        return createHash('sha256').update(`${config.rateLimitSecret}:${creationAddress(request, options.creationProxies)}`, 'utf8').digest('hex');
     }
 
     function roomConnections(roomId) {
@@ -247,7 +248,7 @@ export async function createServer(options = {}) {
     });
     for (const route of ['/', '/landing.html'])
         app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', landingCsp).send(landingHtml));
-    app.get('/hexmap-source.zip', async (_request, reply) => reply.type('application/zip').header('content-disposition', 'attachment; filename="hexmap-source.zip"').header('cache-control', 'public, max-age=300').send(readFileSync(resolve(webDirectory, 'hexmap-source.zip'))));
+    app.get('/hexmap-source.zip', async (_request, reply) => reply.type('application/zip').header('content-disposition', 'attachment; filename="hexmap-source.zip"').header('cache-control', 'no-store').send(readFileSync(resolve(webDirectory, 'hexmap-source.zip'))));
     const editorRoutes = ['/app', '/app/', '/index.html', '/preview-inline.html', '/salas', '/salas/nova', '/entrar', '/acesso'];
     for (const route of editorRoutes)
         app.get(route, async (_request, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(hostedHtml));

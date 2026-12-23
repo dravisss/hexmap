@@ -87,3 +87,7 @@ Rollback de código requer schema compatível. Restaurar banco é recuperação 
 - disco abaixo de 20%: pausar criação de salas, preservar exportação e liberar espaço fora do banco; não apagar log/recibos silenciosamente.
 - corrupção: isolar o arquivo, restaurar em caminho novo, verificar integridade e somente então promover.
 - certificado ou WebSocket: conferir DNS, proxy existente e upgrade; não expor a porta 3100 publicamente.
+
+### Cota de criação no Coolify
+
+A imagem resolve `HEXMAP_CREATION_PROXY=coolify-proxy` ao iniciar. Só os endereços privados resolvidos podem encaminhar o IP para a cota de criação. O último salto em X-Forwarded-For deve vir da rede da Cloudflare para que CF-Connecting-IP seja considerado. Revise as faixas de [IPv4](https://www.cloudflare.com/ips-v4) e [IPv6](https://www.cloudflare.com/ips-v6) em `collaboration/creation-address.js` quando o provedor atualizar a lista. Sem proxy conhecido, vale o endereço da conexão. O limite continua sendo cinco criações por hora por endereço, inclusive para agentes que compartilham a mesma saída de rede.

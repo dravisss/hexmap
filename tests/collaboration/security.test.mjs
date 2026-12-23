@@ -75,3 +75,19 @@ test('protocol rejects unknown properties and oversized or malformed frames', ()
     error => error.code === 'PAYLOAD_TOO_LARGE',
   );
 });
+
+test('creation quotas separate clients without accepting arbitrary forwarded addresses', async () => {
+  const {creationAddress} = await import('../../collaboration/creation-address.js');
+  const proxy = '10.0.1.3';
+  const trusted = new Set([proxy]);
+  const address = (remoteAddress, forwarded, client) => creationAddress({
+    ip:remoteAddress, socket:{remoteAddress},
+    headers:{'x-forwarded-for':forwarded, 'cf-connecting-ip':client},
+  }, trusted);
+  assert.equal(address('192.0.2.1','104.16.0.2','203.0.113.1'), '192.0.2.1');
+  assert.equal(address(proxy,'104.16.0.2, 192.0.2.1','203.0.113.1'), '192.0.2.1');
+  assert.equal(address(proxy,'104.16.0.2','203.0.113.1'), '203.0.113.1');
+  assert.equal(address(proxy,'104.16.0.2','203.0.113.2'), '203.0.113.2');
+  assert.equal(address(proxy,'2606:4700::1','2001:db8::2'), '2001:db8::2');
+  assert.equal(address(proxy,undefined,'203.0.113.2'), proxy);
+});

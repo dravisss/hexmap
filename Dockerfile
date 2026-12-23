@@ -15,6 +15,7 @@ RUN npm run build:web \
 
 FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
+    HEXMAP_CREATION_PROXY=coolify-proxy \
     HEXMAP_HOST=0.0.0.0 \
     HEXMAP_PORT=3100 \
     HEXMAP_DATABASE=/var/lib/hexmap/hexmap.sqlite

@@ -1,3 +1,4 @@
+import { creationProxies } from "./creation-address.js";
 import { createServer } from './app.js';
 
 const host = process.env.HEXMAP_HOST || '127.0.0.1';
@@ -13,6 +14,7 @@ const app = await createServer({
     secureCookies: productionOrigin.startsWith('https://'),
     publicRoomCreation,
     trustProxy: ['127.0.0.1', '::1'],
+    creationProxies: await creationProxies(process.env.HEXMAP_CREATION_PROXY),
     rateLimitSecret: process.env.HEXMAP_RATE_LIMIT_SECRET,
     logger: true,
 });

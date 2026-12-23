@@ -1,0 +1,37 @@
+import { BlockList, isIP } from 'node:net';
+import { lookup } from 'node:dns/promises';
+
+// Published edge ranges from https://www.cloudflare.com/ips-v4 and /ips-v6.
+// Used only for creation quotas. Never use these headers for room access.
+const edges = new BlockList();
+for (const range of [
+    '173.245.48.0/20','103.21.244.0/22','103.22.200.0/22','103.31.4.0/22',
+    '141.101.64.0/18','108.162.192.0/18','190.93.240.0/20','188.114.96.0/20',
+    '197.234.240.0/22','198.41.128.0/17','162.158.0.0/15','104.16.0.0/13',
+    '104.24.0.0/14','172.64.0.0/13','131.0.72.0/22','2400:cb00::/32',
+    '2606:4700::/32','2803:f800::/32','2405:b500::/32','2405:8100::/32',
+    '2a06:98c0::/29','2c0f:f248::/32',
+]) {
+    const [ip, prefix] = range.split('/');
+    edges.addSubnet(ip, Number(prefix), isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+}
+
+export async function creationProxies(name) {
+    if (!name) return new Set();
+    try {
+        const hosts = await lookup(name, {all:true});
+        return new Set(hosts.map(item => item.address).filter(ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd])/i.test(ip)));
+    } catch {
+        return new Set();
+    }
+}
+
+export function creationAddress(request, proxies) {
+    if (!proxies?.has(request.socket.remoteAddress)) return request.ip;
+    // Traefik appends the immediate peer on the right. Ignore earlier hops.
+    const peer = request.headers['x-forwarded-for']?.split(',').at(-1).trim();
+    if (!isIP(peer)) return request.ip;
+    const client = request.headers['cf-connecting-ip'];
+    if (isIP(client) && edges.check(peer, isIP(peer) === 6 ? 'ipv6' : 'ipv4')) return client;
+    return peer;
+}
