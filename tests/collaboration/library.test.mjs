@@ -1,3 +1,5 @@
+import WebSocket from 'ws';
+import {once} from 'node:events';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash, randomBytes} from 'node:crypto';
@@ -89,6 +91,20 @@ test('ChatGPT library survives chat, session expiry, OAuth rotation and process 
         payload:JSON.stringify({key,path:'/api/v1/rooms/'+roomId})});
     assert.equal((await load(created._meta.hexmap.key)).statusCode,401);
     assert.equal((await load(reopened._meta.hexmap.key)).json().role,'owner');
+    // Earlier messages remain mounted when another conversation reopens the map.
+    const sockets=[];
+    try {
+        for (let i=0;i<3;i++) {
+            const widget=await rpc(next,'open_canvas',{roomId});
+            const ws=new WebSocket(address.replace('http:', 'ws:')+'/canvas/'+roomId+'/ws');
+            sockets.push(ws);
+            await once(ws,'open');
+            const reply=once(ws,'message',{signal:AbortSignal.timeout(3000)});
+            ws.send(widget._meta.hexmap.key);
+            ws.send(JSON.stringify({type:'hello',protocolVersion:1,roomEpoch:null,lastRevision:0}));
+            assert.equal(JSON.parse((await reply)[0]).type,'welcome');
+        }
+    } finally { for(const ws of sockets) ws.terminate(); }
     const edit=await rpc(next,'edit_map',{roomId,expectedRevision:0,operations:[{type:'update_unit',unitId:'n-rio',title:'Rio vivo'}]});
     assert.ok(!edit.isError,edit.structuredContent.error?.code);
     assert.equal((await rpc(next,'read_room',{roomId})).structuredContent.project.notes[0].title,'Rio vivo');

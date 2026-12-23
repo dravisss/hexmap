@@ -158,12 +158,13 @@ ${prior?'<p>Este navegador já tem uma biblioteca. Só continue nela se for sua.
         const ticket=get('import',data?.ticket);
         if (!ticket || typeof data.file!=='string') return invalid(res,'expired',403);
         const match=/^Sala: (room_[\w-]+)\s+Chave de recuperação: ([\w-]{43})\s*$/u.exec(data.file);
-        if (!match) return invalid(res,'invalid_file');
-        const [,id,key]=match;
+        const key=match?.[2] ?? data.file.trim();
+        if (!/^[\w-]{43}$/.test(key)) return invalid(res,'invalid_file');
         return db.transaction(()=>{
-            const row=db.prepare(`SELECT r.owner_principal_id AS owner FROM rooms r JOIN recovery_keys k ON k.room_id=r.id
-                WHERE r.id=? AND r.deleted_at IS NULL AND k.revoked_at IS NULL AND k.token_hash=?`).get(id,secretHash(key));
-            if (!row) fail('INVALID_FILE','Arquivo inválido ou desatualizado.',403);
+            const row=db.prepare(`SELECT r.id,r.owner_principal_id AS owner FROM rooms r JOIN recovery_keys k ON k.room_id=r.id
+                WHERE r.deleted_at IS NULL AND k.revoked_at IS NULL AND k.token_hash=?`).get(secretHash(key));
+            const id=row?.id;
+            if (!row || (match && match[1]!==id)) fail('INVALID_FILE','Arquivo inválido ou desatualizado.',403);
             const existing=db.prepare('SELECT account FROM library_maps WHERE room=? AND owner=?').get(id,row.owner);
             if (existing && existing.account!==ticket.account) fail('ALREADY_LINKED','Mapa já vinculado a outra biblioteca.',409);
             if (!existing) {

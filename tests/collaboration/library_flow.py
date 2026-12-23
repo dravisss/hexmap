@@ -55,7 +55,7 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
                 page.goto(f'http://127.0.0.1:{host.server_port}/')
             page.evaluate("""([html,result])=>{
                 const f=document.createElement('iframe');
-                f.setAttribute('sandbox','allow-scripts allow-forms allow-downloads');
+                f.setAttribute('sandbox','allow-scripts allow-forms');
                 f.width=600;f.height=520;
                 window.onmessage=e=>{
                     if(e.source!==f.contentWindow)return;
@@ -85,6 +85,13 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
         f.get_by_role('button',name='Bosque',exact=False).click()
         finish(f)
         print('Library search and open OK')
+        f=library()
+        f.get_by_text('Vincular mapa antigo…').click()
+        f.get_by_label('Chave de recuperação').fill(legacy['recoveryKey'])
+        f.get_by_role('button', name='Vincular à minha biblioteca').click()
+        finish(f)
+        assert len(call('list_rooms')['structuredContent']['rooms'])==1
+        print('Sandbox import without downloads OK')
         browser.close()
     finally:
         server.terminate()

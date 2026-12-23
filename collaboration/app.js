@@ -457,7 +457,9 @@ export async function createServer(options = {}) {
         const connectionId = opaqueId('connection');
         const roomSet = roomConnections(roomId);
         const identityConnections = [...roomSet].filter(item => item.membership.principalId === initialMembership.principalId).length;
-        if (roomSet.size >= 40 || identityConnections >= 2) {
+        // ChatGPT can keep several canvases alive in the same conversation.
+        const identityLimit = canvas ? 8 : 2;
+        if (roomSet.size >= 40 || identityConnections >= identityLimit) {
             send(socket, errorMessage(new ServiceError('ROOM_FULL', 'O limite de conexões desta sala foi atingido.', 409)));
             socket.close(4409, 'ROOM_FULL');
             return;

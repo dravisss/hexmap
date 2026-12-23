@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fail } from './errors.js';
 
-const URI = 'ui://hexmap/canvas-v4.html';
+const URI = 'ui://hexmap/canvas-v5.html';
 const MIME = 'text/html;profile=mcp-app';
 export const canvasTool = {
     ui: { resourceUri: URI, visibility:['model','app'] },
@@ -21,7 +21,7 @@ export function registerCanvas(server, html, origin) {
         'openai/widgetCSP': { connect_domains: connectDomains, resource_domains: [] },
         'openai/widgetDescription': 'Mapa editável ao vivo. Dois cliques no papel criam uma ideia. Dois cliques numa ideia abrem a nota.',
     };
-    for (const uri of [URI,'ui://hexmap/canvas-v3.html']) server.registerResource('HexMap', uri, { mimeType: MIME, description: 'Editor colaborativo HexMap', _meta: meta },
+    for (const uri of [URI,'ui://hexmap/canvas-v4.html','ui://hexmap/canvas-v3.html']) server.registerResource('HexMap', uri, { mimeType: MIME, description: 'Editor colaborativo HexMap', _meta: meta },
         () => ({ contents: [{ uri, mimeType: MIME, text: html, _meta: meta }] }));
 }
 

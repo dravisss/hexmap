@@ -42,8 +42,8 @@ function canvasClient(origin) {
         if (showing||grant) return;
         showing=true;
         start.className='library';
-        start.innerHTML='<section><h1>Meus mapas</h1><input type="search" aria-label="Buscar mapas" placeholder="Buscar pelo título"><p></p><div></div><button type="button">Vincular mapa antigo…</button><input hidden type="file" accept=".txt"></section>';
-        const [search,file]=start.querySelectorAll('input');
+        start.innerHTML='<section><h1>Meus mapas</h1><input type="search" aria-label="Buscar mapas" placeholder="Buscar pelo título"><p></p><div></div><button type="button">Vincular mapa antigo…</button><aside hidden><input type="file" accept=".txt"><p>Se o download estiver bloqueado, copie a chave em Guardar acesso e cole só aqui. Nunca a envie na conversa.</p><input type="password" autocomplete="off" aria-label="Chave de recuperação" placeholder="Chave de recuperação"><button type="button">Vincular à minha biblioteca</button></aside></section>';
+        const [search,file,key]=start.querySelectorAll('input');
         const rows=start.querySelector('div'), info=start.querySelector('p');
         function draw() {
             rows.replaceChildren();
@@ -63,19 +63,28 @@ function canvasClient(origin) {
         draw();
         start.querySelector('button:not(.row)').onclick=()=>{
             info.textContent='No mapa antigo, use Guardar acesso → Baixar chave. Escolha o arquivo para vincular o original e permitir que o ChatGPT o edite.';
-            file.hidden=false;
+            start.querySelector('aside').hidden=false;
         };
         file.onchange=async()=>{
             const selected=file.files[0];
             if(!selected||selected.size>1024) return;
+            await link(await selected.text());
+            file.value='';
+        };
+        start.querySelector('aside button').onclick=()=>{
+            const value=key.value.trim();
+            key.value='';
+            if (value) link(value);
+        };
+        async function link(value) {
             try {
                 const res=await fetch(origin+'/canvas/import',{method:'POST',credentials:'omit',redirect:'error',
-                    body:JSON.stringify({ticket:importKey,file:await selected.text()})});
+                    body:JSON.stringify({ticket:importKey,file:value})});
                 if(!res.ok) throw new Error();
                 const data=await res.json();
                 info.textContent='Mapa vinculado.';
                 openMap(data.roomId);
-            } catch { info.textContent='Não foi possível vincular. Confira o arquivo e peça para listar seus mapas novamente.'; }
+            } catch { info.textContent='Não foi possível vincular. Confira os dados e peça para listar seus mapas novamente.'; }
         };
     }
     const receive = meta => {
