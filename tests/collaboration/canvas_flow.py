@@ -139,24 +139,25 @@ def run(browser):
     print('Reopened without code')
 
 
-with TemporaryDirectory() as directory, sync_playwright() as pw:
-    server = None
-    if not origin:
-        with socket.socket() as sock:
-            sock.bind(('127.0.0.1',0))
-            port = sock.getsockname()[1]
-        server = subprocess.Popen(['node', 'tests/collaboration/browser-fixture.mjs',
-                                   directory+'/db.sqlite', str(port), 'public'], stdout=subprocess.PIPE)
-        origin = json.loads(server.stdout.readline())['origin']
-    try:
-        client = pw.request.new_context()
-        browser = pw.chromium.launch(executable_path=chrome)
-        for endpoint in ['/mcp', '/mcp/chatgpt']:
-            print(endpoint)
-            run(browser)
-        browser.close()
-        client.dispose()
-    finally:
-        if server:
-            server.terminate()
-            server.wait()
+if __name__ == '__main__':
+    with TemporaryDirectory() as directory, sync_playwright() as pw:
+        server = None
+        if not origin:
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1',0))
+                port = sock.getsockname()[1]
+            server = subprocess.Popen(['node', 'tests/collaboration/browser-fixture.mjs',
+                                       directory+'/db.sqlite', str(port), 'public'], stdout=subprocess.PIPE)
+            origin = json.loads(server.stdout.readline())['origin']
+        try:
+            client = pw.request.new_context()
+            browser = pw.chromium.launch(executable_path=chrome)
+            for endpoint in ['/mcp', '/mcp/chatgpt']:
+                print(endpoint)
+                run(browser)
+            browser.close()
+            client.dispose()
+        finally:
+            if server:
+                server.terminate()
+                server.wait()

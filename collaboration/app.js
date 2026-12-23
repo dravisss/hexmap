@@ -254,7 +254,7 @@ export async function createServer(options = {}) {
     app.addHook('onSend', async (_request, reply, payload) => {
         reply.header('content-security-policy', reply.getHeader('content-security-policy') || hostedCsp);
         reply.header('x-content-type-options', 'nosniff');
-        reply.header('referrer-policy', 'no-referrer');
+        reply.header('referrer-policy', _request.routeOptions.url === '/oauth/authorize' ? 'same-origin' : 'no-referrer');
         reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
         reply.header('x-frame-options', 'DENY');
         if (config.secureCookies)
