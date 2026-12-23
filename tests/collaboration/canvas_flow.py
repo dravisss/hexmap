@@ -47,6 +47,9 @@ def run(browser):
                    territories=[dict(key='agua', title='Ciclo da água', units=[
                        dict(key='chuva', title='Chuva'), dict(key='rios', title='Rios')])])
     access = {k: created['structuredContent'][k] for k in ('roomId', 'accessKey')}
+    # Some hosts forward only text content to the agent on later turns.
+    from_text = json.loads(created['content'][0]['text'])
+    assert all(from_text[k] == v for k,v in access.items())
     grant = created['_meta']['hexmap']
     for field in ['key', 'recoveryKey']:
         assert grant[field] not in json.dumps([created['content'], created['structuredContent']])
@@ -85,6 +88,7 @@ def run(browser):
         frame = page.frames[-1]
         page.set_default_timeout(15000)
         expect(frame.locator('#canvas-start')).to_have_count(0)
+        expect(frame.locator('#status')).to_contain_text('Salvo', timeout=15000)
         expect(frame.locator('.hex-unit').first).to_be_visible()
         return frame
 

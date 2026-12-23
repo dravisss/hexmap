@@ -516,24 +516,30 @@ export class HexMapApp {
             this.ui.drag = data;
             return;
         }
-        data.roomLease = true;
-        data.leasePromise = this.room.beginEdit(ids.map(id => `note:${id}`)).then(() => {
-            data.leaseAcquired = true;
-            if (this.ui.drag === data && data.moved)
-                this.publishDragPreview(data);
-            return true;
-        }).catch(error => {
-            data.leaseError = error;
-            if (error.code !== 'EDIT_CANCELLED') {
-                if (this.ui.drag === data) {
-                    this.ui.drag = null;
-                    this.pointers.delete(e.pointerId);
-                    this.renderMap();
+        // A quick activation needs no server lock. A held pointer still
+        // announces intent to collaborators, even before it starts moving.
+        data.lockDrag = () => {
+            if (this.ui.drag !== data || data.roomLease) return;
+            data.roomLease = true;
+            data.leasePromise = this.room.beginEdit(ids.map(id => `note:${id}`)).then(() => {
+                data.leaseAcquired = true;
+                if (this.ui.drag === data && data.moved)
+                    this.publishDragPreview(data);
+                return true;
+            }).catch(error => {
+                data.leaseError = error;
+                if (error.code !== 'EDIT_CANCELLED') {
+                    if (this.ui.drag === data) {
+                        this.ui.drag = null;
+                        this.pointers.delete(e.pointerId);
+                        this.renderMap();
+                    }
+                    this.fail(error);
                 }
-                this.fail(error);
-            }
-            return false;
-        });
+                return false;
+            });
+        };
+        setTimeout(data.lockDrag, 160);
     } this.ui.drag = data; }
     pointerMove(e) { const pointer = this.pointers.get(e.pointerId); if (pointer) {
         pointer.x = e.clientX;
@@ -554,6 +560,7 @@ export class HexMapApp {
             d.linking = true;
             return;
         }
+        d.lockDrag?.();
         d.moved = true; if (d.kind === 'locked') { if (!d.lockWarned) { d.lockWarned = true; this.toast(`“${d.lock.displayName}” está editando esta ideia.`, 'info'); } return; } if(d.kind==='orbit'){setCamera3D({yaw:d.camera3D.yaw+(e.clientX-d.startX)*.005,tilt:d.camera3D.tilt-(e.clientY-d.startY)*.004});const pt=project3D(d.pivot),size=this.dimensions();this.camera.x=size.width/2-pt.x*this.camera.zoom;this.camera.y=size.height/2-pt.y*this.camera.zoom;this.scheduleMapRender();return;} d.currentWorld = this.worldAt(e.clientX, e.clientY, d.baseZ||0); if (d.kind === 'click' && !d.clickEntity) {
         d.kind = 'pan';
     } if (d.kind === 'marquee') {

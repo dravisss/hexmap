@@ -240,8 +240,8 @@ export function createRemoteMcpServer({
         const data = {ok:true,roomId,revision,role:'editor',actorId:agent.membership.actorId,
             accessKey:agent.session.token, title:project.meta.title,
             map:{units:project.notes.length,territories:project.clusters.length,relations:project.relations.length},
-            next:'O mapa está na conversa. Use read_room antes de editar. Não exiba a chave do agente.'};
-        return { ...output(data, 'Mapa criado na conversa.'), _meta:{hexmap:{...grant,recoveryKey:created.recoveryKey}} };
+            next:'Canvas aberto. Preserve roomId e accessKey para esta conversa. Chame read_room com ambos agora e antes de cada edição, inclusive quando a pessoa editar o canvas. Nunca exiba credenciais.'};
+        return { ...output(data), _meta:{hexmap:{...grant,recoveryKey:created.recoveryKey}} };
     })();
 
     const submitRoomCommand = async ({ accessKey, roomId, expectedRevision, command, operationId }) => {
