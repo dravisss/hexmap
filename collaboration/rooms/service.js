@@ -98,13 +98,14 @@ export class RoomService {
         return transaction();
     }
 
-    sessionByToken(token, { touch = true, canvasRoom } = {}) {
+    sessionByToken(token, { touch = true, canvasRoom, chat } = {}) {
         if (!token)
             return null;
         const now = this.now();
         const row = this.db.prepare(`SELECT s.*, p.display_name, p.can_create_rooms, p.state AS principal_state
                                      FROM sessions s JOIN principals p ON p.id = s.principal_id
-                                     WHERE s.token_hash = ?`).get(canvasRoom ? 'canvas:'+secretHash(canvasRoom+':'+token) : secretHash(token));
+                                     WHERE s.token_hash = ?`).get(chat ? 'chat:'+secretHash(JSON.stringify([chat,token]))
+                                         : canvasRoom ? 'canvas:'+secretHash(canvasRoom+':'+token) : secretHash(token));
         if (!row || row.revoked_at || row.principal_state !== 'active'
             || row.absolute_expires_at <= iso(now) || row.inactive_expires_at <= iso(now))
             return null;

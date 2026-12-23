@@ -207,6 +207,7 @@ export async function createServer(options = {}) {
                 rooms,
                 leases,
                 canvas: widget,
+                conversation: request.body?.params?._meta?.['openai/session'],
                 inlineCreation: url === '/mcp/chatgpt',
                 origin,
                 publicRoomCreation: config.publicRoomCreation,

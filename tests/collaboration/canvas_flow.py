@@ -15,6 +15,8 @@ chrome = next((p for p in ['/Applications/Google Chrome.app/Contents/MacOS/Googl
 
 
 def rpc(method, **params):
+    if method == 'tools/call' and endpoint == '/mcp':
+        params.setdefault('_meta', {'openai/session':'test-conversation'})
     data = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=params)).encode()
     response = client.post(origin+endpoint, data=data, headers={
         'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
@@ -51,6 +53,10 @@ def run(browser):
     from_text = json.loads(created['content'][0]['text'])
     assert all(from_text[k] == v for k,v in access.items())
     grant = created['_meta']['hexmap']
+    if endpoint == '/mcp':
+        assert access['accessKey'].startswith('ctx_')
+        other = rpc('tools/call',name='read_room',arguments=access,_meta={'openai/session':'different'})
+        assert other.get('isError')
     for field in ['key', 'recoveryKey']:
         assert grant[field] not in json.dumps([created['content'], created['structuredContent']])
     print('MCP resource and creation OK')
@@ -76,6 +82,7 @@ def run(browser):
             f.setAttribute('sandbox','allow-scripts allow-forms allow-downloads');
             f.width=840;f.height=520;
             window.onmessage=e=>{
+                if(e.data.method==='ui/update-model-context') window.attached=e.data.params;
                 if(e.source!==f.contentWindow)return;
                 const reply=msg=>e.source.postMessage({jsonrpc:'2.0',...msg},'*');
                 if(e.data.method==='ui/initialize') reply({id:e.data.id,result:{
@@ -101,6 +108,9 @@ def run(browser):
     read = lambda: call('read_room', **access)['structuredContent']
     state = read()
     assert 'Nascente' in json.dumps(state)
+    context = json.dumps(page.evaluate('window.attached'))
+    assert access['roomId'] in context and access['accessKey'] in context
+    assert grant['key'] not in context and grant['recoveryKey'] not in context
     print('Browser → MCP',state['revision'])
     page.keyboard.press('Escape')
     surface = f.locator('#surface')

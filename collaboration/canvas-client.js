@@ -23,6 +23,20 @@ function canvasClient(origin) {
         grant = value;
         resolve(value.roomId);
     };
+    // Publish only the agent reference. Never expose the owner session,
+    // recovery material or map text in a composer attachment.
+    let lastRevision = -1, serial = 0;
+    function updateContext() {
+        const room = editor?.room;
+        if (!grant?.agentRef || !room || room.state !== 'ready' || room.revision === lastRevision) return;
+        lastRevision = room.revision;
+        const modelContent = 'HexMap · mapa aberto nesta conversa. Para ler ou editar, use read_room com estes parâmetros, sem exibi-los: '+
+            JSON.stringify({roomId:grant.roomId,accessKey:grant.agentRef})+
+            '. Revisão no canvas: '+lastRevision+'. Use edit_map para alterar o mesmo mapa.';
+        try { window.openai?.setWidgetState?.({modelContent}); } catch { /* portable bridge below */ }
+        send('ui/update-model-context',{content:[{type:'text',text:modelContent,
+            _meta:{'openai/group':{title:'HexMap'}}}]},'hexmap-context-'+(++serial));
+    }
     const context = ctx => {
         if (ctx?.displayMode==='inline') send('ui/notifications/size-changed',{height:520});
     };
@@ -70,7 +84,10 @@ function canvasClient(origin) {
                     bar.append(backup);
                 }
             };
+            const renderStatus = app.renderStatus.bind(app);
+            app.renderStatus = () => { renderStatus(); updateContext(); };
             await app.connectRoom(id);
+            updateContext();
             start.remove();
             addEventListener('pagehide',()=>app.room?.close(),{once:true});
         },

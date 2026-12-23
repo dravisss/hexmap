@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { applyCommand, applySimpleMovement, mutationEffects } from '../apps/studio/src/commands.js';
 import { emptyProject } from '../apps/studio/src/core.js';
-import { opaqueId } from './auth/tokens.js';
+import { opaqueId, secretHash } from './auth/tokens.js';
 import { connectItems, designMap, editMap, mapGuide, organizeTerritory } from './mcp-edit.js';
 import { buildProjectFromMap } from './mcp-map.js';
 
@@ -153,8 +153,8 @@ function inviteToken(value) {
     }
 }
 
-function requireSession(rooms, accessKey) {
-    const session = rooms.sessionByToken(accessKey);
+function lookupSession(rooms, accessKey, chat) {
+    const session = rooms.sessionByToken(accessKey, {chat});
     if (!session)
         throw Object.assign(new Error('A chave de acesso expirou ou foi revogada.'), { code: 'ACCESS_KEY_INVALID' });
     return session;
@@ -166,6 +166,7 @@ export function createRemoteMcpServer({
     origin,
     publicRoomCreation,
     canvas = null,
+    conversation,
     inlineCreation = false,
     creationFingerprint,
     broadcastCommand = () => {},
@@ -175,6 +176,12 @@ export function createRemoteMcpServer({
         { name: 'hexmap-collaboration', version: '1.0.0' },
         { instructions: inlineCreation ? SERVER_INSTRUCTIONS.replace(' e entregue roomUrl à pessoa','') + ' No ChatGPT, create_map já abre o editor interativo. Nunca peça códigos para um novo mapa nem mostre a chave do agente. Para voltar ao mapa use open_canvas.' : SERVER_INSTRUCTIONS + ' No ChatGPT, prefira create_canvas para mapas novos. Mostre o canvas sem pedir código ou exibir credenciais. Reabra com open_canvas.' },
     );
+
+    // A random capability is still required. Session metadata alone must
+    // never authorize access. Bind the reference to the originating chat
+    // when the host supplies a conversation identifier.
+    const chat = typeof conversation === 'string' && conversation.length <= 512 ? conversation : '';
+    const requireSession = (store, key) => lookupSession(store, key, key?.startsWith('ctx_') ? chat : '');
 
     const creatorSession = (displayName, accessKey = null) => {
         let session;
@@ -223,7 +230,7 @@ export function createRemoteMcpServer({
         }, safe(async ({accessKey, roomId}) => {
             const { principalId } = requireSession(rooms, accessKey);
             const { title, revision, role } = rooms.requireMembership(roomId, principalId);
-            return { ...output({ok:true, roomId, title, revision, role}), _meta: {hexmap:issueCanvas(rooms, roomId, principalId)} };
+            return { ...output({ok:true, roomId, title, revision, role}), _meta: {hexmap:{...issueCanvas(rooms, roomId, principalId), ...(accessKey.startsWith('ctx_') ? {agentRef:accessKey} : {})}} };
         }));
     }
 
@@ -236,12 +243,15 @@ export function createRemoteMcpServer({
         const {token} = rooms.createInvite({roomId,principalId:owner.principalId,role:'editor'});
         const agent = rooms.redeemInvite({token,displayName});
         const grant = issueCanvas(rooms, roomId, owner.principalId);
+        const reference = chat ? 'ctx_'+agent.session.token : agent.session.token;
+        if (chat) rooms.db.prepare('UPDATE sessions SET token_hash=? WHERE id=?')
+            .run('chat:'+secretHash(JSON.stringify([chat,reference])),agent.session.id);
         rooms.db.prepare('DELETE FROM sessions WHERE id=?').run(owner.id);
         const data = {ok:true,roomId,revision,role:'editor',actorId:agent.membership.actorId,
-            accessKey:agent.session.token, title:project.meta.title,
+            accessKey:reference, title:project.meta.title,
             map:{units:project.notes.length,territories:project.clusters.length,relations:project.relations.length},
             next:'Canvas aberto. Preserve roomId e accessKey para esta conversa. Chame read_room com ambos agora e antes de cada edição, inclusive quando a pessoa editar o canvas. Nunca exiba credenciais.'};
-        return { ...output(data), _meta:{hexmap:{...grant,recoveryKey:created.recoveryKey}} };
+        return { ...output(data), _meta:{hexmap:{...grant,agentRef:reference,recoveryKey:created.recoveryKey}} };
     })();
 
     const submitRoomCommand = async ({ accessKey, roomId, expectedRevision, command, operationId }) => {
@@ -573,7 +583,7 @@ export function createRemoteMcpServer({
 
     server.registerTool('read_room', {
         title: 'Ler sala HexMap',
-        description: 'Lê o snapshot canônico confirmado, a revisão e os stamps de uma sala. Chame novamente depois de qualquer conflito.',
+        description: 'Ao trabalhar no canvas da conversa, use roomId e accessKey do contexto HexMap, sem pedir dados à pessoa. Lê o snapshot canônico confirmado, a revisão e os stamps de uma sala. Chame novamente depois de qualquer conflito.',
         inputSchema: z.object({ accessKey: ACCESS_KEY, roomId: ROOM_ID, revision: z.number().int().min(0).optional() }),
         annotations: { readOnlyHint: true, openWorldHint: true },
     }, safe(async ({ accessKey, roomId, revision }) => {

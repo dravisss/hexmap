@@ -157,3 +157,5 @@ O primeiro canvas recebe em `_meta.hexmap` uma sessão de responsável vinculada
 Para reabrir, `open_canvas` usa a identidade e o papel da credencial disponível, sem devolver a chave de recuperação ou promover o agente. Para uma sala de terceiros, continua sendo necessário um convite ou acesso prévio. Clientes sem suporte a MCP Apps devem usar o endpoint comum `/mcp`.
 
 Após `npm run build:web`, rode `python3 tests/collaboration/canvas_flow.py`. O teste usa um hospedeiro de protocolo local em Chromium e o servidor real em uma base temporária. Definir `HEXMAP_TEST_ORIGIN` executa contra um servidor externo e cria uma sala de ensaio nele.
+
+O canvas atualiza o contexto do modelo quando a revisão muda. O contexto inclui a referência do editor e o identificador da sala, sem a sessão da pessoa nem a chave de recuperação. Quando o host envia `openai/session`, a referência aleatória de edição só é aceita na mesma conversa. O identificador da conversa sozinho nunca concede acesso. Em clientes sem esse metadado, a referência funciona como a credencial de editor do MCP comum. Evite compartilhar o histórico e os resultados de ferramentas com terceiros.

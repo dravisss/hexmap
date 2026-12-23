@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fail } from './errors.js';
 
-const URI = 'ui://hexmap/canvas-v2.html';
+const URI = 'ui://hexmap/canvas-v3.html';
 const MIME = 'text/html;profile=mcp-app';
 export const canvasTool = {
     ui: { resourceUri: URI },
