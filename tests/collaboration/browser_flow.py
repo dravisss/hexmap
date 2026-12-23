@@ -78,53 +78,45 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             local_project.value.set_files(str(local_workspace))
             if public_room_creation:
                 expect(owner_page.locator('#modal')).to_contain_text('Como você quer aparecer?')
-                owner_page.get_by_label('Seu nome').fill('Ravi QA')
-                owner_page.get_by_role('button', name='Continuar', exact=True).click()
+                owner_page.locator("#hx-name").fill('Ravi QA')
             else:
                 expect(owner_page.locator('#modal')).to_contain_text('Ativar criação de salas')
                 owner_page.get_by_label('Código de ativação').fill(grant)
                 owner_page.get_by_label('Seu nome').fill('Ravi QA')
                 owner_page.get_by_role('button', name='Ativar e continuar', exact=True).click()
-            create_room_button = owner_page.locator('[data-action="create-room"]')
-            try:
-                create_room_button.wait_for(state='visible', timeout=5000)
-            except Exception:
-                session_debug = owner_page.evaluate("fetch('/api/v1/session').then(r => r.json())")
-                button_debug = owner_page.locator('#modal button').evaluate_all("buttons => buttons.map(button => ({ text: button.textContent, action: button.dataset.action, html: button.outerHTML }))")
-                raise AssertionError(f"create room dialog missing; modal={owner_page.locator('#modal').inner_text()!r}; buttons={button_debug!r}; errors={errors!r}; session={session_debug!r}")
-            create_room_button.click()
-            owner_page.wait_for_url(f'{origin}/salas/*')
-            expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
+            owner_page.select_option('#hx-access', 'editor')
+            owner_page.click('[data-hx=invite]')
+            owner_page.wait_for_selector('#invite-link', state='attached')
+            invite_link = owner_page.input_value('#invite-link')
+            assert invite_link.startswith(origin + '/entrar#invite=')
+            masks = [owner_page.locator('#invite-link,#recovery-key')]
             screenshot_path = None
             if screenshot_directory:
                 screenshot_path = Path(screenshot_directory)
                 screenshot_path.mkdir(parents=True, exist_ok=True)
-                owner_page.screenshot(path=str(screenshot_path / 'recovery-key-desktop.png'))
+                owner_page.screenshot(mask=masks, path=str(screenshot_path / 'recovery-key-desktop.png'))
                 owner_page.set_viewport_size({'width': 390, 'height': 844})
-                owner_page.screenshot(path=str(screenshot_path / 'recovery-key-mobile.png'))
+                owner_page.screenshot(mask=masks, path=str(screenshot_path / 'recovery-key-mobile.png'))
                 owner_page.set_viewport_size({'width': 1280, 'height': 800})
             with owner_page.expect_download() as recovery_download:
                 owner_page.get_by_role('button', name='Baixar chave', exact=True).click()
             assert recovery_download.value.suggested_filename.startswith('hexmap-recuperacao-')
-            room_url = owner_page.url
-
-            owner_page.get_by_role('button', name='Convidar para a sala', exact=True).click()
-            owner_page.get_by_role('button', name='Criar convite', exact=True).click()
-            owner_page.wait_for_selector('#invite-link')
             if screenshot_path:
-                owner_page.screenshot(path=str(screenshot_path / 'invite-ready-desktop.png'))
+                owner_page.screenshot(mask=masks, path=str(screenshot_path / 'invite-ready-desktop.png'))
                 owner_page.set_viewport_size({'width': 390, 'height': 844})
-                owner_page.screenshot(path=str(screenshot_path / 'invite-ready-mobile.png'))
+                owner_page.screenshot(mask=masks, path=str(screenshot_path / 'invite-ready-mobile.png'))
                 owner_page.set_viewport_size({'width': 1280, 'height': 800})
-            invite_link = owner_page.locator('#invite-link').inner_text()
-            owner_page.get_by_role('button', name='Concluir', exact=True).click()
+            owner_page.click('[data-hx=done]')
+            owner_page.wait_for_url(f'{origin}/salas/*')
+            expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
+            room_url = owner_page.url
 
             editor = browser.new_context(viewport={'width': 1280, 'height': 800})
             editor_page = editor.new_page()
             editor_page.on('pageerror', lambda error: errors.append(f'editor:{error}'))
             editor_page.goto(invite_link)
-            editor_page.get_by_label('Como você quer aparecer').fill('Lu QA <img src=x onerror=alert(1)>')
-            editor_page.get_by_role('button', name='Entrar na sala', exact=True).click()
+            editor_page.locator('#hx-name').fill('Lu QA <img src=x onerror=alert(1)>')
+            editor_page.locator('[data-hx=enter]').click()
             editor_page.wait_for_url(room_url)
             expect(editor_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo')
 
@@ -143,7 +135,7 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             expect(editor_page.locator('.remote-drag-preview .remote-drag-target')).to_be_visible()
             expect(editor_page.locator('.remote-drag-preview .remote-drag-label')).to_contain_text('Ravi QA está movendo')
             expect(editor_page.locator('#status')).to_contain_text('1 movendo')
-            expect(editor_page.locator('#live-region')).to_contain_text('Ravi QA está movendo uma unidade')
+            expect(editor_page.locator('#live-region')).to_contain_text('Ravi QA está movendo uma ideia')
             if screenshot_directory:
                 editor_page.screenshot(path=str(screenshot_path / 'remote-drag-preview-2d.png'))
             if browser_name == 'chromium':
@@ -203,8 +195,9 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
                 expect(owner_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo', timeout=20000)
                 expect(editor_page.locator('#status')).to_contain_text('Sala compartilhada · Salvo', timeout=20000)
 
-            owner_page.get_by_role('button', name='Editar', exact=True).click()
-            owner_page.get_by_label('Título', exact=True).fill('Plataformas compartilhadas')
+            owner_page.evaluate("HexMapStudio.selectHexagon('platforms')")
+            owner_page.click('[data-action=edit-content]')
+            owner_page.locator('#content-title').fill('Plataformas compartilhadas')
             owner_page.get_by_role('button', name='Aplicar ao mapa', exact=True).click()
             expect(owner_page.locator('#status')).to_contain_text('revisão 2')
             expect(editor_page.locator('#status')).to_contain_text('revisão 2')
@@ -215,9 +208,9 @@ with TemporaryDirectory(prefix='hexmap-browser-') as temporary:
             assert owner_page.locator('#modal img[src="x"]').count() == 0, 'participant name became active HTML'
             expect(owner_page.locator('#modal')).to_contain_text('Editar conteúdo')
             if screenshot_path:
-                owner_page.screenshot(path=str(screenshot_path / 'participants-desktop.png'))
+                owner_page.screenshot(mask=masks, path=str(screenshot_path / 'participants-desktop.png'))
                 owner_page.set_viewport_size({'width': 390, 'height': 844})
-                owner_page.screenshot(path=str(screenshot_path / 'participants-mobile.png'))
+                owner_page.screenshot(mask=masks, path=str(screenshot_path / 'participants-mobile.png'))
                 owner_page.set_viewport_size({'width': 1280, 'height': 800})
             owner_page.get_by_role('button', name='Desfazer minha última ação', exact=True).click()
             expect(owner_page.locator('#status')).to_contain_text('revisão 3')
