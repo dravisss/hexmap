@@ -3,8 +3,8 @@
   "mcpServers": {
     "hexmap": {
       "type": "streamable-http",
-      "url": "https://hexmap.org-agents.work/mcp/chatgpt",
-      "extensions": {"com.openai": {"auth": {"type": "none"}}}
+      "url": "https://hexmap.org-agents.work/mcp/account",
+      "extensions": {"com.openai": {"auth": {"type": "oauth", "client": {"mode": "dcr"}, "baseScopes": ["maps"], "defaultScopes": ["maps"]}}}
     }
   }
 }

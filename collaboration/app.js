@@ -1,3 +1,4 @@
+import { libraryRoutes, libraryFor } from './auth/library.js';
 import { creationAddress } from "./creation-address.js";
 import { canvasPage, canvasRoutes } from './canvas.js';
 import Fastify from 'fastify';
@@ -194,7 +195,8 @@ export async function createServer(options = {}) {
         return { status: 'ready' };
     });
 
-    for (const url of ['/mcp','/mcp/chatgpt']) app.route({
+    const oauth = libraryRoutes(app,rooms,config);
+    for (const url of ['/mcp','/mcp/chatgpt','/mcp/account']) app.route({
         method: ['GET', 'POST', 'DELETE'],
         url,
         bodyLimit: 8 * 1024 * 1024,
@@ -203,12 +205,24 @@ export async function createServer(options = {}) {
             if (config.allowedHosts.length && !config.allowedHosts.includes(request.hostname))
                 return reply.code(403).send({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Host não autorizado.' } });
             const origin = config.allowedOrigins[0].replace(/\/$/, '');
+            const linked = url === '/mcp/account';
+            let library;
+            if (linked) {
+                const discovery = ['initialize','notifications/initialized','ping','tools/list','resources/list','resources/templates/list','resources/read'];
+                if (!discovery.includes(request.body?.method)) {
+                    const account = oauth.resolve(request,reply);
+                    if (!account) return reply;
+                    library = libraryFor(rooms,account.account);
+                    library.track = id => oauth.track(account,id);
+                    library.importKey = () => oauth.ticket(account);
+                }
+            }
             const handler = createMcpHandler(() => createRemoteMcpServer({
                 rooms,
                 leases,
-                canvas: widget,
+                canvas: widget, linked, library,
                 conversation: request.body?.params?._meta?.['openai/session'],
-                inlineCreation: url === '/mcp/chatgpt',
+                inlineCreation: url !== '/mcp',
                 origin,
                 publicRoomCreation: config.publicRoomCreation,
                 creationFingerprint: creationFingerprint(request),

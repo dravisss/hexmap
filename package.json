@@ -28,7 +28,7 @@
     "server:link": "node collaboration/admin.js creator-link",
     "server:backup": "node collaboration/admin.js backup",
     "server:restore": "node collaboration/admin.js restore",
-    "test:server": "node --test tests/collaboration/backup.test.mjs && node --test tests/collaboration/collaboration.test.mjs && node --test tests/collaboration/mcp.test.mjs && node --test tests/collaboration/security.test.mjs",
+    "test:server": "node --test tests/collaboration/backup.test.mjs && node --test tests/collaboration/collaboration.test.mjs && node --test tests/collaboration/mcp.test.mjs && node --test tests/collaboration/security.test.mjs && node --test tests/collaboration/library.test.mjs",
     "test:collaboration-browser": "python3 tests/collaboration/browser_flow.py",
     "test:load-collaboration": "node tests/load/collaboration-load.mjs"
   },

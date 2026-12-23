@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hexmap",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Crie mapas de ideias, explore relações e colabore com pessoas e agentes no HexMap.",
   "author": {"name": "Ravi Resck"},
   "homepage": "https://hexmap.org-agents.work",
@@ -12,7 +12,7 @@
       "interface": {
         "displayName": "HexMap",
         "shortDescription": "Conecte ideias em um mapa",
-        "longDescription": "Transforme uma conversa ou um texto em um mapa de hexágonos. Peça ao ChatGPT que agrupe ideias, explique ligações e encontre lacunas. Edite o mapa na conversa e acompanhe as mudanças ao vivo. Dois cliques no fundo criam uma ideia. Dois cliques num hexágono abrem a nota.",
+        "longDescription": "Transforme uma conversa ou um texto em um mapa de hexágonos. Peça ao ChatGPT que agrupe ideias, explique ligações e encontre lacunas. Encontre e reabra seus mapas em outras conversas. Edite o mapa na conversa e acompanhe as mudanças ao vivo. Dois cliques no fundo criam uma ideia. Dois cliques num hexágono abrem a nota.",
         "developerName": "Ravi Resck",
         "category": "Productivity",
         "logo": "./assets/hexmap.svg",

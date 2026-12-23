@@ -3,10 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { fail } from './errors.js';
 
-const URI = 'ui://hexmap/canvas-v3.html';
+const URI = 'ui://hexmap/canvas-v4.html';
 const MIME = 'text/html;profile=mcp-app';
 export const canvasTool = {
-    ui: { resourceUri: URI },
+    ui: { resourceUri: URI, visibility:['model','app'] },
+    'openai/widgetAccessible': true,
     'openai/outputTemplate': URI,
     'openai/toolInvocation/invoking': 'Preparando o mapa…',
     'openai/toolInvocation/invoked': 'Mapa pronto',
@@ -20,8 +21,8 @@ export function registerCanvas(server, html, origin) {
         'openai/widgetCSP': { connect_domains: connectDomains, resource_domains: [] },
         'openai/widgetDescription': 'Mapa editável ao vivo. Dois cliques no papel criam uma ideia. Dois cliques numa ideia abrem a nota.',
     };
-    server.registerResource('HexMap', URI, { mimeType: MIME, description: 'Editor colaborativo HexMap', _meta: meta },
-        () => ({ contents: [{ uri: URI, mimeType: MIME, text: html, _meta: meta }] }));
+    for (const uri of [URI,'ui://hexmap/canvas-v3.html']) server.registerResource('HexMap', uri, { mimeType: MIME, description: 'Editor colaborativo HexMap', _meta: meta },
+        () => ({ contents: [{ uri, mimeType: MIME, text: html, _meta: meta }] }));
 }
 
 export function canvasPage(html, origin) {
@@ -31,9 +32,10 @@ export function canvasPage(html, origin) {
         .replace('<body>', () => '<body><div id="canvas-start" role="status" style="position:fixed;inset:0;z-index:99999;display:grid;place-items:center;background:#f4efe5;color:#564b3b;font:20px Georgia">Abrindo o mapa…</div>'+prefix);
 }
 
-export function issueCanvas(rooms, roomId, principalId) {
+export function issueCanvas(rooms, roomId, principalId, track) {
     rooms.requireMembership(roomId, principalId);
-    const {token:key} = rooms.createSession(principalId, {canvasRoom:roomId});
+    const {token:key,id} = rooms.createSession(principalId, {canvasRoom:roomId});
+    track?.(id);
     return { roomId, key };
 }
 

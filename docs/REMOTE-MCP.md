@@ -148,9 +148,17 @@ O transporte MCP é público; a leitura e a escrita de salas não são. O segred
 acesso continua obrigatório para qualquer ferramenta que observe ou altere uma
 sala.
 
-## Canvas na conversa do ChatGPT
+## Meus mapas no ChatGPT
 
-O aplicativo ligado à menção @HexMap usa `/mcp` e oferece `create_canvas` e `open_canvas` sem alterar o contrato de criação dos clientes de terminal. O plugin em `plugins/hexmap` usa `https://hexmap.org-agents.work/mcp/chatgpt`. A primeira solicitação de criação chama `create_map` ou `create_room` e abre o editor no resultado. Instalar o plugin por si só não cria salas. O duplo clique no fundo do mapa 2D cria uma ideia e o duplo clique num hexágono abre a lateral.
+O plugin privado 3 usa `https://hexmap.org-agents.work/mcp/account` com OAuth, registro de cliente dinâmico, PKCE S256 e escopo `maps`. Autorize uma vez. Peça “Mostre meus mapas” ou “Abra meu mapa sobre florestas”. A biblioteca salva automaticamente os mapas criados pela conexão, permite buscar pelo título e abre o original. A pessoa continua responsável e o agente trabalha como editor. A referência de conta é da conexão OAuth do ChatGPT. O HexMap não usa e-mail, IP ou identificadores de conversa para autenticar a conta.
+
+Use `list_rooms` sem argumentos e `open_canvas` com o `roomId` retornado. A criação e a edição não precisam de `accessKey`. Um convite continua necessário para mapas privados de terceiros. Para vincular uma sala anterior à biblioteca, baixe o arquivo em **Guardar acesso** no canvas original e selecione-o em **Meus mapas → Vincular mapa antigo**. O navegador o envia diretamente ao HexMap. Nunca envie o arquivo na conversa. A vinculação exige a chave de responsável válida e autoriza um editor na sala original.
+
+A sessão do editor é temporária. A biblioteca persiste no SQLite e em backups. A credencial OAuth dura uma hora. A cada renovação, o ChatGPT recebe um novo token de renovação válido por 365 dias. Após desconectar, reconecte a biblioteca existente pelo mesmo perfil de navegador, que guarda o vínculo por 180 dias. Se perder ambos os vínculos, use os arquivos de recuperação. Não use um perfil de navegador compartilhado para conectar mapas privados.
+
+## Canvas sem conta nas integrações anteriores
+
+O aplicativo ligado à menção @HexMap usa `/mcp` e oferece `create_canvas` e `open_canvas` sem alterar o contrato de criação dos clientes de terminal. A versão 2 do plugin usa `https://hexmap.org-agents.work/mcp/chatgpt`. A primeira solicitação de criação chama `create_map` ou `create_room` e abre o editor no resultado. Instalar o plugin por si só não cria salas. O duplo clique no fundo do mapa 2D cria uma ideia e o duplo clique num hexágono abre a lateral.
 
 O primeiro canvas recebe em `_meta.hexmap` uma sessão de responsável vinculada à sala e a chave de recuperação opcional. O agente recebe uma credencial de editor no resultado estruturado. Trate a conversa e os resultados das ferramentas como privados. A sessão do canvas usa POST sem cookies e WebSocket autenticado na primeira mensagem. Não há vínculo permanente com uma conta ChatGPT. A sessão expira após sete dias sem uso ou trinta dias no total. Use **Guardar acesso** no canvas original para retomar o controle fora da conversa. Se o navegador bloquear armazenamento local, somente as mudanças confirmadas pelo servidor sobrevivem ao fechamento do editor.
 
