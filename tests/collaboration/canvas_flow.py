@@ -5,7 +5,6 @@ from pathlib import Path
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
-from urllib.request import Request, urlopen
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from threading import Thread
 from playwright.sync_api import sync_playwright, expect
@@ -17,10 +16,12 @@ chrome = next((p for p in ['/Applications/Google Chrome.app/Contents/MacOS/Googl
 
 def rpc(method, **params):
     data = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=params)).encode()
-    req = Request(origin+'/mcp/chatgpt', data, {'Content-Type': 'application/json',
-                  'Accept': 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18'})
-    with urlopen(req, timeout=30) as response:
-        raw = response.read().decode()
+    response = client.post(origin+endpoint, data=data, headers={
+        'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
+        'MCP-Protocol-Version': '2025-06-18'})
+    assert response.ok, response.status
+    raw = response.body().decode()
+    response.dispose()
     msg = json.loads(next((s[5:] for s in raw.splitlines() if s.startswith('data:')), raw))
     assert 'result' in msg, str(msg.get('error'))[:150]
     return msg['result']
@@ -35,13 +36,14 @@ def call(name, **arguments):
 def run(browser):
     rpc('initialize', protocolVersion='2025-06-18', capabilities={}, clientInfo=dict(name='QA', version='1'))
     tools = {t['name']: t for t in rpc('tools/list')['tools']}
-    uri = tools['create_map']['_meta']['ui']['resourceUri']
+    create = 'create_canvas' if endpoint == '/mcp' else 'create_map'
+    uri = tools[create]['_meta']['ui']['resourceUri']
     assert uri == tools['open_canvas']['_meta']['ui']['resourceUri']
     assert uri in [r['uri'] for r in rpc('resources/list')['resources']]
     resource = rpc('resources/read', uri=uri)['contents'][0]
     assert resource['mimeType'] == 'text/html;profile=mcp-app'
     assert origin in resource['_meta']['ui']['csp']['connectDomains']
-    created = call('create_map', displayName='ChatGPT QA', title='Ensaio · Água e floresta',
+    created = call(create, displayName='ChatGPT QA', title='Ensaio · Água e floresta',
                    territories=[dict(key='agua', title='Ciclo da água', units=[
                        dict(key='chuva', title='Chuva'), dict(key='rios', title='Rios')])])
     access = {k: created['structuredContent'][k] for k in ('roomId', 'accessKey')}
@@ -119,6 +121,7 @@ def run(browser):
     assert 'recoveryKey' not in reopened['_meta']['hexmap']
     expect(mount(reopened).locator('#surface')).to_contain_text('Floresta')
     assert not errors, errors
+    page.close()
     print('Reopened without code')
 
 
@@ -132,7 +135,13 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
                                    directory+'/db.sqlite', str(port), 'public'], stdout=subprocess.PIPE)
         origin = json.loads(server.stdout.readline())['origin']
     try:
-        run(pw.chromium.launch(executable_path=chrome))
+        client = pw.request.new_context()
+        browser = pw.chromium.launch(executable_path=chrome)
+        for endpoint in ['/mcp', '/mcp/chatgpt']:
+            print(endpoint)
+            run(browser)
+        browser.close()
+        client.dispose()
     finally:
         if server:
             server.terminate()

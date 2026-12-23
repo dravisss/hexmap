@@ -37,7 +37,7 @@ test('public remote MCP creates, shares and edits a room visible to a browser pa
   assert.deepEqual(new Set(listed.tools.map(tool => tool.name)), new Set([
     'server_info', 'get_map_guide', 'create_room', 'create_map', 'build_room_map', 'edit_map', 'move_units',
     'organize_territory', 'connect_items', 'design_map', 'join_room', 'list_rooms', 'read_room', 'apply_command',
-    'create_invite', 'room_activity',
+    'create_invite', 'room_activity', 'open_canvas', 'create_canvas',
   ]));
   const skillDocumentation = (await Promise.all([
     '../../agents/skills/collaborate-hexmap/SKILL.md',

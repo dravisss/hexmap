@@ -37,8 +37,8 @@ O `GET` legado deve responder `405`; clientes MCP negociam por `POST`. Valide
 teste. O endpoint é authless; a autoridade da sala vem da `accessKey` emitida
 pelas ferramentas. Nunca copie essa chave para logs de incidente.
 
-O catálogo público atual possui 16 ferramentas. Além de `server_info`, confirme
-que `get_map_guide`, `edit_map`, `move_units`, `organize_territory`,
+O catálogo público atual possui 18 ferramentas. Além de `server_info`, confirme
+que `create_canvas`, `open_canvas`, `get_map_guide`, `edit_map`, `move_units`, `organize_territory`,
 `connect_items` e `design_map` estão presentes e que as instruções do handshake
 explicam `read_room` + `expectedRevision`. Um smoke de release deve criar uma
 sala descartável, exercer as cinco camadas e imprimir apenas contagens, revisão

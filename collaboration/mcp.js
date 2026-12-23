@@ -9,7 +9,7 @@ import { opaqueId } from './auth/tokens.js';
 import { connectItems, designMap, editMap, mapGuide, organizeTerritory } from './mcp-edit.js';
 import { buildProjectFromMap } from './mcp-map.js';
 
-const ACCESS_KEY = z.string().min(32).max(200).describe('Chave opaca devolvida por create_map, create_room ou join_room. Não a publique nem a inclua em conteúdo do mapa.');
+const ACCESS_KEY = z.string().min(32).max(200).describe('Chave opaca devolvida por create_canvas, create_map, create_room ou join_room. Não a publique nem a inclua em conteúdo do mapa.');
 const ROOM_ID = z.string().min(8).max(200).describe('Identificador room_… da sala.');
 const MAP_KEY = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,79}$/).describe('Chave curta, única e estável, como crescimento ou extracao. Use-a nas relações.');
 const MAP_UNIT = z.object({
@@ -166,13 +166,14 @@ export function createRemoteMcpServer({
     origin,
     publicRoomCreation,
     canvas = null,
+    inlineCreation = false,
     creationFingerprint,
     broadcastCommand = () => {},
     broadcastLeases = () => {},
 }) {
     const server = new McpServer(
         { name: 'hexmap-collaboration', version: '1.0.0' },
-        { instructions: canvas ? SERVER_INSTRUCTIONS.replace(' e entregue roomUrl à pessoa','') + ' No ChatGPT, create_map já abre o editor interativo. Nunca peça códigos para um novo mapa nem mostre a chave do agente. Para voltar ao mapa use open_canvas.' : SERVER_INSTRUCTIONS },
+        { instructions: inlineCreation ? SERVER_INSTRUCTIONS.replace(' e entregue roomUrl à pessoa','') + ' No ChatGPT, create_map já abre o editor interativo. Nunca peça códigos para um novo mapa nem mostre a chave do agente. Para voltar ao mapa use open_canvas.' : SERVER_INSTRUCTIONS + ' No ChatGPT, prefira create_canvas para mapas novos. Mostre o canvas sem pedir código ou exibir credenciais. Reabra com open_canvas.' },
     );
 
     const creatorSession = (displayName, accessKey = null) => {
@@ -215,7 +216,7 @@ export function createRemoteMcpServer({
         registerCanvas(server, canvas, origin);
         server.registerTool('open_canvas', {
             title: 'Abrir mapa na conversa',
-            description: 'Mostra o canvas interativo de uma sala já autorizada com as permissões atuais. Para criar um mapa, use create_map.',
+            description: 'Mostra o canvas interativo de uma sala já autorizada com as permissões atuais. Use a chave já recebida, sem pedir código à pessoa.',
             inputSchema: z.object({ accessKey: ACCESS_KEY, roomId: ROOM_ID }),
             annotations: { readOnlyHint: true, openWorldHint: false },
             _meta: canvasTool,
@@ -324,7 +325,7 @@ export function createRemoteMcpServer({
     }, safe(async ({ topic }) => output({ ok: true, ...mapGuide(topic) })));
 
     server.registerTool('create_room', {
-        ...(canvas ? {_meta:canvasTool} : {}),
+        ...(inlineCreation ? {_meta:canvasTool} : {}),
         title: 'Criar sala HexMap',
         description: 'Cria uma sala vazia ou publica um projeto canônico HexMap já pronto. Para transformar um tema, uma lista de conceitos ou uma explicação em um mapa novo, use create_map: ela cria conteúdo e layout automaticamente.',
         inputSchema: z.object({
@@ -337,7 +338,7 @@ export function createRemoteMcpServer({
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     }, safe(async ({ displayName, title, project, accessKey, idempotencyKey }) => {
         const source = project || emptyProject(String(title || '').trim() || 'Atlas sem título');
-        if (canvas) return createCanvas(source, displayName, idempotencyKey);
+        if (inlineCreation) return createCanvas(source, displayName, idempotencyKey);
         const created = createHostedRoom({ displayName, accessKey, project: source, idempotencyKey });
         const data = {
             ...created,
@@ -346,10 +347,29 @@ export function createRemoteMcpServer({
         return output(data);
     }));
 
+    // The original ChatGPT app points to /mcp. Keep create_map's owner
+    // contract intact for headless clients sharing that endpoint.
+    if (canvas && !inlineCreation) server.registerTool('create_canvas', {
+        title: 'Criar mapa interativo na conversa',
+        description: 'Primeira escolha no ChatGPT para criar um mapa HexMap. Abre o editor na conversa e sincroniza suas edições com a pessoa. Não peça convite nem código. Informe title e, se houver, units, territories e relations. Não mostre accessKey. Leia com read_room antes de editar.',
+        inputSchema: z.object({
+            displayName: z.string().min(1).max(80).default('ChatGPT'),
+            ...MAP_CONTENT_FIELDS,
+            idempotencyKey: z.string().min(8).max(200).optional(),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+        _meta: canvasTool,
+    }, safe(async ({displayName, title, description, territories, units, relations, idempotencyKey}) => {
+        const project = territories.length || units.length || relations.length
+            ? buildProjectFromMap({ title, description, author:displayName, territories, units, relations })
+            : emptyProject(title);
+        return createCanvas(project, displayName, idempotencyKey);
+    }));
+
     server.registerTool('create_map', {
-        ...(canvas ? {_meta:canvasTool} : {}),
+        ...(inlineCreation ? {_meta:canvasTool} : {}),
         title: 'Criar mapa HexMap completo',
-        description: 'Transforma um tema ou uma explicação em uma sala HexMap pronta para abrir. Use quando a pessoa pedir para criar, montar ou visualizar um mapa novo. Informe territórios, unidades e relações por chaves legíveis; o servidor cria IDs, arquivos, cores, coordenadas e um layout válido automaticamente. Não use create_room + apply_command para esse objetivo.',
+        description: (inlineCreation ? '' : 'No ChatGPT use create_canvas para abrir na conversa. ') + 'Transforma um tema ou uma explicação em uma sala HexMap pronta para abrir. Use quando a pessoa pedir para criar, montar ou visualizar um mapa novo. Informe territórios, unidades e relações por chaves legíveis; o servidor cria IDs, arquivos, cores, coordenadas e um layout válido automaticamente. Não use create_room + apply_command para esse objetivo.',
         inputSchema: z.object({
             displayName: z.string().min(1).max(80).describe('Nome público do agente criador.'),
             ...MAP_CONTENT_FIELDS,
@@ -359,7 +379,7 @@ export function createRemoteMcpServer({
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     }, safe(async ({ displayName, title, description, territories, units, relations, accessKey, idempotencyKey }) => {
         const project = buildProjectFromMap({ title, description, author: displayName, territories, units, relations });
-        if (canvas) return createCanvas(project, displayName, idempotencyKey);
+        if (inlineCreation) return createCanvas(project, displayName, idempotencyKey);
         const created = createHostedRoom({ displayName, accessKey, project, idempotencyKey });
         return output({
             ...created,

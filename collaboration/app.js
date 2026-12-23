@@ -205,7 +205,8 @@ export async function createServer(options = {}) {
             const handler = createMcpHandler(() => createRemoteMcpServer({
                 rooms,
                 leases,
-                canvas: url === '/mcp/chatgpt' ? widget : null,
+                canvas: widget,
+                inlineCreation: url === '/mcp/chatgpt',
                 origin,
                 publicRoomCreation: config.publicRoomCreation,
                 creationFingerprint: creationFingerprint(request),

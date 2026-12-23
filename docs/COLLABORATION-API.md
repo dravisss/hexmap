@@ -38,7 +38,7 @@ Claude, ChatGPT ou outro cliente, mantendo autorização e papel por participaç
 Ferramentas: `server_info`, `get_map_guide`, `create_room`, `create_map`,
 `build_room_map`, `edit_map`, `move_units`, `organize_territory`,
 `connect_items`, `design_map`, `join_room`, `list_rooms`, `read_room`,
-`apply_command`, `create_invite` e `room_activity`. `create_map` é o caminho
+`apply_command`, `create_invite`, `room_activity`, `create_canvas` e `open_canvas`. `create_map` é o caminho
 principal para gerar um mapa a partir de conteúdo semântico; `build_room_map`
 faz o mesmo numa sala vazia recebida por convite, sem sobrescrever conteúdo
 existente. As ferramentas semânticas posteriores separam conteúdo, posição,

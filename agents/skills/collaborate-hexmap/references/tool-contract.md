@@ -4,6 +4,10 @@ Endpoint: `https://hexmap.org-agents.work/mcp` (Streamable HTTP, authless
 transport). Room authority is carried by the opaque `accessKey` returned from
 `create_map`, `create_room` or `join_room`.
 
+## Interactive ChatGPT maps
+
+In ChatGPT call `create_canvas` to create and display an editable map without a code. It takes the same map fields as `create_map`. The user owns the original canvas and the agent receives an editor accessKey. Do not display credentials. Call `open_canvas` with roomId and accessKey to reopen with current permissions. Headless clients should continue to use `create_map`.
+
 ## Create a new map
 
 Use `create_map` for an idea, explanation or outline. Supply stable lowercase
