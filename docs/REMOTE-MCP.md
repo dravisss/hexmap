@@ -147,3 +147,13 @@ link ao agente. Não envie a chave de recuperação.
 O transporte MCP é público; a leitura e a escrita de salas não são. O segredo de
 acesso continua obrigatório para qualquer ferramenta que observe ou altere uma
 sala.
+
+## Canvas na conversa do ChatGPT
+
+O plugin em `plugins/hexmap` usa `https://hexmap.org-agents.work/mcp/chatgpt`. A primeira solicitação de criação chama `create_map` ou `create_room` e abre o editor no resultado. Instalar o plugin por si só não cria salas. O duplo clique no fundo do mapa 2D cria uma ideia e o duplo clique num hexágono abre a lateral.
+
+O primeiro canvas recebe em `_meta.hexmap` uma sessão de responsável vinculada à sala e a chave de recuperação opcional. O agente recebe uma credencial de editor no resultado estruturado. Trate a conversa e os resultados das ferramentas como privados. A sessão do canvas usa POST sem cookies e WebSocket autenticado na primeira mensagem. Não há vínculo permanente com uma conta ChatGPT. A sessão expira após sete dias sem uso ou trinta dias no total. Use **Guardar acesso** no canvas original para retomar o controle fora da conversa. Se o navegador bloquear armazenamento local, somente as mudanças confirmadas pelo servidor sobrevivem ao fechamento do editor.
+
+Para reabrir, `open_canvas` usa a identidade e o papel da credencial disponível, sem devolver a chave de recuperação ou promover o agente. Para uma sala de terceiros, continua sendo necessário um convite ou acesso prévio. Clientes sem suporte a MCP Apps devem usar o endpoint comum `/mcp`.
+
+Após `npm run build:web`, rode `python3 tests/collaboration/canvas_flow.py`. O teste usa um hospedeiro de protocolo local em Chromium e o servidor real em uma base temporária. Definir `HEXMAP_TEST_ORIGIN` executa contra um servidor externo e cria uma sala de ensaio nele.

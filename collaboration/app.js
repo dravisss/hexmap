@@ -1,3 +1,4 @@
+import { canvasPage, canvasRoutes } from './canvas.js';
 import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import cookie from '@fastify/cookie';
@@ -192,9 +193,9 @@ export async function createServer(options = {}) {
         return { status: 'ready' };
     });
 
-    app.route({
+    for (const url of ['/mcp','/mcp/chatgpt']) app.route({
         method: ['GET', 'POST', 'DELETE'],
-        url: '/mcp',
+        url,
         bodyLimit: 8 * 1024 * 1024,
         config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
         handler: async (request, reply) => {
@@ -204,6 +205,7 @@ export async function createServer(options = {}) {
             const handler = createMcpHandler(() => createRemoteMcpServer({
                 rooms,
                 leases,
+                canvas: url === '/mcp/chatgpt' ? widget : null,
                 origin,
                 publicRoomCreation: config.publicRoomCreation,
                 creationFingerprint: creationFingerprint(request),
@@ -225,6 +227,7 @@ export async function createServer(options = {}) {
     });
 
     const standaloneHtml = options.editorHtml ?? readFileSync(resolve(webDirectory, 'editor.html'), 'utf8');
+    const widget = canvasPage(standaloneHtml, new URL(config.allowedOrigins[0]).origin);
     const hostedHtml = standaloneHtml
         .replace("connect-src 'none'", "connect-src 'self' ws: wss:")
         .replace('Sem contas, nuvem ou telemetria.', 'Local-first, com colaboração opcional e sem telemetria.');
@@ -430,9 +433,10 @@ export async function createServer(options = {}) {
     }
 
     app.get('/api/v1/rooms/:roomId/ws', { websocket: true, preValidation: websocketAccess }, (socket, request) => {
-        const roomId = request.params.roomId;
-        const session = request.hexmapSession;
-        const initialMembership = request.hexmapMembership;
+        attach(socket,request.params.roomId,request.hexmapSession,request.hexmapMembership,request.cookies[sessionCookie]);
+    });
+    canvasRoutes(app, rooms, attach, closeMatching);
+    function attach(socket, roomId, session, initialMembership, token, canvas = false) {
         const connectionId = opaqueId('connection');
         const roomSet = roomConnections(roomId);
         const identityConnections = [...roomSet].filter(item => item.membership.principalId === initialMembership.principalId).length;
@@ -457,7 +461,7 @@ export async function createServer(options = {}) {
         heartbeat.unref?.();
 
         const currentMembership = () => {
-            const currentSession = rooms.sessionByToken(request.cookies?.[sessionCookie]);
+            const currentSession = rooms.sessionByToken(token, canvas ? {canvasRoom:roomId} : {});
             if (!currentSession)
                 fail('SESSION_REQUIRED', 'Sua sessão expirou.', 401);
             const membership = rooms.requireMembership(roomId, currentSession.principalId);
@@ -615,7 +619,7 @@ export async function createServer(options = {}) {
                 connections.delete(roomId);
             }
         });
-    });
+    }
 
     app.addHook('onClose', async () => {
         for (const timer of presenceTimers.values())

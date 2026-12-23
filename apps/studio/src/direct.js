@@ -114,8 +114,10 @@ export function direct(a,canEdit){
  for(const name of ['renderOverlays','renderInspector','renderMap']){
   const old=a[name].bind(a);a[name]=(...args)=>{const result=old(...args);schedule();return result};
  }
+ let lastBlank;
  const oldDown=a.pointerDown.bind(a),oldUp=a.pointerUp.bind(a);
  a.pointerDown=e=>{
+  if(e.button!==0||e.shiftKey||ui.space||e.target.closest('[data-entity],button,input'))lastBlank=null;
   if(ready()&&!e.shiftKey&&!ui.space&&!ui.inspectorOpen&&e.button===0&&a.camera.zoom>.45&&e.pointerType!=='touch'){
    const n=e.target.closest('.hex-unit');
    if(n){
@@ -124,15 +126,17 @@ export function direct(a,canEdit){
    }
   }
   oldDown(e);
-  if(ui.drag)ui.drag.write=ready()&&!ui.space&&!ui.inspectorOpen&&!e.shiftKey&&e.button===0&&a.p.notes.length>0&&!e.target.closest('button,input,.empty-content,.selection-bar');
+  if(ui.drag)ui.drag.write=ready()&&!ui.space&&!e.shiftKey&&e.button===0&&!e.target.closest('button,input,.empty-content,.selection-bar');
  };
  a.pointerUp=async e=>{
   const d=ui.drag;
   const write=d?.write&&!d.moved&&!ui.pinch&&d.pointerId===e.pointerId&&e.type==='pointerup';
   await oldUp(e);schedule();
-  if(!write||!ready())return;
-  const x=e.clientX,y=e.clientY;
-  if(!d.clickEntity&&d.kind==='pan')start({x,y,point:a.worldAt(x,y)});
+  if(!write||!ready()||d.clickEntity||d.kind!=='pan'){lastBlank=null;return}
+  const x=e.clientX,y=e.clientY,at=e.timeStamp;
+  const repeated=lastBlank&&at-lastBlank.at<480&&Math.hypot(x-lastBlank.x,y-lastBlank.y)<8&&lastBlank.view===a.v.id;
+  lastBlank=repeated?null:{x,y,at,view:a.v.id};
+  if(repeated)start({x,y,point:a.worldAt(x,y)});
  };
  function drag(e,s){
   e.stopPropagation();e.preventDefault();
@@ -154,7 +158,7 @@ export function direct(a,canEdit){
    if(!ready())return;
    const tx=ev.clientX,ty=ev.clientY;
    if(Math.hypot(tx-x,ty-y)<5){
-    a.select('hex',s.id);if(e.target.closest('.hm-edge'))next(true);return;
+    a.select('hex',s.id,{inspect:a.isRepeatActivation('surface','hex',s.id)});if(e.target.closest('.hm-edge'))next(true);return;
    }
    const target=document.elementFromPoint(tx,ty);
    if(!target?.closest('#surface'))return;

@@ -68,7 +68,7 @@ export function installSimple(a){
   old.renderStatus()
   a.rememberRoom()
   const msg=$('#status .status-message')
-  if(msg&&a.ui.tool==='move'&&!a.ui.presentation&&!a.ui.connection&&!a.room)msg.textContent=empty()?'':a.ui.selection?'Enter para continuar · Esc para sair':'Clique no papel para escrever · Arraste para mover o mapa'
+  if(msg&&a.ui.tool==='move'&&!a.ui.presentation&&!a.ui.connection&&!a.room)msg.textContent=empty()?'':a.ui.selection?'Enter para continuar · Esc para sair':'Duplo clique para criar uma ideia · Arraste para mover o mapa'
   const name=$('.statusbar-left span:nth-child(2)')
   if(name&&!a.room&&a.source.kind==='browser')name.textContent=a.local?.blocked?'Gravação pausada':a.landingScope?'Exemplo nesta aba':a.lastSave?'Salvo neste navegador':'Neste navegador'
   if(a.room?.role==='reader'&&a.roomState?.state==='ready')name?.insertAdjacentHTML('afterend',button('keep-sample','Criar minha cópia','','class="keep-copy"'))

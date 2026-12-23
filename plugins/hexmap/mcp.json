@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "hexmap": {
+      "type": "streamable-http",
+      "url": "https://hexmap.org-agents.work/mcp/chatgpt",
+      "extensions": {"com.openai": {"auth": {"type": "none"}}}
+    }
+  }
+}

@@ -51,7 +51,7 @@ export class RoomService {
         return principal;
     }
 
-    createSession(principalId) {
+    createSession(principalId, { canvasRoom } = {}) {
         const token = secret();
         const csrf = secret();
         const now = this.now();
@@ -65,7 +65,7 @@ export class RoomService {
         };
         this.db.prepare(`INSERT INTO sessions(id, token_hash, principal_id, csrf_token, created_at, last_seen_at, absolute_expires_at, inactive_expires_at)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(session.id, secretHash(token), principalId, csrf, iso(now), iso(now), session.absoluteExpiresAt, session.inactiveExpiresAt);
+            .run(session.id, canvasRoom ? 'canvas:'+secretHash(canvasRoom+':'+token) : secretHash(token), principalId, csrf, iso(now), iso(now), session.absoluteExpiresAt, session.inactiveExpiresAt);
         return session;
     }
 
@@ -98,13 +98,13 @@ export class RoomService {
         return transaction();
     }
 
-    sessionByToken(token, { touch = true } = {}) {
+    sessionByToken(token, { touch = true, canvasRoom } = {}) {
         if (!token)
             return null;
         const now = this.now();
         const row = this.db.prepare(`SELECT s.*, p.display_name, p.can_create_rooms, p.state AS principal_state
                                      FROM sessions s JOIN principals p ON p.id = s.principal_id
-                                     WHERE s.token_hash = ?`).get(secretHash(token));
+                                     WHERE s.token_hash = ?`).get(canvasRoom ? 'canvas:'+secretHash(canvasRoom+':'+token) : secretHash(token));
         if (!row || row.revoked_at || row.principal_state !== 'active'
             || row.absolute_expires_at <= iso(now) || row.inactive_expires_at <= iso(now))
             return null;

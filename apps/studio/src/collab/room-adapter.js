@@ -13,7 +13,7 @@ export class RoomError extends Error {
 }
 
 async function jsonRequest(url, options = {}) {
-    const response = await fetch(url, { credentials: 'same-origin', ...options });
+    const response = window.hexmapCanvas ? await window.hexmapCanvas.request(url, options) : await fetch(url, { credentials: 'same-origin', ...options });
     const body = await response.json().catch(() => ({}));
     if (!response.ok)
         throw new RoomError(body.error?.code || 'HTTP_ERROR', body.error?.message || `Falha HTTP ${response.status}.`, body.error?.details);
@@ -69,7 +69,7 @@ export class RoomAdapter extends EventTarget {
     async openSocket() {
         this.notify(this.reconnectAttempt ? 'reconnecting' : 'connecting');
         const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = new WebSocket(`${scheme}//${location.host}/api/v1/rooms/${encodeURIComponent(this.roomId)}/ws`);
+        const socket = window.hexmapCanvas?.socket() ?? new WebSocket(`${scheme}//${location.host}/api/v1/rooms/${encodeURIComponent(this.roomId)}/ws`);
         this.socket = socket;
         await new Promise((resolve, reject) => {
             const fail = () => reject(new RoomError('CONNECTION_FAILED', 'Não foi possível abrir a sala compartilhada.'));
@@ -77,7 +77,8 @@ export class RoomAdapter extends EventTarget {
             socket.addEventListener('error', fail, { once: true });
         });
         socket.addEventListener('message', event => { void this.handle(JSON.parse(event.data)); });
-        socket.addEventListener('close', () => {
+        socket.addEventListener('close', event => {
+            if (event.code === 4401) { this.closed = true; this.notify('revoked'); }
             this.setLocks([]);
             this.clearDragPreviews();
             if (!this.closed) void this.reconnect();
