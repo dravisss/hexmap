@@ -94,6 +94,21 @@ function obstaclesIndex(scene) { const bins = new Map(), size = HEX * 2.4; for (
 } return { query(p) { const a = []; const x = Math.floor(p.x / size), y = Math.floor(p.y / size); for (let dx = -1; dx <= 1; dx++)
         for (let dy = -1; dy <= 1; dy++)
             a.push(...bins.get(`${x + dx},${y + dy}`) || []); return a; } }; }
+export function includeRoutes(box,routes) {
+    let x=box.x,y=box.y,right=x+box.width,bottom=y+box.height;
+    for(const route of routes){
+        for(const pt of route.points){
+            x=Math.min(x,pt.x-22);y=Math.min(y,pt.y-22);
+            right=Math.max(right,pt.x+22);bottom=Math.max(bottom,pt.y+22);
+        }
+        if(route.label&&route.labelPoint){
+            const {x:cx,y:cy}=route.labelPoint,w=16+4*route.label.length;
+            x=Math.min(x,cx-w);right=Math.max(right,cx+w);
+            y=Math.min(y,cy-22);bottom=Math.max(bottom,cy+22);
+        }
+    }
+    return {x,y,width:right-x,height:bottom-y};
+}
 export function routeRelations(scene, relations = scene.project.relations, cache = new Map()) {
     const out = [], obs = obstaclesIndex(scene), segments = new SegmentIndex(), extra = [...scene.titles.map(t => t.box), ...scene.annotations.map(a => a.box)];
     // Reserve manual routes first; stable IDs make parallel lanes deterministic.

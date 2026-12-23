@@ -55,15 +55,18 @@ def main():
                 page.wait_for_url('**/app?landing=*')
                 page.wait_for_selector('#modal[open]')
                 assert page.evaluate('HexMapStudio.getMap().hexagons.length')==12
-                assert 'nome' in page.locator('#modal').inner_text().lower()
+                page.locator('#modal #hx-name').fill('Pessoa de teste da landing')
                 report['checks']['handoff_to_room_identity']=True
-                # Only the isolated local fixture is mutated, with generated test data.
-                page.locator('#modal input').first.fill('Pessoa de teste da landing')
-                page.locator('#modal [data-action="create-public-session"]').click()
-                page.wait_for_selector('#modal [data-action="create-room"]')
-                assert 'cópia' in page.locator('#modal').inner_text().lower()
+                assert 'cópia' in page.locator('#hx-access-notice').inner_text().lower()
+                assert page.input_value('#hx-access')=='reader'
+                assert not page.locator('#invite-link').count()
                 report['checks']['explicit_copy_confirmation']=True
-                page.locator('#modal [data-action="create-room"]').click()
+                page.click('#modal [data-hx=invite]')
+                page.wait_for_selector('#invite-link',state='attached')
+                assert page.input_value('#invite-link').startswith(base+'/entrar#invite=')
+                assert page.locator('#recovery-key').text_content()
+                with page.expect_download(): page.click('[data-hx=savekey]')
+                page.click('[data-hx=done]')
                 page.wait_for_url('**/salas/*')
                 page.wait_for_selector('#map-svg [data-entity="hex"][data-id="ideia-0-0"]')
                 assert page.evaluate('HexMapStudio.getMap().hexagons.length')==12

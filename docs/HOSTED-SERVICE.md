@@ -14,6 +14,23 @@ pede apenas o nome que será mostrado na sala e aplica limites contra abuso. Ela
 é um serviço de melhor esforço mantido pelo projeto, sem SLA ou alta
 disponibilidade.
 
+## Trabalhar com seu agente
+
+No editor, escolha **Compartilhar → Agente MCP**. Conecte o cliente do agente a
+`https://hexmap.org-agents.work/mcp` e cole o convite em uma conversa privada.
+Faça o pedido nessa conversa. Gere um convite por participante.
+
+- **Só ler** permite ao agente consultar o mapa e responder no cliente.
+- **Propor mudanças em uma cópia** mantém as alterações em separado. Em
+  **Compartilhar**, confira as propostas e escolha o que incorporar.
+- **Editar diretamente comigo** permite alterar o mapa compartilhado. Em um
+  mapa privado, a primeira publicação cria uma cópia compartilhada.
+
+Quem entra recebe acesso ao mapa inteiro, inclusive às notas e imagens.
+Fechar uma revisão mantém os acessos. Abra a cópia e use **Compartilhar →
+Ver quem tem acesso** para administrá-los. Guarde a chave de recuperação
+separada do convite.
+
 ## Escolher entre local e hospedado
 
 Use o modo local quando o mapa deve permanecer somente nos seus arquivos, ser

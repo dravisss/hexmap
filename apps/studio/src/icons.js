@@ -1,4 +1,6 @@
 const paths = {
+    spark:'<path d="M10 3c.7 5.9 2.2 7.4 8 8-5.8.7-7.3 2.2-8 8-.7-5.8-2.2-7.3-8-8 5.8-.6 7.3-2.1 8-8Z"/><path d="M19 2v5m-2.5-2.5h5M18 16v5m-2.5-2.5h5"/>',
+    person:'<circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M19 7v6m-3-3h6"/>',
     hex: '<path d="m12 2 8.66 5v10L12 22l-8.66-5V7Z"/><path d="m12 6 5.2 3v6L12 18l-5.2-3V9Z"/>',
     move: '<path d="m5 3 13 9-7 1-3 7Z"/>',
     connect: '<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18h3a5 5 0 0 0 5-5V9M12 10l3.5-3 3 3"/>',

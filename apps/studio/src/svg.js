@@ -95,7 +95,7 @@ export function sceneSVG(scene, { selected = [], selection = null, connection = 
         }
     // The labels are DOM/SVG text even in WebGL. The GPU never becomes the only accessible representation.
     for (const c of (is3 ? [...scene.cells].sort((a,b)=>project3D({x:a.px,y:a.py},semanticHeight(scene,a)).depth-project3D({x:b.px,y:b.py},semanticHeight(scene,b)).depth) : scene.cells)) {
-        const selected = selectedSet.has(c.id) || c.clusterId === groupSelected;
+        const selected = selectedSet.has(c.id) || (groupSelected != null && c.clusterId === groupSelected);
         const conn = connection?.type === 'hex' && connection.id === c.id;
         const lock = locks.get(c.id);
         const lockColor = safeColor(lock?.color) ? lock.color : '#8D7759';

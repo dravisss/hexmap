@@ -1,5 +1,13 @@
 # Changelog
 
+## Editor web V4
+
+- O índice acompanha a seleção e abre grupos e ideias no painel de leitura.
+- Explorar permite investigar relações e comparar novas organizações.
+- Ligar aceita clique ou arraste entre ideias e grupos sem painel sobre o mapa.
+- Compartilhar reúne pessoas e agentes MCP com leitura, edição e revisão em cópia.
+- O editor preserva os rótulos dos hexágonos e oferece edição visual e Markdown.
+
 ## Não lançado — colaboração pública e agentes
 
 - reorganizada a navegação do repositório com arquitetura atual, índices locais

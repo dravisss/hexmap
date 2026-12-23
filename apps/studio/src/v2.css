@@ -1,0 +1,22 @@
+#mapbar{height:48px;min-height:48px}
+#mapbar :is(.hx-questions,.hx-tools){font:500 13px var(--sans);color:#3a625a;gap:7px;padding-inline:10px}
+#mapbar .hx-questions{border-left:1px solid var(--line);border-radius:0;padding-left:15px}
+#mapbar .hx-tools{color:#625747}
+#mapbar .hx-compare{font-size:12px}
+#mapbar .mapbar-left{flex:1;min-width:0}
+#mapbar .hx-view span{max-width:25vw}
+#status .keep-copy{color:#28594e;font-weight:600;font-size:12px;display:inline-flex;height:22px;padding:0 4px;text-decoration:underline;text-underline-offset:3px}
+#status .status-message{font-size:12px}
+.hx-text textarea{width:100%;resize:vertical;padding:12px;line-height:1.55;margin:8px 0;font-size:16px}
+.hx-text>div:not(#extract),.hx-text label{display:flex;align-items:center;gap:9px}
+.hx-text>div:not(#extract){justify-content:space-between}
+.hx-text p{color:#70665a;font-size:14px;line-height:1.55;margin:12px 0}
+.hx-text input[type=checkbox]{width:16px;height:16px;accent-color:#385d57;flex:none}
+.hx-text #extract{margin-top:12px;max-height:30vh;overflow:auto}
+#extract label{padding:7px 0;font:17px Georgia;cursor:pointer;overflow-wrap:anywhere}
+#extract section{border-top:1px solid #e8decd;padding:10px 0}
+#extract label:has(input:not(:checked)){opacity:.55}
+#extract strong{color:#385d57}
+@media(max-width:900px){#mapbar .hx-tools span,#mapbar .hx-questions svg{display:none}#mapbar .mapbar-left,#mapbar .mapbar-right{gap:2px}#mapbar .hx-questions{padding-inline:6px}}
+@media(max-width:545px){#mapbar .projection-switch,#mapbar .view-settings{display:none}#mapbar .hx-view{max-width:40vw}#mapbar .hx-view span{max-width:none}#status .statusbar-left{display:flex;min-width:0;gap:3px}#status:has(.keep-copy) .statusbar-right{display:none}#status .statusbar-left span{font-size:11px}#mapbar .hx-tools{padding-inline:6px}#mapbar .hx-questions{font-size:12px}}
+@media(max-width:365px){#mapbar .hx-view{max-width:31vw}#mapbar .hx-questions{padding-inline:3px}}

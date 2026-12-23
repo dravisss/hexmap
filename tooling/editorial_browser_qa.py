@@ -91,15 +91,15 @@ with sync_playwright() as pw:
         p = newpage()
         assert state(p)['autoGroup']
         action(p, 'tool', '[data-tool="connect"]')
-        action(p, 'connection-scope', '[data-scope="cluster"]')
+        p.select_option('.link-options select', 'cluster')
         cell(p, 'autonomy').click()
         assert state(p)['connection'] == {'type': 'cluster', 'id': 'work'}
-        target = p.locator('#sidebar [data-action="entity"][data-type="cluster"][data-id="gov"]')
+        target = p.locator('#sidebar [data-rail="group"][data-id="gov"] span')
         target.click()
         r = p.evaluate('HexMapStudio.getMap().relations.at(-1)')
         assert (r['sourceType'], r['targetType'], r['source'], r['target']) == ('cluster', 'cluster', 'work', 'gov'), r
         assert not state(p)['pending'] and not state(p)['inspectorOpen']
-        action(p, 'connection-scope', '[data-scope="hex"]')
+        p.select_option('.link-options select', 'hex')
         cell(p, 'autonomy').click()
         box = cell(p, 'decisionrights').bounding_box()
         p.mouse.move(box['x']+box['width']/2, box['y']+box['height']/2)
@@ -248,8 +248,9 @@ with sync_playwright() as pw:
             snapshot(p, f'inspector-{width}x{height}')
             action(p, 'close-inspector')
             action(p, 'tool', '[data-tool="connect"]')
-            bounded(p, '.connection-banner')
-            action(p, 'connection-scope', '[data-scope="cluster"]')
+            assert not p.locator('.connection-banner').count()
+            bounded(p, '.link-options')
+            p.select_option('.link-options select', 'cluster')
             assert state(p)['connectionScope'] == 'cluster'
             snapshot(p, f'connect-{width}x{height}')
             p.close()
