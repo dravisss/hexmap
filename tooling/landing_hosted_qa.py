@@ -61,9 +61,11 @@ def main():
                 assert page.input_value('#hx-access')=='reader'
                 assert not page.locator('#invite-link').count()
                 report['checks']['explicit_copy_confirmation']=True
+                page.select_option('#hx-access','editor')
                 page.click('#modal [data-hx=invite]')
                 page.wait_for_selector('#invite-link',state='attached')
-                assert page.input_value('#invite-link').startswith(base+'/entrar#invite=')
+                invite=page.input_value('#invite-link')
+                assert invite.startswith(base+'/entrar#invite=')
                 assert page.locator('#recovery-key').text_content()
                 with page.expect_download(): page.click('[data-hx=savekey]')
                 page.click('[data-hx=done]')
@@ -73,6 +75,32 @@ def main():
                 page.keyboard.press('Escape')
                 page.screenshot(path=str(OUT/'hosted-room-created.png'))
                 report['checks']['confirmed_room_keeps_demo_content']=True
+                guest=browser.new_page()
+                guest.goto(invite)
+                guest.fill('#hx-name','Outra pessoa')
+                guest.click('[data-hx=enter]')
+                guest.wait_for_url('**/salas/*')
+                for tab in (page,guest):
+                    tab.wait_for_selector('.privacy-status:has-text("2 pessoas no app")')
+                page.click('.participant-stack')
+                page.wait_for_selector('.participant-row .is-online')
+                assert page.locator('.participant-row .is-online').count()==2
+                guest_state=guest.context.storage_state()
+                guest.close()
+                page.wait_for_selector('.participant-row .presence:not(.is-online)')
+                page.keyboard.press('Escape')
+                guest=browser.new_page(storage_state=guest_state)
+                guest.goto(page.url)
+                guest.wait_for_selector('.privacy-status:has-text("2 pessoas no app")')
+                report['checks']['idle_presence_and_rejoin']=True
+                for tab in (page,guest):
+                    tab.evaluate("HexMapStudio.selectHexagon('ideia-0-0')")
+                    tab.click('[data-action=edit-content]')
+                    if tab==page:tab.wait_for_selector('#content-title')
+                warning='Este elemento está em edição por outra pessoa.'
+                guest.locator('#toasts .toast').filter(has_text=warning).first.wait_for()
+                assert guest.locator('body').inner_text().count(warning)==1
+                report['checks']['single_edit_warning']=True
                 browser.close()
             assert not report['landing_errors'],report['landing_errors']
         finally:

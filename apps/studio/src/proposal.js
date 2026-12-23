@@ -1,3 +1,4 @@
+import {proposalAuthors,acceptanceLabel} from './proposal-credit.js'
 import {jsonRequest} from './collab/room-adapter.js'
 import {assertProject,deleteEntity,relationName} from './core.js'
 import {clone,esc,stableStringify,fileDownload} from './util.js'
@@ -158,7 +159,10 @@ export function installProposal(app,{api,copy,reason}){
    const s=await jsonRequest('/api/v1/rooms/'+id+'/snapshots/latest')
    if(current!==job||!drawer)return
    if(s.revision<=(job.reviewed||0)){$('#pa-status').textContent='Não há novas mudanças na cópia.';return}
-   job.revision=s.revision;review(s.project)
+   const authors=await proposalAuthors(job.reviewed||0,s.revision,cursor=>
+    jsonRequest('/api/v1/rooms/'+encodeURIComponent(id)+'/activity?limit=100&cursor='+cursor))
+   if(current!==job||!drawer)return
+   job.revision=s.revision;review(s.project,authors)
   })
   watch(50)
  }
@@ -184,7 +188,7 @@ export function installProposal(app,{api,copy,reason}){
    if(job===current&&(!drawer||$('#pa-status')))watch(drawer?2600:9000)
   },delay)
  }
- function review(next){
+ function review(next,authors=[]){
   assertProject(next)
   const base=job.base,changes=diff(base,next)
   let proposed=clone(next)
@@ -202,6 +206,7 @@ export function installProposal(app,{api,copy,reason}){
   }
   open('O que mudou?',`
    ${job.request?`<p class="pa-focus">${esc(job.request)}</p>`:''}
+   ${authors.length?'<p class="pa-focus">Proposta de <strong>'+esc(new Intl.ListFormat('pt-BR').format(authors))+'</strong></p>':''}
    <div class="pa-tabs">${btn('before','Antes')+btn('after','Proposta','pa-active')}</div>
    <div id="pa-conflicts"></div>
    <small>Seu mapa continua intacto. ${job.roomId?'Confira se o agente já terminou.':'Exemplo criado por regras locais, sem IA.'}</small>
@@ -295,7 +300,7 @@ export function installProposal(app,{api,copy,reason}){
    proposed=collect()
    if(conflicts.some(c=>!choices.has(c.key))){$('#pa-conflicts').scrollIntoView({block:'center'});throw Error('Escolha como resolver cada diferença.')}
    if(same(app.p,proposed))throw Error('Nenhuma mudança selecionada.')
-   const ok=app.mutate('Aceitar proposta',p=>{for(const k of Object.keys(p))delete p[k];Object.assign(p,clone(proposed));return true})
+   const ok=app.mutate(authors.length?acceptanceLabel(authors):'Aceitar proposta',p=>{for(const k of Object.keys(p))delete p[k];Object.assign(p,clone(proposed));return true})
    if(!ok||app.room&&!await app.lastRoomMutation)return
    if(job.roomId){job.base=next;job.reviewed=job.revision;save();close()}else forget()
    requestAnimationFrame(()=>app.fit());app.toast('Proposta incorporada.')

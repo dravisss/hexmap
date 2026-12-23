@@ -444,6 +444,18 @@ export async function createServer(options = {}) {
         const connection = { socket, roomId, connectionId, session, membership: initialMembership, ready: false, presence: null, lastPresenceAt: 0, lastDragPreviewAt: 0, dragPreviewLeaseId: null, frameTimes: [] };
         roomSet.add(connection);
 
+        // Browsers answer control frames even when a tab is idle. Retire a
+        // half-open socket if a heartbeat is still outstanding on the next tick.
+        let awaitingPong = false;
+        socket.on('pong', () => { awaitingPong = false; });
+        const heartbeat = setInterval(() => {
+            if (socket.readyState !== 1) return;
+            if (awaitingPong) return socket.terminate();
+            awaitingPong = true;
+            socket.ping();
+        }, 30_000);
+        heartbeat.unref?.();
+
         const currentMembership = () => {
             const currentSession = rooms.sessionByToken(request.cookies?.[sessionCookie]);
             if (!currentSession)
@@ -467,6 +479,7 @@ export async function createServer(options = {}) {
                 rateFrame();
                 message = parseClientMessage(raw);
                 if (message.type === 'presence.update') {
+                    if (!connection.ready) return;
                     const now = Date.now();
                     const minimumInterval = roomSet.size >= 10 ? 1000 : 100;
                     if (now - connection.lastPresenceAt < minimumInterval)
@@ -496,7 +509,13 @@ export async function createServer(options = {}) {
                             send(socket, event);
                         cursor = events.at(-1).revision;
                     }
+                    // Joining a room is sufficient for presence. A selection is optional.
                     connection.ready = true;
+                    connection.presence ??= {
+                        actorId: membership.actorId, displayName: membership.displayName,
+                        color: membership.color, selectedIds: [], viewId: '', projection: '2d',
+                    };
+                    schedulePresence(roomId);
                     send(socket, { type: 'room.changed', protocolVersion: PROTOCOL_VERSION, state: membership.roomState, revision: membership.revision });
                     send(socket, activeLeaseMessage(roomId), { ephemeral: true });
                     return;
@@ -583,14 +602,18 @@ export async function createServer(options = {}) {
 
         socket.on('message', raw => { void handle(raw); });
         socket.on('close', () => {
+            clearInterval(heartbeat);
             clearDragPreview(connection);
             const releasedLease = leases.releaseConnection(roomId, connectionId);
             roomSet.delete(connection);
             if (releasedLease)
                 broadcastLeases(roomId);
-            schedulePresence(roomId);
-            if (!roomSet.size)
+            if (roomSet.size) schedulePresence(roomId);
+            else {
+                clearTimeout(presenceTimers.get(roomId));
+                presenceTimers.delete(roomId);
                 connections.delete(roomId);
+            }
         });
     });
 

@@ -520,3 +520,48 @@ test('history pressure blocks writes while keeping reads available', async t => 
   assert.equal(snapshot.revision, 0);
   assert.equal(snapshot.project.meta.title, created.project.meta.title);
 });
+
+test('presence follows synchronized sockets without selections and consolidates tabs across reconnects', async t => {
+  const app = await createServer({ allowedOrigins: [ORIGIN] });
+  const clients = [];
+  t.after(async () => {
+    for (const client of clients) client.close();
+    await app.close();
+  });
+  const owner = await creatorSession(app);
+  const { room, project } = await createRoom(app, owner);
+  const reader = await inviteEditor(app, owner, room.roomId, 'Lu', 'reader');
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  const url = address.replace('http://', 'ws://') + '/api/v1/rooms/' + room.roomId + '/ws';
+  async function enter(identity) {
+    const client = new SocketClient(url, identity.cookie);
+    clients.push(client);
+    await client.open();
+    await sync(client);
+    return client;
+  }
+  async function roster(client, tabs) {
+    const { participants } = await client.wait('presence.changed', event =>
+      event.participants.length === Object.keys(tabs).length &&
+      event.participants.every(person => tabs[person.displayName] === person.tabs));
+    client.messages.length = 0;
+    assert.equal(new Set(participants.map(person => person.actorId)).size, participants.length);
+    return participants;
+  }
+  const primary = await enter(owner);
+  assert.deepEqual((await roster(primary, { Ravi: 1 }))[0].selectedIds, []);
+  const guest = await enter(reader);
+  await Promise.all([roster(primary, { Ravi: 1, Lu: 1 }), roster(guest, { Ravi: 1, Lu: 1 })]);
+  const secondary = await enter(owner);
+  await roster(primary, { Ravi: 2, Lu: 1 });
+  secondary.close();
+  await roster(primary, { Ravi: 1, Lu: 1 });
+  guest.socket.terminate();
+  await roster(primary, { Ravi: 1 });
+  const reconnected = await enter(reader);
+  await Promise.all([roster(primary, { Ravi: 1, Lu: 1 }), roster(reconnected, { Ravi: 1, Lu: 1 })]);
+  reconnected.send({ type: 'presence.update', protocolVersion: 1, selectedIds: ['autonomy'], viewId: project.activeView });
+  const present = await roster(primary, { Ravi: 1, Lu: 1 });
+  assert.deepEqual(present.find(p => p.displayName === 'Lu').selectedIds, ['autonomy']);
+  assert.deepEqual(present.find(p => p.displayName === 'Ravi').selectedIds, []);
+});

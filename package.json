@@ -14,7 +14,7 @@
     "build:landing": "node tooling/build_landing.mjs",
     "build:web": "npm run build:inline && npm run build:landing",
     "test:landing": "node --test tests/landing.test.mjs && python3 tooling/landing_browser_qa.py && python3 tooling/landing_hosted_qa.py",
-    "test": "node --test tests/collaboration-commands.test.mjs tests/v2-compat.test.mjs tests/editorial-interactions.test.mjs && npm --prefix apps/studio test",
+    "test": "node --test tests/collaboration-commands.test.mjs tests/v2-compat.test.mjs tests/editorial-interactions.test.mjs tests/proposal-credit.test.mjs && npm --prefix apps/studio test",
     "test:editorial-ui": "npm run build:inline && python3 tooling/editorial_browser_qa.py",
     "test:docs": "python3 tooling/check_docs.py",
     "smoke": "python3 tooling/v2_browser_smoke.py",
