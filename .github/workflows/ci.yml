@@ -17,13 +17,45 @@ jobs:
         include:
           - {os: ubuntu-latest, python: '3.10'}
           - {os: ubuntu-latest, python: '3.12'}
-          - {os: macos-15, python: '3.12'}
           - {os: windows-latest, python: '3.12'}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build:web
+      - name: Install runtime dependencies
+        run: python -m pip install .
+      - name: Validate installed CLI outside the source tree
+        shell: bash
+        run: |
+          example="$PWD/examples/minimal-map.json"
+          cd "$RUNNER_TEMP"
+          hexmap validate "$example"
+      - name: JavaScript tests
+        run: npm test
+      - name: Python tests
+        run: python -m unittest tests/test_platform.py tests/test_release_security.py -v
+      - name: Syntax and package checks
+        shell: bash
+        run: |
+          python -m compileall -q local tooling
+
+  # Separate from the matrix so a wait for a scarce macOS runner cannot hold up
+  # or skip the artifact build below.
+  test-macos:
+    name: Python 3.12 · macos-15
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
           cache: pip
       - uses: actions/setup-node@v6
         with:
